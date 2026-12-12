@@ -287,6 +287,22 @@ describe('useMeshStore', () => {
     });
   });
 
+  describe('getDefaultProvider', () => {
+    it('rejects instead of answering a hard-coded provider when the lookup fails', async () => {
+      mockInvoke.mockRejectedValueOnce(new Error('preferences unavailable'));
+
+      await expect(useMeshStore.getState().getDefaultProvider(1))
+        .rejects.toThrow('preferences unavailable');
+      expect(useMeshStore.getState().error).toContain('preferences unavailable');
+    });
+
+    it('returns the backend provider when the lookup succeeds', async () => {
+      mockInvoke.mockResolvedValueOnce('kimi');
+
+      await expect(useMeshStore.getState().getDefaultProvider(1)).resolves.toBe('kimi');
+    });
+  });
+
   describe('updateMeshColor', () => {
     it('optimistically updates the color in meshes and meshesById', async () => {
       const meshes = [

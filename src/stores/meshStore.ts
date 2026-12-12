@@ -317,7 +317,7 @@ export const useMeshStore = create<MeshState>((set, get) => {
       return await api.getDefaultProvider(meshId);
     } catch (e) {
       set({ error: formatError(e) });
-      return 'claude';
+      throw e;
     }
   },
   });
