@@ -3,7 +3,8 @@
 use crate::db;
 use crate::diagnostics::ipc::IpcEmitter;
 use crate::env;
-use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use crate::services::fs_watch::change_watcher_config;
+use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -144,7 +145,7 @@ pub fn watch_agent_node(node_id: i64, app_handle: tauri::AppHandle) -> Result<()
                 }
             }
         },
-        Config::default().with_poll_interval(std::time::Duration::from_secs(2)),
+        change_watcher_config(),
     )
     .map_err(|e| e.to_string())?;
 
