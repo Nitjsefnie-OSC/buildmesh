@@ -1,4 +1,6 @@
 import { useState, useRef, useMemo, useCallback } from 'react';
+import { formatError } from '../../lib/errorUtils';
+import { addToast } from '../../stores/toastStore';
 import { useMeshStore } from '../../stores/meshStore';
 import { useAgentNodeStore, useAllAgentNodes } from '../../stores/agentNodeStore';
 import { useNodeActivityStore } from '../../stores/nodeActivityStore';
@@ -212,7 +214,9 @@ export function Sidebar() {
     const activeIndex = meshes.findIndex(p => p.id === active.id);
     const overIndex = meshes.findIndex(p => p.id === over.id);
     if (activeIndex === -1 || overIndex === -1) return;
-    reorderMeshes(active.id as number, overIndex);
+    void reorderMeshes(active.id as number, overIndex).catch((e: unknown) => {
+      addToast('Mesh', formatError(e), 'error');
+    });
   }, [meshes, reorderMeshes]);
 
   const sensors = useSensors(
