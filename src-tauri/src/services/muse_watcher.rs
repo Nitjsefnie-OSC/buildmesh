@@ -807,6 +807,9 @@ fn emit_signal(
 }
 
 #[cfg(test)]
+#[path = "muse_watcher_tests.rs"]
+mod watcher_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -910,32 +913,6 @@ mod tests {
             .expect("append open");
         file.write_all(text.as_bytes()).expect("append write");
         file.flush().expect("append flush");
-    }
-
-    #[test]
-    fn watcher_registration_is_idempotent_and_old_teardown_cannot_stop_replacement() {
-        let id = 9_870_002;
-        let watcher = || RecommendedWatcher::new(|_| {}, Config::default()).unwrap();
-        activate(id);
-        let first = register_watcher(id, "session", watcher(), false)
-            .unwrap()
-            .unwrap();
-        assert!(first.state.lock().unwrap().activated);
-        assert!(register_watcher(id, "session", watcher(), false)
-            .unwrap()
-            .is_none());
-        assert!(first.is_active());
-        assert!(register_watcher(id, "different", watcher(), false).is_err());
-        let replacement = register_watcher(id, "session", watcher(), true)
-            .unwrap()
-            .unwrap();
-        assert!(!first.is_active());
-        stop_if_current(id, &first, false);
-        assert!(replacement.is_active());
-        stop(id);
-        assert!(!replacement.is_active());
-        assert!(!WATCHERS.lock().unwrap().contains_key(&id));
-        assert!(!ACTIVATED_NODES.lock().unwrap().contains(&id));
     }
 
     #[test]

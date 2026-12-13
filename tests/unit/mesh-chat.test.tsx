@@ -185,6 +185,17 @@ describe('MeshChat send routing', () => {
     expect(executeCompanionPrompt).not.toHaveBeenCalled();
   });
 
+  it('does not roll back typed control text when the mirrored store render lags behind typing', async () => {
+    render(<MeshChat />);
+    const input = inputBox() as HTMLTextAreaElement;
+    type(input, '@fix-terminal-blank Use the existing parser.');
+    act(() => updateComposer(1, { draft: '@fix-terminal-blank se the existing parser.U' }));
+    expect(input.value).toBe('@fix-terminal-blank Use the existing parser.');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(handoverToAgent).toHaveBeenCalledWith(2, 'Use the existing parser.', 1));
+    expect(executeCompanionPrompt).not.toHaveBeenCalled();
+  });
+
   it('sends @Companion explicitly to Companion with a stripped body', async () => {
     render(<MeshChat />);
     const input = inputBox();
@@ -233,6 +244,23 @@ describe('MeshChat send routing', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Node disconnected'));
     expect((input as HTMLTextAreaElement).value).toBe('@diff-panel-refactor sync up');
+  });
+
+  it('applies a partial-failure draft written while the chat was closed', async () => {
+    let rejectDiff: (error: Error) => void = () => {};
+    handoverToAgent.mockImplementation((nodeId: number) => {
+      if (nodeId === 3) return new Promise<null>((_, reject) => { rejectDiff = reject; });
+      return Promise.resolve(null);
+    });
+    const first = render(<MeshChat />);
+    type(inputBox(), '@fix-terminal-blank @diff-panel-refactor sync up');
+    fireEvent.keyDown(inputBox(), { key: 'Enter' });
+    await waitFor(() => expect(handoverToAgent).toHaveBeenCalledTimes(2));
+    first.unmount();
+    render(<MeshChat />);
+    expect((inputBox() as HTMLTextAreaElement).value).toBe('@fix-terminal-blank @diff-panel-refactor sync up');
+    act(() => rejectDiff(new Error('Node disconnected')));
+    await waitFor(() => expect((inputBox() as HTMLTextAreaElement).value).toBe('@diff-panel-refactor sync up'));
   });
 
   it('blocks untagged send while Companion is busy but allows node sends', async () => {
@@ -555,5 +583,18 @@ describe('MeshChat reply', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reply to diff-panel-refactor' }));
     await waitFor(() => expect((inputBox() as HTMLTextAreaElement).value).toBe('@diff-panel-refactor '));
     await waitFor(() => expect(document.activeElement).toBe(inputBox()));
+  });
+
+  it('places the reply caret in the click task so no later frame can reorder typed text', () => {
+    render(<MeshChat />);
+    act(() => postMessage(1, {
+      id: 'm1', at: Date.now(), author: 'diff-panel-refactor', nodeId: 3, kind: 'node', text: 'Parser question?',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reply to diff-panel-refactor' }));
+    const input = inputBox() as HTMLTextAreaElement;
+    expect(input.value).toBe('@diff-panel-refactor ');
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe('@diff-panel-refactor '.length);
+    expect(input.selectionEnd).toBe('@diff-panel-refactor '.length);
   });
 });

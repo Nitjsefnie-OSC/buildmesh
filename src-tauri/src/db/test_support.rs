@@ -79,7 +79,7 @@
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 
@@ -177,6 +177,11 @@ pub fn saturate_readers() -> Vec<super::ReadConnection<'static>> {
 /// inside the range its own database was given.
 pub fn installed_node_id_range() -> Option<(i64, i64)> {
     INSTALLED.with(|slot| slot.borrow().as_ref().map(|i| i.node_id_range))
+}
+
+pub fn unique_synthetic_node_id() -> i64 {
+    static NEXT: AtomicI64 = AtomicI64::new(0);
+    -1 - NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The lowest circuit-run id a reserved database hands out.

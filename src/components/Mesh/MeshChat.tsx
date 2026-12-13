@@ -9,7 +9,7 @@ import { useAllAgentNodes, useAgentNodeStore } from '../../stores/agentNodeStore
 import type { AgentNode } from '../../types/generated/AgentNode';
 import { useMeshStore } from '../../stores/meshStore';
 import { companionRunning, useCompanionStore } from '../../stores/companionStore';
-import { loadRoom, postMessage, reportPullRequest, updateComposer, useComposer, useMeshRooms, useRoom, type RoomMessage } from '../../stores/meshRoomStore';
+import { loadRoom, postMessage, readComposer, reportPullRequest, updateComposer, useComposer, useMeshRooms, useRoom, type RoomMessage } from '../../stores/meshRoomStore';
 import { lookupOpenPrForNode } from '../../hooks/useOpenPr';
 import { isDocumentHidden, onNextDocumentVisible } from '../../lib/documentVisibility';
 import { useUIStore } from '../../stores/uiStore';
@@ -113,10 +113,24 @@ function Conversation({ mesh }: { mesh: Mesh }) {
   const starting = useCompanionStore(s => s.starting);
   const ownTask = task?.mesh_id === mesh.id ? task : null;
   useRoomTranscripts(mesh.id);
-  const { draft, sending, error } = useComposer(mesh.id);
+  const composer = useComposer(mesh.id);
+  const { sending, error } = composer;
+  const [draft, setDraftState] = useState(composer.draft);
+  const draftRef = useRef(composer.draft);
   const update = (patch: Parameters<typeof updateComposer>[1]) => updateComposer(mesh.id, patch);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const wasSending = useRef(composer.sending);
+  useEffect(() => {
+    const completed = wasSending.current && !sending;
+    wasSending.current = sending;
+    if (!completed) return;
+    const currentDraft = readComposer(mesh.id).draft;
+    if (currentDraft === draftRef.current) return;
+    draftRef.current = currentDraft;
+    setDraftState(currentDraft);
+    if (input.current) input.current.value = currentDraft;
+  }, [sending, mesh.id]);
   const atBottom = useRef(true);
   const busy = starting || companionRunning(task);
   const [caret, setCaret] = useState(0);
@@ -149,27 +163,38 @@ function Conversation({ mesh }: { mesh: Mesh }) {
     if (atBottom.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [room.messages, ownTask?.revision]);
 
+  function setDraft(next: string) {
+    draftRef.current = next;
+    setDraftState(next);
+    update({ draft: next });
+  }
+
+  function replaceDraft(next: string) {
+    if (input.current) input.current.value = next;
+    setDraft(next);
+  }
+
   function pickMention(item: MentionTarget) {
     if (!trigger) return;
     const next = insertMention(draft, trigger, item);
-    update({ draft: next.text });
+    replaceDraft(next.text);
     setCaret(next.caret);
     setDismissedStart(trigger.start);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(next.caret, next.caret);
-    });
+    input.current?.focus();
+    input.current?.setSelectionRange(next.caret, next.caret);
   }
 
   async function send() {
-    if (!canSend) return;
-    const body = resolved.body;
+    const submitted = resolveMessageTargets(input.current?.value ?? draft, mentionTargets);
+    const submittedNeedsCompanion = submitted.recipients.some(r => r.kind === 'assistant');
+    if (!submitted.body || sending || (submittedNeedsCompanion && busy)) return;
+    const body = submitted.body;
     const sentAt = Date.now();
     update({ sending: true, error: '' });
     atBottom.current = true;
     const failed: { target: MentionTarget; message: string }[] = [];
     try {
-      for (const target of resolved.recipients) {
+      for (const target of submitted.recipients) {
         try {
           if (target.kind === 'assistant') {
             const messages = useMeshRooms.getState().rooms[mesh.id]?.messages ?? room.messages;
@@ -190,14 +215,12 @@ function Conversation({ mesh }: { mesh: Mesh }) {
         }
       }
       if (failed.length === 0) {
-        update({ draft: '' });
-      } else if (failed.length === resolved.recipients.length) {
+        replaceDraft('');
+      } else if (failed.length === submitted.recipients.length) {
         update({ error: failed.length === 1 ? failed[0].message : failed.map(f => `${f.target.name}: ${f.message}`).join('; ') });
       } else {
-        update({
-          draft: `${failed.map(f => `@${f.target.name}`).join(' ')} ${body}`,
-          error: failed.map(f => `${f.target.name}: ${f.message}`).join('; '),
-        });
+        replaceDraft(`${failed.map(f => `@${f.target.name}`).join(' ')} ${body}`);
+        update({ error: failed.map(f => `${f.target.name}: ${f.message}`).join('; ') });
       }
     } finally { update({ sending: false }); }
   }
@@ -238,14 +261,12 @@ function Conversation({ mesh }: { mesh: Mesh }) {
                   onClick={() => {
                     const replyNode = members.find(n => n.id === m.nodeId && n.provider !== 'terminal');
                     if (!replyNode) return;
-                    const next = prependMention(draft, { id: String(replyNode.id), name: replyNode.name }, mentionTargets);
-                    update({ draft: next });
+                    const next = prependMention(input.current?.value ?? draft, { id: String(replyNode.id), name: replyNode.name }, mentionTargets);
+                    replaceDraft(next);
                     setCaret(next.length);
                     setDismissedStart(null);
-                    requestAnimationFrame(() => {
-                      input.current?.focus();
-                      input.current?.setSelectionRange(next.length, next.length);
-                    });
+                    input.current?.focus();
+                    input.current?.setSelectionRange(next.length, next.length);
                   }}>Reply</button>}
               </div><div className="whitespace-pre-wrap break-words text-meta text-text-secondary">{m.kind === 'assistant'
                 ? <Suspense fallback={m.text}><CompanionResponse response={m.text} meshId={mesh.id} /></Suspense> : m.text}</div>{m.receipt && <p className="text-micro text-status-warning">{m.receipt}</p>}</div>
@@ -283,13 +304,13 @@ function Conversation({ mesh }: { mesh: Mesh }) {
             </li>;})}
           </ul>}
           <form className="rounded-lg border border-border-default bg-bg-card focus-within:border-accent-cyan" onSubmit={e => { e.preventDefault(); void send(); }}>
-            <textarea ref={input} value={draft} disabled={sending} rows={2} aria-label="Message" placeholder="Message Companion, or type @ to tag a node…"
+            <textarea ref={input} defaultValue={composer.draft} disabled={sending} rows={2} aria-label="Message" placeholder="Message Companion, or type @ to tag a node…"
               aria-autocomplete="list" aria-expanded={menuOpen} aria-controls={menuOpen ? mentionMenuId : undefined}
               aria-activedescendant={menuOpen && activeIndex >= 0 ? optionId(matches[activeIndex].id) : undefined}
               className="block w-full resize-none bg-transparent px-3 pt-3 text-meta text-text-primary outline-none"
               onFocus={() => { setFocused(true); setCaret(input.current?.selectionStart ?? 0); }}
               onBlur={() => setFocused(false)}
-              onChange={e => { update({ draft: e.target.value }); setCaret(e.target.selectionStart ?? 0); }}
+              onChange={e => { setDraft(e.target.value); setCaret(e.target.selectionStart ?? 0); }}
               onSelect={e => setCaret(e.currentTarget.selectionStart ?? 0)}
               onClick={e => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyUp={e => setCaret(e.currentTarget.selectionStart ?? 0)}
