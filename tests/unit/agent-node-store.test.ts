@@ -1305,6 +1305,69 @@ describe('useAgentNodeStore', () => {
       expect(mockInvoke).toHaveBeenCalledWith('delete_agent_node', {nodeId:70,removeWorktree:false});
     });
 
+    it('attaches the live worktree identity to a risky close confirmation (issue #2987)', async () => {
+      const node = makeNode({
+        id: 71,
+        name: 'lanky-knotty-bank',
+        path: '/repos/demo',
+        branch: 'origin/main',
+        use_worktree: true,
+        worktree_name: 'upgraded-nipping-buzzard',
+        worktree_path: '/repos/demo/.worktrees/upgraded-nipping-buzzard',
+      });
+      seedAgentNodes([node], node.id);
+      mockDeleteFlow(makeSafety({
+        worktree_path: '/repos/demo/.worktrees/upgraded-nipping-buzzard',
+        has_uncommitted: true,
+      }));
+      const close = useAgentNodeStore.getState().deleteAgentNode(node.id);
+      await vi.waitFor(() => expect(useWorktreeClosePromptStore.getState().pending).not.toBeNull());
+      const pending = useWorktreeClosePromptStore.getState().pending!;
+      expect(pending.nodeName).toBe('lanky-knotty-bank');
+      expect(pending.identity?.worktreeSlug).toBe('upgraded-nipping-buzzard');
+      expect(pending.identity?.workingPath).toBe('/repos/demo/.worktrees/upgraded-nipping-buzzard');
+      expect(pending.identity?.displayDiffersFromSlug).toBe(true);
+      useWorktreeClosePromptStore.getState().choose('cancel');
+      await close;
+      expect(useAgentNodeStore.getState().nodesById[node.id]).toBe(node);
+    });
+
+    it('re-reads a node renamed during the safety check before opening the close prompt', async () => {
+      const node = makeNode({
+        id: 72,
+        name: 'lanky-knotty-bank',
+        path: '/repos/demo',
+        branch: 'origin/main',
+        use_worktree: true,
+        worktree_name: 'upgraded-nipping-buzzard',
+        worktree_path: '/repos/demo/.worktrees/upgraded-nipping-buzzard',
+      });
+      seedAgentNodes([node], node.id);
+      let resolveSafety!: (safety: WorktreeCloseSafety) => void;
+      const safetyPending = new Promise<WorktreeCloseSafety>((resolve) => { resolveSafety = resolve; });
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_worktree_close_safety') return safetyPending;
+        return Promise.resolve(undefined);
+      });
+      const resolvePrompt = vi.fn().mockResolvedValue('cancel');
+      setWorktreeCloseActionResolverForTests(resolvePrompt);
+
+      const close = useAgentNodeStore.getState().deleteAgentNode(node.id);
+      const renamed = { ...node, name: 'Renamed while checking' };
+      useAgentNodeStore.setState({
+        nodesById: { ...useAgentNodeStore.getState().nodesById, [node.id]: renamed },
+      });
+      const safety = makeSafety({
+        worktree_path: node.worktree_path,
+        has_uncommitted: true,
+      });
+      resolveSafety(safety);
+      await close;
+
+      expect(resolvePrompt).toHaveBeenCalledWith(renamed, safety);
+      expect(useAgentNodeStore.getState().nodesById[node.id].name).toBe('Renamed while checking');
+    });
+
     it('silently removes a clean worktree when closing the node', async () => {
       seedAgentNodes([makeNode({ id: 15 })], 15);
       mockDeleteFlow(makeSafety());

@@ -5,6 +5,7 @@ import * as api from '../../lib/tauri/agentNode';
 import { killAgent, cancelTerminalInput } from '../../lib/tauri/agent';
 import { disposeTerminal } from '../../components/Terminal/Terminal';
 import { hasWorktreeCloseRisk, type WorktreeCloseAction, type WorktreeCloseSafety } from '../../lib/worktreeClose';
+import { nodeIdentity } from '../../lib/nodeIdentity';
 import { requestWorktreeCloseAction, useWorktreeClosePromptStore } from '../worktreeClosePromptStore';
 import { isActiveForExit } from '../../lib/exitGuard';
 import { addToast } from '../toastStore';
@@ -16,7 +17,7 @@ type WorktreeCloseActionResolver = (
 ) => Promise<WorktreeCloseAction>;
 
 const defaultWorktreeCloseActionResolver: WorktreeCloseActionResolver = (node, safety) =>
-  requestWorktreeCloseAction(node.name, safety);
+  requestWorktreeCloseAction(node.name, safety, nodeIdentity(node));
 
 let worktreeCloseActionResolver = defaultWorktreeCloseActionResolver;
 
@@ -67,16 +68,22 @@ export function createCloseSlice(set: SetAgentNodeState, get: GetAgentNodeState,
       removeWorktree = Boolean(safety.worktree_path);
 
       if (safety.worktree_path && hasWorktreeCloseRisk(safety)) {
-        if (!node) {
+        const liveNode = get().nodesById[id] ?? node;
+        if (!liveNode) {
           throw new Error(`Agent node ${id} is not loaded, cannot confirm worktree removal`);
         }
-        const action = await worktreeCloseActionResolver(node, safety);
+        const action = await worktreeCloseActionResolver(liveNode, safety);
         if (action === 'cancel') { clearClosing(); return; }
         removeWorktree = action === 'remove';
       } else if (!safety.worktree_path) {
         const liveNode = get().nodesById[id];
         if (liveNode && isActiveForExit(liveNode.status)) {
-          const action = await useWorktreeClosePromptStore.getState().request(liveNode.name, safety, 'active-session');
+          const action = await useWorktreeClosePromptStore.getState().request(
+            liveNode.name,
+            safety,
+            'active-session',
+            nodeIdentity(liveNode),
+          );
           if (action === 'cancel') { clearClosing(); return; }
         }
       }
