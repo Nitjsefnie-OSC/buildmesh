@@ -19,6 +19,8 @@ import {
 } from '../../lib/streams/meshSyncWarningStream';
 import { useGitBranchStatus } from '../../hooks/useGitBranchStatus';
 import { useMeshHealth } from '../../hooks/useMeshHealth';
+import { useMeshOverlapReport } from '../../hooks/useMeshOverlapReport';
+import { nodeOverlapMarker } from '../../lib/meshOverlap';
 import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
 import { useElementVisibility } from '../../hooks/useElementVisibility';
 import { useClickOutside } from '../../hooks/useClickOutside';
@@ -223,6 +225,19 @@ function MeshItemView({
     userToggled.current = true;
     setExpanded((v) => !v);
   }, []);
+
+  const overlapMeshId = cardVisible && expanded && members.length > 0 ? mesh.id : null;
+  const overlapMeshPath = cardVisible && expanded && members.length > 0 ? mesh.path : null;
+  const { report: overlapReport } = useMeshOverlapReport(overlapMeshId, overlapMeshPath);
+  const overlapMarkers = useMemo(() => {
+    const markers = new Map<number, string>();
+    if (overlapReport === null) return markers;
+    for (const node of members) {
+      const marker = nodeOverlapMarker(overlapReport, node.id);
+      if (marker !== null) markers.set(node.id, marker);
+    }
+    return markers;
+  }, [members, overlapReport]);
 
   // What the user currently has open, as this row sees it: the id of the
   // active agent when that agent lives in this mesh, else nothing. The row
@@ -756,6 +771,7 @@ function MeshItemView({
               cluster={cluster}
               meshColor={meshColor}
               providerList={providerList}
+              overlapMarkers={overlapMarkers}
               onSelectNode={handleSelectNode}
               onDeleteNode={onDeleteNode}
             />
