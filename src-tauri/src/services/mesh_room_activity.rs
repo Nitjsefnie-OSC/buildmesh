@@ -97,6 +97,7 @@ fn room_line(
         request_key: None,
         pr: None,
         circuit: None,
+        action: None,
     }
 }
 

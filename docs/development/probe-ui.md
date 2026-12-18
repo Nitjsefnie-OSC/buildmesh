@@ -25,7 +25,11 @@ React surfaces read that answer through `useScope` (`src/hooks/useScope.ts`). Th
   and a saved Chat view restores with its Mesh on relaunch. The room is a
   log of typed events in `meshRoomStore` (status, question, pull request,
   transcript, Circuit Run), each with a plain-text line so Companion's room
-  context and older saved history keep working. The backend recorder
+  context and older saved history keep working. A Companion action is one
+  more typed entry: the backend records `action/<task>/<step>` with a
+  `RoomAction` and replaces that same message as the action is proposed, run
+  and settled, and `ChatActionCard` offers Confirm and Cancel only while the
+  live Companion task with that id is waiting. The backend recorder
   (`services/mesh_room_activity.rs`) writes it whether or not the
   conversation is on screen. The renderer reads no transcripts, GitHub or
   Circuits for it (`tests/unit/mesh-chat-landing.test.tsx`) and only adds a

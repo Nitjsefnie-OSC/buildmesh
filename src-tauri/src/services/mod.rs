@@ -37,6 +37,7 @@ pub mod mesh;
 pub(crate) mod mesh_folder;
 pub mod mesh_room;
 pub mod mesh_room_activity;
+pub mod mesh_room_report;
 pub mod mesh_setup;
 pub mod muse_sessions;
 pub mod muse_watcher;

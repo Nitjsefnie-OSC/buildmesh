@@ -101,6 +101,7 @@ fn line(id: &str, author: &str, node_id: i64, at: i64, text: &str) -> RoomMessag
         request_key: None,
         pr: None,
         circuit: None,
+        action: None,
     }
 }
 
