@@ -206,13 +206,14 @@ class NativeActionsTest {
         }) { vm, requests ->
             compose.setContent { BuildmeshTheme { NodeScreen(node, vm, {}, {}, {}) } }
             compose.onNodeWithText("Your reply").performTextInput("Continue safely")
-            compose.onNodeWithText("Send reply").performScrollTo().performClick()
+            compose.onNodeWithText("Send reply").performClick()
             compose.waitUntil(10000) { vm.state.value.error == "Reply not confirmed" && !vm.state.value.busy }
             assertEquals("Continue safely", vm.draft("reply-9"))
             compose.onNodeWithText("Continue safely").assertExists()
             compose.onNodeWithText("Send reply").performClick()
             compose.waitUntil(10000) { vm.state.value.notice == "Reply delivered" && !vm.state.value.busy }
-            compose.onNodeWithText("Send reply").assertDoesNotExist()
+            compose.onNodeWithText("Send reply").assertIsNotEnabled()
+            compose.onNodeWithText("Continue safely").assertDoesNotExist()
             assertEquals("", vm.draft("reply-9"))
             requests.forEach {
                 assertEquals(
@@ -220,6 +221,15 @@ class NativeActionsTest {
                     Json.parseToJsonElement(it.body.readUtf8()).jsonObject,
                 )
             }
+        }
+    }
+
+    @Test fun disabledReplyComposerShowsTheAvailabilityCopyForARunningNode() {
+        val node = Json.parseToJsonElement("""{"id":9,"mesh_id":0,"name":"Running agent","branch":"task","provider":"terminal","status":"running"}""").obj()
+        withDesktop({ MockResponse().setResponseCode(404) }) { vm, _ ->
+            compose.setContent { BuildmeshTheme { NodeScreen(node, vm, {}, {}, {}) } }
+            compose.onNodeWithText("Available when idle or waiting").assertIsDisplayed()
+            compose.onNodeWithText("Send reply").assertIsNotEnabled()
         }
     }
 
@@ -408,7 +418,8 @@ class NativeActionsTest {
             compose.onNodeWithText("Blocked by #43").assertExists()
             compose.onNodeWithText("Filter issues").performTextClearance()
             compose.onNodeWithText("Filter issues").performTextInput("no match")
-            compose.onNodeWithText("No matches.").assertExists()
+            compose.onNodeWithText("No matches").assertExists()
+            compose.onNodeWithText("Try another filter.").assertExists()
             compose.onNodeWithText("Showing the first 2 of 120 issues.", substring = true).assertExists()
             compose.onNodeWithText("Filter issues").performTextClearance()
             compose.onNodeWithText("#42 Fix the mobile", substring = true, useUnmergedTree = true).performClick()
@@ -648,7 +659,7 @@ class NativeActionsTest {
             compose.onNodeWithText("Wait for the RC").performScrollTo().performClick()
             compose.runOnIdle { assertEquals("Wait for the RC", vm.draft("reply-9")) }
             assertEquals("The tap alone must send nothing", 0, requests.size)
-            compose.onNodeWithText("Send reply").performScrollTo().performClick()
+            compose.onNodeWithText("Send reply").performClick()
             compose.waitUntil(10000) { vm.state.value.notice == "Reply delivered" && !vm.state.value.busy }
             assertEquals(1, requests.size)
             assertEquals(
