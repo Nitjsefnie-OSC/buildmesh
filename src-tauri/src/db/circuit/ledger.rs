@@ -952,9 +952,17 @@ pub fn circuit_run_context(
 ) -> SqlResult<Option<crate::circuit::context::CircuitContext>> {
     let db = crate::db::read_conn()?;
     let served = super::context_store::load_served_json_for_runs(&db, &[run_id])?;
-    Ok(served
+    served
         .get(&run_id)
-        .and_then(|json| crate::circuit::context::CircuitContext::from_json(json).ok()))
+        .map(|json| crate::circuit::context::CircuitContext::from_json(json))
+        .transpose()
+        .map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("circuit run {run_id} has an unreadable context: {error}").into(),
+            )
+        })
 }
 
 /// One run plus its step ledger, as stored.

@@ -194,3 +194,110 @@ fn a_local_node_opened_from_the_pull_request_takes_its_branch() {
     let released = MeshSessions::from_nodes(&[node]);
     assert!(session(&linked("claude/thing"), &released).is_some());
 }
+
+fn cloud_node() -> AgentNode {
+    AgentNode {
+        provider: "claude-cloud".into(),
+        cli_session_id: Some(ID.into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn archiving_a_cloud_node_withdraws_its_session() {
+    let mut node = cloud_node();
+    let open = MeshSessions::from_nodes(std::slice::from_ref(&node));
+    assert_eq!(
+        session(&linked("feature/thing"), &open).as_deref(),
+        Some(ID)
+    );
+    node.status = crate::models::SessionStatus::Archived;
+    let archived = MeshSessions::from_nodes(&[node]);
+    assert_eq!(session(&linked("feature/thing"), &archived), None);
+    assert!(session(&linked("claude/thing"), &archived).is_some());
+}
+
+fn commits(count: usize, last: &str) -> Scripted {
+    let listed: Vec<_> = (1..=count)
+        .map(|n| {
+            let message = if n == count { last } else { "work" };
+            serde_json::json!({ "sha": format!("c{n}"), "commit": { "message": message } })
+        })
+        .collect();
+    Scripted::Status(
+        200,
+        Box::leak(serde_json::json!(listed).to_string().into_boxed_str()),
+    )
+}
+
+#[test]
+fn a_cut_off_commit_list_is_an_error_and_is_read_again() {
+    let link = crate::services::claude_cloud::session_url(ID);
+    let (base, _, server) = fake_server(vec![commits(250, "work"), commits(3, &link)]);
+    let client = GitHubClient::for_test(&base, "fake-token").unwrap();
+    let pr = parsed(pull(9, "acme/demo", "claude/x", "cut-off-sha", ""));
+    let read = || session_for_pr(&client, "acme", "demo", &pr, &MeshSessions::default());
+    assert!(matches!(read(), Err(GitHubError::Incomplete { .. })));
+    assert_eq!(read().unwrap().as_deref(), Some(ID));
+    server.join().unwrap();
+}
+
+#[test]
+fn a_link_in_a_description_is_found_without_reading_other_commits() {
+    let link = crate::services::claude_cloud::session_url(ID);
+    let open = serde_json::json!([
+        pull(1, "acme/demo", "feature/a", "n1", ""),
+        pull(2, "acme/demo", "claude/b", "n2", ""),
+        pull(3, "acme/demo", "feature/c", "n3", &link),
+    ]);
+    let open = Box::leak(open.to_string().into_boxed_str());
+    let (base, count, server) = fake_server(vec![Scripted::Status(200, open)]);
+    let client = GitHubClient::for_test(&base, "fake-token").unwrap();
+    let found = find_open_pr_of_session(&client, "acme", "demo", ID).unwrap();
+    server.join().unwrap();
+    assert_eq!(found.map(|pr| pr.number), Some(3));
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_unreadable_pull_request_does_not_hide_a_later_match() {
+    let link = crate::services::claude_cloud::session_url(ID);
+    let open = |sha: &str| {
+        let open = serde_json::json!([
+            pull(1, "acme/demo", "claude/a", &format!("{sha}-1"), ""),
+            pull(2, "acme/demo", "claude/b", &format!("{sha}-2"), ""),
+        ]);
+        Scripted::Status(200, Box::leak(open.to_string().into_boxed_str()))
+    };
+    let (base, _, server) = fake_server(vec![
+        open("found"),
+        commits(250, "work"),
+        commits(1, &link),
+        open("unknown"),
+        commits(250, "work"),
+        commits(1, "work"),
+    ]);
+    let client = GitHubClient::for_test(&base, "fake-token").unwrap();
+    let find = || find_open_pr_of_session(&client, "acme", "demo", ID);
+    assert_eq!(find().unwrap().map(|pr| pr.number), Some(2));
+    assert!(matches!(find(), Err(GitHubError::Incomplete { .. })));
+    server.join().unwrap();
+}
+
+#[test]
+fn a_full_settle_table_forgets_only_its_oldest_head() {
+    let start = Instant::now();
+    let mut seen: SeenHeads = (0..MAX_CACHED_HEADS as i64)
+        .map(|n| {
+            (
+                (1, n),
+                ("a".to_string(), start + Duration::from_millis(n as u64)),
+            )
+        })
+        .collect();
+    let later = start + SETTLE_TIME * 2;
+    assert!(!settle(&mut seen, (2, 1), "b", later));
+    assert_eq!(seen.len(), MAX_CACHED_HEADS);
+    assert!(!seen.contains_key(&(1, 0)));
+    assert!(settle(&mut seen, (1, 1), "a", later));
+}

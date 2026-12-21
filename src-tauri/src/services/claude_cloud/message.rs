@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::agent::provider::{claude_direct_recipe, Platform};
 use crate::models::EnvType;
+use crate::process_util::{run_command_reporting_start, CommandFailure};
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_MESSAGE_CHARS: usize = 6_000;
@@ -112,27 +113,34 @@ fn reason(text: &str) -> String {
         .collect()
 }
 
-fn refused_before_sending(said: &str) -> bool {
-    let said = said.to_ascii_lowercase();
-    [
-        "not a cloud session",
-        "archived",
-        "not found",
-        "unknown option",
-        "cannot be combined",
-        "sign in",
-        "signed in",
-        "log in",
-        "logged in",
-        "/login",
-        "unauthorized",
-        "forbidden",
-    ]
-    .iter()
-    .any(|known| said.contains(known))
+const REFUSALS: &[&str] = &[
+    "cloud sessions aren't available",
+    "cloud sessions are disabled by your organization's policy",
+    "cloud sessions need a ",
+    "couldn't verify your organization's policy for cloud sessions",
+    "attaching to an existing cloud session is not enabled",
+    "unable to get organization uuid",
+    "not logged in",
+    "unknown option '--",
+];
+
+fn refused_before_sending(session_id: &str, said: &str) -> bool {
+    let id = session_id.to_ascii_lowercase();
+    let wrapper = format!("failed to send message to cloud session {id}: ");
+    let missing = format!("session not found: {id}");
+    let archived = format!("cloud session {id} is archived and cannot accept new messages");
+    said.lines().any(|line| {
+        let line = line.trim().replace('\u{2019}', "'").to_ascii_lowercase();
+        let line = line.strip_prefix("error: ").unwrap_or(&line);
+        let line = line.strip_prefix(&wrapper).unwrap_or(line);
+        let line = line.strip_prefix("error: ").unwrap_or(line);
+        line == missing
+            || line.starts_with(&archived)
+            || REFUSALS.iter().any(|known| line.starts_with(known))
+    })
 }
 
-fn read_reply(success: bool, stdout: &str, stderr: &str) -> Delivery {
+fn read_reply(session_id: &str, success: bool, stdout: &str, stderr: &str) -> Delivery {
     let reply = stdout
         .lines()
         .rev()
@@ -145,7 +153,7 @@ fn read_reply(success: bool, stdout: &str, stderr: &str) -> Delivery {
         None if !stderr.trim().is_empty() => stderr.to_string(),
         None => stdout.to_string(),
     };
-    if refused_before_sending(&said) {
+    if refused_before_sending(session_id, &said) {
         Delivery::Refused(reason(&said))
     } else if said.trim().is_empty() {
         Delivery::Unknown("Claude exited without confirming the message".into())
@@ -154,15 +162,16 @@ fn read_reply(success: bool, stdout: &str, stderr: &str) -> Delivery {
     }
 }
 
-fn read_output(output: Result<Output, String>) -> Delivery {
+fn read_output(session_id: &str, output: Result<Output, CommandFailure>) -> Delivery {
     match output {
         Ok(output) => read_reply(
+            session_id,
             output.status.success(),
             &String::from_utf8_lossy(&output.stdout),
             &String::from_utf8_lossy(&output.stderr),
         ),
-        Err(error) if error.contains("failed to spawn") => Delivery::Refused(reason(&error)),
-        Err(error) => Delivery::Unknown(reason(&error)),
+        Err(failure) if failure.started => Delivery::Unknown(reason(&failure.message)),
+        Err(failure) => Delivery::Refused(reason(&failure.message)),
     }
 }
 
@@ -175,11 +184,10 @@ pub fn send(mesh_path: &str, session_id: &str, message: &str) -> Delivery {
     }
     match build_command(mesh_path, session_id, message) {
         Err(error) => Delivery::Refused(reason(&error)),
-        Ok(command) => read_output(crate::process_util::run_command_with_timeout(
-            command,
-            "Claude cloud message",
-            SEND_TIMEOUT,
-        )),
+        Ok(command) => read_output(
+            session_id,
+            run_command_reporting_start(command, "Claude cloud message", SEND_TIMEOUT),
+        ),
     }
 }
 

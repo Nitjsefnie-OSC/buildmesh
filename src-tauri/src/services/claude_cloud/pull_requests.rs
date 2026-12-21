@@ -26,10 +26,13 @@ pub struct MeshSessions {
 impl MeshSessions {
     pub fn from_nodes(nodes: &[AgentNode]) -> Self {
         let mut sessions = Self::default();
-        for node in nodes {
+        let open = nodes
+            .iter()
+            .filter(|node| node.status != crate::models::SessionStatus::Archived);
+        for node in open {
             if let Some(id) = cloud_session_of(node) {
                 sessions.cloud_ids.insert(id.to_string());
-            } else if node.status != crate::models::SessionStatus::Archived {
+            } else {
                 sessions.local_branches.extend(node.worktree_name.clone());
                 if node.source_pr.is_some() {
                     sessions.local_branches.insert(node.branch.clone());
@@ -116,14 +119,24 @@ pub fn find_open_pr_of_session(
     repo: &str,
     session_id: &str,
 ) -> Result<Option<PullRequest>, GitHubError> {
-    for pr in client.list_open_pull_requests(owner, repo)? {
-        if is_same_repository(&pr, owner, repo)
-            && session_link(client, owner, repo, &pr)?.as_deref() == Some(session_id)
-        {
-            return Ok(Some(pr));
+    let mut open = client.list_open_pull_requests(owner, repo)?;
+    open.retain(|pr| is_same_repository(pr, owner, repo));
+    open.sort_by_key(|pr| {
+        (
+            super::last_session_link(&pr.body).is_none(),
+            !pr.head_ref.starts_with(CLOUD_BRANCH_PREFIX),
+        )
+    });
+    let mut unread = None;
+    for pr in open {
+        match session_link(client, owner, repo, &pr) {
+            Ok(Some(id)) if id == session_id => return Ok(Some(pr)),
+            Ok(_) => {}
+            Err(error @ GitHubError::Incomplete { .. }) => unread = Some(error),
+            Err(error) => return Err(error),
         }
     }
-    Ok(None)
+    unread.map_or(Ok(None), Err)
 }
 
 pub fn identity(number: i64, head_sha: &str) -> String {
@@ -177,7 +190,10 @@ fn settle(seen: &mut SeenHeads, key: (i64, i64), head_sha: &str, now: Instant) -
         Some((sha, since)) if sha == head_sha => now.duration_since(*since) >= SETTLE_TIME,
         _ => {
             if seen.len() >= MAX_CACHED_HEADS {
-                seen.clear();
+                let oldest = seen.iter().min_by_key(|(_, (_, since))| *since);
+                if let Some(oldest) = oldest.map(|(key, _)| *key) {
+                    seen.remove(&oldest);
+                }
             }
             seen.insert(key, (head_sha.to_string(), now));
             false

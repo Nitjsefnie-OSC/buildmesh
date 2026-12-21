@@ -47,10 +47,12 @@ never reads or stores a Claude credential and calls no claude.ai endpoint.
    stay unchanged for 100 seconds first, and the trigger's round limit (3 by
    default, 10 at most) bounds the total.
 4. **Feedback goes through the documented follow-up.** The message action runs
-   `claude --print --cloud <id> --output-format json`. A refusal known to
-   precede sending, such as a missing sign-in, routes the Failed outcome with its
-   reason. Any other failure is unknown: it stops
-   for a person and is never sent again. The message only points at the review
+   `claude --print --cloud <id> --output-format json`. An error that
+   [Claude's documentation](https://code.claude.com/docs/en/claude-code-on-the-web)
+   lists for a message that was not sent, such as a missing sign-in, routes the
+   Failed outcome with its reason, and so does a CLI that did not start. The
+   match is on how the line begins, not on a word inside it. Any other failure is
+   unknown: it stops for a person and is never sent again. The message only points at the review
    on the pull request, so no report text crosses a command line.
 5. **A person merges.** The cloud session is told not to, and the blueprint has
    no merge step.
@@ -65,9 +67,14 @@ request by someone without push access waits for approval.
 - Buildmesh cannot show whether a cloud agent is working or asking a question.
   The node's terminal is the place to look.
 - A session whose branch has another name, and that no node here opened, is not
-  detected. Neither is a pull request with no session link.
+  detected. Neither is a pull request with no session link. GitHub lists at most
+  250 commits of a pull request, so one that long needs the link in its
+  description; the poll logs it and skips it rather than guessing.
+- A run whose stored context cannot be read holds back the next round of its
+  pull request, with a warning in the log.
 - The harness depends on CLI behavior. The argument forms were checked against
-  Claude Code 2.1.354 without starting a session. Creating and attaching to a
+  Claude Code 2.1.354 without starting a session. The JSON reply and the
+  errors follow the documentation, which does not say what a new session prints. Creating and attaching to a
   real session, delivering a real follow-up, and Windows and WSL have not been
   exercised. The first live run should confirm that the CLI prints the session
   link the node captures.

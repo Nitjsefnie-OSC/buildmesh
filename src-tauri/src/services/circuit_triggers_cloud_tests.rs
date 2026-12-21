@@ -114,3 +114,22 @@ fn the_next_push_waits_for_the_review_and_then_carries_its_report() {
     poll(&circuit, vec![open("c")], true);
     assert_eq!(runs(&circuit).len(), 2, "the round limit is 2");
 }
+
+#[test]
+fn an_unreadable_previous_run_is_reported_and_starts_nothing() {
+    let (_guard, circuit) = circuit();
+    let admin = r#"{"permission":"admin"}"#;
+    poll(&circuit, vec![open("a"), permission(admin)], true);
+    let run_id = runs(&circuit)[0].0;
+    db::write_conn()
+        .execute(
+            "UPDATE autopilot_circuit_runs SET context_json = '{broken' WHERE id = ?1",
+            [run_id],
+        )
+        .unwrap();
+    let error = db::circuit::circuit_run_context(run_id).unwrap_err();
+    assert!(error.to_string().contains("unreadable context"), "{error}");
+    db::set_circuit_run_state(run_id, "completed").unwrap();
+    poll(&circuit, vec![open("b")], true);
+    assert_eq!(runs(&circuit).len(), 1);
+}

@@ -280,6 +280,8 @@ pub struct OpenIssuePrCounts {
     pub open_pull_requests: i64,
 }
 
+const MAX_LISTED_COMMITS: usize = 250;
+
 impl GitHubClient {
     /// Fetch a user's push-access level on a repo via
     /// `GET /repos/{owner}/{repo}/collaborators/{username}/permission`. A `404`
@@ -731,8 +733,16 @@ impl GitHubClient {
             policy.per_page
         ));
         let page = self.get_all_pages(&url, &policy, |commit: &Listed| commit.sha.clone())?;
-        Ok(page
-            .into_items()
+        let commits = require_complete_read(page, "pull request commits")?;
+        if commits.len() >= MAX_LISTED_COMMITS {
+            return Err(GitHubError::Incomplete {
+                what: "pull request commits".into(),
+                reason: super::pagination::GitHubIncompleteReason::UpstreamIncomplete,
+                returned: commits.len() as i64,
+                reported_total: None,
+            });
+        }
+        Ok(commits
             .into_iter()
             .map(|listed| listed.commit.message)
             .collect())

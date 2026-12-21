@@ -9,36 +9,74 @@ fn a_message_can_never_be_read_as_an_option() {
     assert_eq!(args[1..3], ["--cloud", ID]);
 }
 
-#[test]
-fn only_an_explicit_ok_counts_as_sent() {
-    let ok = format!(r#"{{"ok":true,"session_id":"{ID}","url":"https://claude.ai/code/{ID}"}}"#);
-    assert_eq!(read_reply(true, &ok, ""), Delivery::Sent);
-    assert_eq!(
-        read_reply(false, r#"{"ok":false,"error":"not signed in"}"#, ""),
-        Delivery::Refused("not signed in".into())
-    );
-    assert!(matches!(read_reply(true, "done", ""), Delivery::Unknown(_)));
-    assert!(matches!(read_reply(false, "", ""), Delivery::Unknown(_)));
-    let dropped = r#"{"ok":false,"error":"connection reset"}"#;
-    assert!(matches!(
-        read_reply(false, dropped, ""),
-        Delivery::Unknown(_)
-    ));
-    assert_eq!(
-        read_reply(false, "", "unknown option '--cloud'"),
-        Delivery::Refused("unknown option '--cloud'".into())
-    );
+fn failed(error: &str) -> Delivery {
+    let reply = serde_json::json!({ "ok": false, "session_id": ID, "error": error });
+    read_reply(ID, false, &reply.to_string(), "")
 }
 
 #[test]
-fn a_timeout_is_unknown_but_a_missing_cli_is_a_refusal() {
+fn only_an_explicit_ok_counts_as_sent() {
+    let ok = format!(r#"{{"ok":true,"session_id":"{ID}","url":"https://claude.ai/code/{ID}"}}"#);
+    assert_eq!(read_reply(ID, true, &ok, ""), Delivery::Sent);
     assert!(matches!(
-        read_output(Err("Claude cloud message timed out after 60s".into())),
+        read_reply(ID, true, "done", ""),
         Delivery::Unknown(_)
     ));
     assert!(matches!(
-        read_output(Err("failed to spawn Claude cloud message: not found".into())),
-        Delivery::Refused(_)
+        read_reply(ID, false, "", ""),
+        Delivery::Unknown(_)
+    ));
+}
+
+#[test]
+fn the_documented_errors_are_refusals() {
+    for error in [
+        format!("Session not found: {ID}"),
+        format!("Error: failed to send message to cloud session {ID}: Session not found: {ID}"),
+        format!("cloud session {ID} is archived and cannot accept new messages"),
+    ] {
+        assert_eq!(failed(&error), Delivery::Refused(error.clone()));
+    }
+    for stderr in [
+        "Error: Cloud sessions aren't available with Amazon Bedrock.",
+        "Error: Cloud sessions are disabled by your organization's policy. Contact your organization admin to enable them.",
+        "Error: Cloud sessions need a claude.ai sign-in. Run `claude auth login`.",
+        "error: unknown option '--cloud'",
+    ] {
+        assert_eq!(
+            read_reply(ID, false, "", stderr),
+            Delivery::Refused(stderr.into())
+        );
+    }
+}
+
+#[test]
+fn a_familiar_phrase_inside_another_error_stays_unknown() {
+    for error in [
+        "connection reset".to_string(),
+        "502 from upstream: host not found".to_string(),
+        "403 Forbidden".to_string(),
+        "Unauthorized".to_string(),
+        "the reply was archived before it could be read".to_string(),
+        format!("failed to send message to cloud session {ID}: request timed out"),
+        "Session not found: session_01AAAAAAAAAAAAAAAAAAAAAA".to_string(),
+    ] {
+        assert!(matches!(failed(&error), Delivery::Unknown(_)), "{error}");
+    }
+}
+
+#[test]
+fn a_cli_that_never_started_is_a_refusal_and_a_timeout_is_unknown() {
+    let missing = crate::process_util::command_no_window("buildmesh-no-such-program");
+    let run = run_command_reporting_start(missing, "Claude cloud message", SEND_TIMEOUT);
+    assert!(matches!(read_output(ID, run), Delivery::Refused(_)));
+    let timed_out = CommandFailure {
+        started: true,
+        message: "failed to spawn is only text here".into(),
+    };
+    assert!(matches!(
+        read_output(ID, Err(timed_out)),
+        Delivery::Unknown(_)
     ));
 }
 
