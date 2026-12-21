@@ -121,7 +121,7 @@ The title-bar switch between `workspace` (the Mesh sidebar and canvas) and `rela
 _Avoid_: app mode, tab; View Mode (the canvas switch).
 
 **Relay**:
-The cross-Mesh view beside the Mesh sidebar: the **Fleet Rollup** projects live state with no model call (who needs the user, what has stalled, what is being worked on), and the **Relay Stream** carries promoted milestones and direct exchanges, drawn with the **Channel**'s rows.
+The cross-Mesh view beside the Mesh sidebar: the **Fleet Rollup** projects live state with no model call (who needs the user, what has stalled, what is being worked on), and the **Relay Stream** is one timeline of promoted milestones, substantive progress updates and direct exchanges.
 _Avoid_: Fleet Chat, dashboard, inbox, feed.
 
 **Channel** (in full, **Mesh Channel**):
@@ -140,7 +140,7 @@ _Avoid_: Session, pane, terminal node
 An Agent Node owning an isolated checkout of its Mesh's containing Git repository. Its starting directory follows the Mesh's folder scope inside that checkout. The whole checkout is owned and removed together.
 
 **Node Activity**:
-A selectable part of an Agent Node's view: its primary agent, a related review agent, or a build, run, or terminal activity. Related agents remain independent Agent Nodes with their own working directories and lifecycles.
+A selectable part of an Agent Node's view: its primary agent, a related review agent, a build, run, or terminal activity, or its one **Browser Tab** (a web page). Related agents remain independent Agent Nodes with their own working directories and lifecycles.
 _Avoid_: Subnode (implies lifecycle ownership), circuit node (a graph vertex)
 
 **Pre-spawn Worktree**:

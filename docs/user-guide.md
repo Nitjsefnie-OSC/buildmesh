@@ -44,6 +44,7 @@ programs for you.
 - [Harness permission modes](#harness-permission-modes)
 - [Claude Code display mode](#claude-code-display-mode)
 - [Build and Run](#build-and-run)
+- [Open web pages in Buildmesh](#open-web-pages-in-buildmesh)
 - [Remote access](#remote-access)
   - [Using Buildmesh on your phone](#using-buildmesh-on-your-phone)
 - [AI context portability](#ai-context-portability)
@@ -91,6 +92,15 @@ A provider that isn't signed in right now keeps showing its last known usage for
 up to seven days, marked **Last known value · …** on the Usage tab — so a fresh
 start does not blank the meters you were watching. If nothing has been recorded
 yet, its meter stays hidden.
+
+Hover any part of a percentage meter on the **Usage** tab, or focus it with
+<kbd>Tab</kbd>, to see how fast you are using it: the change since an earlier
+reading, the average for the window, and whether it is likely to run out before
+the reset. Buildmesh reads usage only when you open the tab, press **Refresh**
+or check from your phone, so the recent rate covers the gap between those
+readings and is labelled with it (for example **Last 47m**). To measure your
+current rate, refresh, wait at least five minutes and refresh again. Weekly and
+monthly forecasts use a rate over six hours or more, or the window average.
 
 On the **Usage** tab, the external-link icon beside the provider name opens the
 provider's usage page in your system browser — hover it to see which page it
@@ -663,35 +673,48 @@ column, and each part appears only when it has something in it:
 |---|---|
 | **Needs You** | One line for each node that asked a question, wants a permission or waits for input, and each Circuit Run that paused for you. Oldest first. |
 | **Stalled / At risk** | A running node with no activity for 20 minutes (**Quiet**), or one that failed three times in a row (**Error loop**). |
-| **Overview** | Every working node and running Circuit Run with what it is working on and for how long, and the pull requests merged in the last 24 hours. |
-| The stream | The events worth an interruption, oldest at the top. |
+| **Working** | How many nodes and Circuit Runs are working. Select it to list them, with what each last reported and for how long. |
+| The timeline | What every node and Circuit Run reports, oldest at the top. |
 
-The overview sorts merged pull requests by their title: a title that starts
-with `feat` is listed under **Features**, one that starts with `fix` under
-**Fixes**, and the rest under **Also merged**. Select **Overview** to fold it to
-its counts; Relay remembers that.
+Relay remembers whether the working list is open.
 
-Needs You, Stalled and the overview are built from what Buildmesh already
-knows. They do not ask a model anything, so keeping Relay open uses no tokens.
+Relay is built from what Buildmesh already knows. It does not ask a model
+anything, so keeping it open uses no tokens.
 
-### The stream
+### The timeline
 
-The stream lists questions, blocked Circuit Runs, failures, merged pull
-requests, Circuit outcomes, check-ins, and your conversation with Companion.
-Ordinary progress stays in each Mesh's Channel. Rows look the same as in a
-Channel: a merged pull request is a card with a **Merged** mark, a question
-that still waits for you has an amber border and its answers, and a status or
-Circuit Run row starts with its status mark. A row that came from a Mesh
-names it.
+Each row has a time, an icon, the Mesh and node it came from, and what happened.
+The icon says what kind of event it is:
 
-A finished Circuit Run row names the work it ran for, how long it ran and, if
-it failed or was cancelled, the step it stopped at.
+| Icon | Event |
+|---|---|
+| Amber ring with a dot, on an amber row | Something waits for you. It is the mark the sidebar uses for the same node. |
+| Tick | A question that has been answered |
+| Red cross | A node or a Circuit Run failed |
+| Green branch | A pull request was merged |
+| Two arrows | A Circuit Run finished or was cancelled |
+| Lines of text | An update: what an agent found, decided or finished |
+| Arrow | A message from you |
+| Star | Companion |
 
-Use **All**, **Needs You**, **Outcomes** and **Companion** to narrow the
-stream, and the Mesh list on the right of that row to show one Mesh.
+Updates are the longer messages agents write while they work, and shorter ones
+that report a finding. Short notes and status changes stay in each Mesh's
+Channel.
 
-An answered question stays in the stream marked **asked**, without its answer
-buttons, and leaves **Needs You** at once.
+Select a Mesh name to open its Channel, a node name to open the node, and a
+Circuit Run to open it in the Circuits panel. A name that cannot be selected
+belongs to a node that has been closed.
+
+A long message shows its first lines; select it to read the rest. **Full
+messages** opens all of them.
+
+A Circuit Run row names the work it ran for, how long it ran and, if it failed
+or was cancelled, the step it stopped at. Its number is in the tooltip.
+
+Use **Needs you**, **Updates**, **Merged**, **Circuits**, **Failed** and
+**Messages** to choose what the timeline shows. You can select more than one;
+**All** clears the choice. The list on the right of that row shows one Mesh.
+Relay remembers these choices.
 
 While Relay is showing, **Zoom** in the title bar changes the interface text
 size, which is the text Relay draws. **Inspect**, Usage and Notifications open
@@ -2254,6 +2277,42 @@ uses worktrees. Project Settings can also hold up to ten custom one-line command
 each appears in the menu in creation order and opens the same kind of interactive
 terminal with that command submitted. Command output and exit status stay in the
 terminal. Choose **Manage commands…** from the menu to edit the list.
+
+## Open web pages in Buildmesh
+
+A node can show a web page in a **Browser** tab beside its agent. Open one from
+the node's build menu (the wrench) with **Browser**, then type an address in
+the bar:
+
+- a web address, such as `https://example.com` or `example.com`
+- a local server, such as `localhost:3000`
+- an HTML file, relative to the node's working directory, such as
+  `docs/index.html`
+
+The bar also has Back, Forward, Reload and **Open in system browser**. Each
+node has one Browser tab. A link that would open a new window replaces the
+page; use Back to return. Close the tab with its **×**. The address is kept
+across restarts and loads again when you select the tab.
+
+**Links.** Settings → General → Behaviour → **Open links in** chooses where
+web links in terminals and panels go. **System browser** is the default.
+**Buildmesh** opens links from a node's terminal or pull request menu on that
+node, and any other link on the active node. With no active node, the system
+browser is used. Links in dialogs use the system browser, and so do sign-in
+links Buildmesh recognises, such as OAuth and device-code addresses.
+
+**Commands.** A custom mesh command can be a web address or an HTML file in
+the Mesh folder instead of a shell command, for example
+`http://localhost:3000` or `docs/index.html`. The whole command must be the
+address, and a file path cannot contain spaces. Choosing it opens a Terminal
+node with the page in front; choosing it again returns to that node. This does
+not depend on **Open links in**.
+
+Pages use the web engine built into your system: Chromium (WebView2) on
+Windows and Safari's engine on macOS. They keep their own sign-ins, separate
+from your usual browser. A page hides while a menu or dialog is open over it.
+While you are typing in a page, Buildmesh shortcuts go to the page; click
+anywhere else in Buildmesh to use them again.
 
 ## Remote access
 
