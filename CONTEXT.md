@@ -140,7 +140,7 @@ _Avoid_: Session, pane, terminal node
 An Agent Node owning an isolated checkout of its Mesh's containing Git repository. Its starting directory follows the Mesh's folder scope inside that checkout. The whole checkout is owned and removed together.
 
 **Node Activity**:
-A selectable part of an Agent Node's view: its primary agent, a related review agent, or a build, run, or terminal activity. Related agents remain independent Agent Nodes with their own working directories and lifecycles.
+A selectable part of an Agent Node's view: its primary agent, a related review agent, a build, run, or terminal activity, or its one **Browser Tab** (a web page). Related agents remain independent Agent Nodes with their own working directories and lifecycles.
 _Avoid_: Subnode (implies lifecycle ownership), circuit node (a graph vertex)
 
 **Pre-spawn Worktree**:
@@ -228,7 +228,7 @@ The built-in local workflow for reviewing an Agent Node's work. It asks the Agen
 _Avoid_: Automated review loop, issue-driven PR review blueprint
 
 **Cloud Session**:
-A Claude Code session on Anthropic's machines, known here by its pull request (ADR 0081).
+A Claude Code session in Anthropic's cloud, known by its pull request (ADR 0082).
 
 **Hand-back**:
 The end of a Circuit Run's control over the agents it did not close: the circuit stops observing and prompting them, and they stay open for the user. An approved review hands the implementation agent back after asking it to merge. A failed review keeps its reviewer open for inspection, conversation and continuation until approval or explicit disposal. Other helpers are retired on failure; cancellation retires helpers including the reviewer. The implementation agent stays open in every case, and is closed only by a squash-merge that GitHub confirmed.

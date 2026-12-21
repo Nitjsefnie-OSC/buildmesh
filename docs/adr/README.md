@@ -57,6 +57,8 @@ Use the next numeric filename and include:
 
 - [0055: Circuit control workflows live behind one transport-independent module](0055-circuit-control-workflows.md)
 
+- [0081: Browser tabs embed the OS webview through wry](0081-embed-the-os-webview-for-browser-tabs.md)
+
 - [0056: PTY output credit belongs before Channel storage](0056-pty-output-credit-window.md)
 
 - [0057: Device Sessions expire, and one credential walk answers everything](0057-device-session-expiry-and-single-credential-walk.md)
@@ -106,4 +108,4 @@ Use the next numeric filename and include:
 - [0079: The sidebar mesh header is one line, with one colour pill for recolour and reorder](0079-sidebar-mesh-header-is-one-line.md)
 
 - [0080: Usage burn rate comes from readings already taken](0080-usage-burn-rate-from-readings-already-taken.md)
-- [0081: Claude cloud sessions are outside participants, driven through the user's own CLI](0081-claude-cloud-sessions-are-outside-participants.md)
+- [0082: Claude cloud sessions are outside participants, driven through the user's own CLI](0082-claude-cloud-sessions-are-outside-participants.md)
