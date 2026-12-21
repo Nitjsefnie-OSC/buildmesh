@@ -110,3 +110,42 @@ test('new Vitest references to src-tauri are audited against the frontend-tests 
     assert.ok(!gateReads(frontendGate, unread), `frontend-tests must NOT read unread path ${unread}`);
   }
 });
+
+test('every repository file the Rust sources name outside src-tauri is an input of the Rust gates', () => {
+  const rust = planGates(['src-tauri/src/lib.rs']).find(gate => gate.id === 'rust-tests');
+  const sources = execFileSync('git', ['ls-files', '--', 'src-tauri/src', 'src-tauri/tests', 'src-tauri/build.rs'], { cwd: root, encoding: 'utf8' })
+    .split('\n').filter(file => file.endsWith('.rs') && existsSync(join(root, file)));
+  const named = new Map();
+  for (const file of sources) {
+    const code = readFileSync(join(root, file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    for (const [, relative, joined] of code.matchAll(/"(?:\.\.\/)+((?:src|mobile|public|android)\/[\w./-]+\.\w+)"|\.join\(\s*"((?:src|mobile|public|android)\/[\w./-]+\.\w+)"/g)) {
+      const path = relative ?? joined;
+      if (existsSync(join(root, path))) named.set(path, file);
+    }
+  }
+  assert.ok(named.size >= 3, `the scan must find the known reads, got ${[...named.keys()].join(', ')}`);
+  for (const [path, file] of named) assert.ok(gateReads(rust, path), `${file} reads ${path}; add it to RUST_IGNORES in scripts/harness-plan.mjs`);
+});
+
+test('the frontend selection always includes tests that read files or start processes', async () => {
+  const { alwaysRuns, namesLookedUp, readsOutsideGraph, selectSpecifications } = await import('../../scripts/frontend-related-tests.mjs');
+  const at = path => join(root, path);
+  for (const path of ['tests/unit/app-version.test.ts', 'tests/unit/ipc-contract.test.ts', 'tests/unit/test-tree-guards.test.ts', 'tests/unit/idle-animation-gate.test.ts']) {
+    assert.ok(readsOutsideGraph(at(path)), path);
+  }
+  assert.equal(readsOutsideGraph(at('tests/unit/accelerator-match.test.ts')), false);
+  const browser = { project: { name: 'browser-tools' }, moduleId: at('tests/integration/ui-shot.test.ts') };
+  assert.equal(alwaysRuns(browser, ['src/App.tsx', 'src-tauri/src/lib.rs']), false);
+  for (const path of ['scripts/ui-shot.mjs', 'scripts/ui-mock/tauri-mock.mjs', 'scripts/test-bridge-auth.mjs', 'tests/integration/ui-shot-node-groups.steps.mjs', 'vite.config.ts']) assert.ok(alwaysRuns(browser, [path]), path);
+  const settings = { project: { name: 'browser-tools' }, moduleId: at('tests/integration/tauri-mock-settings.test.ts') };
+  const app = ['src/components/Example.tsx'];
+  assert.ok(alwaysRuns(settings, app, ['-  <label>Confirm before quitting</label>']));
+  assert.ok(alwaysRuns(settings, app, ['-          Confirm before quitting']), 'JSX text on its own line');
+  assert.ok(alwaysRuns(settings, app, ['-  data-testid={`probe-prompt-input-${kind}`}']));
+  assert.ok(alwaysRuns(browser, app, ['-  <div data-testid="active-grid-filters">']));
+  const names = namesLookedUp(browser.moduleId);
+  for (const name of ['titlebar-command-search', 'run-card-']) assert.ok(names.has(name), name);
+  assert.equal(alwaysRuns(settings, app, ['-  const total = rows.length;']), false);
+  const spec = name => ({ project: { name: 'jsdom' }, moduleId: name });
+  assert.deepEqual(selectSpecifications([spec('a'), spec('b'), spec('c')], [spec('c')], item => item.moduleId === 'a').map(item => item.moduleId), ['a', 'c']);
+});

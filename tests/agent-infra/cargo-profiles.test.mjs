@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { localRustFlags, MSVC_NO_PDB_FLAG } from '../../scripts/rust-local-rustflags.mjs';
 
 const manifest = fs.readFileSync(path.join(process.cwd(), 'src-tauri', 'Cargo.toml'), 'utf8');
 
@@ -29,25 +28,49 @@ test('local dev and test Rust builds omit routine debug symbols', () => {
   }
 });
 
-test('local Windows Rust entrypoints suppress PDB emission unless symbols are requested', () => {
-  assert.deepEqual(localRustFlags({}, 'linux'), {});
-  assert.deepEqual(localRustFlags({}, 'win32'), { RUSTFLAGS: MSVC_NO_PDB_FLAG });
-  assert.deepEqual(localRustFlags({ RUSTFLAGS: '-Ctarget-cpu=native' }, 'win32'), {
-    RUSTFLAGS: '-Ctarget-cpu=native ' + MSVC_NO_PDB_FLAG,
-  });
-  assert.deepEqual(localRustFlags({ RUSTFLAGS: MSVC_NO_PDB_FLAG }, 'win32'), {});
-  assert.deepEqual(localRustFlags({ CARGO_PROFILE_TEST_DEBUG: '2' }, 'win32'), {});
-  assert.deepEqual(localRustFlags({ BUILDMESH_RUST_DEBUG_SYMBOLS: '1' }, 'win32'), {});
-});
-
-test('the shard runner and verification harness apply the local Rust linker flags', () => {
+test('the build script suppresses PDB emission, so the harness and a plain cargo command share compiled dependencies', () => {
+  const read = file => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+  const build = read('src-tauri/build.rs');
+  assert.match(build, /if msvc && !app_build && !debug_info && !symbols_requested \{\s*println!\("cargo:rustc-link-arg=\/DEBUG:NONE"\);/);
+  assert.match(build, /rerun-if-env-changed=BUILDMESH_RUST_DEBUG_SYMBOLS/);
   for (const file of ['scripts/rust-test-shards.mjs', 'scripts/harness.mjs']) {
-    const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
-    assert.match(source, /localRustFlags/, file + ' must apply the shared local Rust flags');
-    assert.match(source, /rust-local-rustflags\.mjs/, file + ' must share the flag implementation');
+    assert.doesNotMatch(read(file), /RUSTFLAGS:|\.RUSTFLAGS\s*=/, `${file} must not set RUSTFLAGS`);
   }
 });
 
+test('a commit does not invalidate a test build, and an app build still names its commit', () => {
+  const build = fs.readFileSync(path.join(process.cwd(), 'src-tauri/build.rs'), 'utf8');
+  const main = build.slice(build.indexOf('fn main()'), build.indexOf('fn embed_git_identity()'));
+  assert.match(main, /let app_build = release_profile \|\| std::env::var_os\("TAURI_CLI_VERBOSITY"\)\.is_some\(\);/);
+  assert.match(main, /if app_build \{\s*embed_git_identity\(\);/);
+  assert.doesNotMatch(main, /rerun-if-changed=src"/, 'watching src/ here reruns the build script on every edit');
+  assert.doesNotMatch(main, /"rev-parse"|"describe"/);
+  const git = build.slice(build.indexOf('fn embed_git_identity()'));
+  for (const key of ['GIT_SHA', 'BUILDMESH_GIT_COMMIT', 'BUILDMESH_GIT_SHA_SHORT', 'BUILDMESH_BUILD_TIME_UNIX_S']) {
+    assert.ok(git.includes(`cargo:rustc-env=${key}={`), key);
+    assert.ok(main.includes(key), `a test build must still define ${key}`);
+  }
+});
+
+test('every Cargo command in the crate carries the same artifact owner', () => {
+  const config = fs.readFileSync(path.join(process.cwd(), 'src-tauri/.cargo/config.toml'), 'utf8');
+  assert.match(config, /^BUILDMESH_TEST_ARTIFACT_OWNER = \{ value = "\.", relative = true, force = true \}$/m);
+});
+
+test('the dev app builds with cheap settings and no installers, and a release does not', () => {
+  const scripts = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')).scripts;
+  for (const name of ['tauri:build:dev', 'tauri:build:dev:codex-hook-smoke']) {
+    assert.match(scripts[name], / --no-bundle .*-- --config dev-app\.cargo\.toml$/, name);
+  }
+  const dev = fs.readFileSync(path.join(process.cwd(), 'src-tauri/dev-app.cargo.toml'), 'utf8');
+  assert.match(dev, /^\[profile\.release\]$/m);
+  assert.match(dev, /^lto = "off"$/m);
+  assert.doesNotMatch(dev, /^\s*(?:panic|debug-assertions|overflow-checks)\s*=/m, 'the dev app must behave like the installed one');
+  assert.match(profileSection('release'), /^lto = "thin"$/m);
+  for (const file of ['.github/workflows/release.yml', '.github/workflows/build.yml']) {
+    if (fs.existsSync(file)) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /dev-app\.cargo\.toml/, file);
+  }
+});
 
 test('the harness run-identity documentation names the debug-symbol controls', () => {
   const documentation = fs.readFileSync(path.join(process.cwd(), 'docs/agents/development-harness.md'), 'utf8');
@@ -55,7 +78,6 @@ test('the harness run-identity documentation names the debug-symbol controls', (
     assert.ok(documentation.includes(key), `development-harness.md must document ${key} as part of the run identity`);
   }
 });
-
 
 test('the debugging documentation distinguishes PDB permission from compiler debuginfo', () => {
   const documentation = fs.readFileSync(path.join(process.cwd(), 'docs/development/README.md'), 'utf8');
