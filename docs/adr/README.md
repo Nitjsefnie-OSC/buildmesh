@@ -104,3 +104,5 @@ Use the next numeric filename and include:
 - [0078: Information is placed by attention tier, for a person on the loop](0078-attention-tiers-for-a-human-on-the-loop.md)
 
 - [0079: The sidebar mesh header is one line, with one colour pill for recolour and reorder](0079-sidebar-mesh-header-is-one-line.md)
+
+- [0080: Claude cloud sessions are outside participants, driven through the user's own CLI](0080-claude-cloud-sessions-are-outside-participants.md)

@@ -695,6 +695,49 @@ impl GitHubClient {
         ))
     }
 
+    pub fn list_open_pull_requests(
+        &self,
+        owner: &str,
+        repo: &str,
+    ) -> Result<Vec<PullRequest>, GitHubError> {
+        let policy = super::pagination::PaginationPolicy::DEFAULT;
+        let url = self.rest_url(&format!(
+            "/repos/{owner}/{repo}/pulls?state=open&per_page={}",
+            policy.per_page
+        ));
+        let page = self.get_all_pages(&url, &policy, |pr: &PullRequest| pr.number)?;
+        require_complete_read(page, "open pull requests")
+    }
+
+    pub fn pull_request_commit_messages(
+        &self,
+        owner: &str,
+        repo: &str,
+        number: i64,
+    ) -> Result<Vec<String>, GitHubError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            sha: String,
+            commit: Detail,
+        }
+        #[derive(Deserialize)]
+        struct Detail {
+            #[serde(default)]
+            message: String,
+        }
+        let policy = super::pagination::PaginationPolicy::DEFAULT;
+        let url = self.rest_url(&format!(
+            "/repos/{owner}/{repo}/pulls/{number}/commits?per_page={}",
+            policy.per_page
+        ));
+        let page = self.get_all_pages(&url, &policy, |commit: &Listed| commit.sha.clone())?;
+        Ok(page
+            .into_items()
+            .into_iter()
+            .map(|listed| listed.commit.message)
+            .collect())
+    }
+
     /// List open pull requests carrying `label` via the search API
     /// (`is:pr` instead of `is:issue`). The circuit GitHub-poll pass's
     /// PR-trigger ingest query (issue #1208): same reconciliation shape
