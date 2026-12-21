@@ -105,4 +105,5 @@ Use the next numeric filename and include:
 
 - [0079: The sidebar mesh header is one line, with one colour pill for recolour and reorder](0079-sidebar-mesh-header-is-one-line.md)
 
-- [0080: Claude cloud sessions are outside participants, driven through the user's own CLI](0080-claude-cloud-sessions-are-outside-participants.md)
+- [0080: Usage burn rate comes from readings already taken](0080-usage-burn-rate-from-readings-already-taken.md)
+- [0081: Claude cloud sessions are outside participants, driven through the user's own CLI](0081-claude-cloud-sessions-are-outside-participants.md)

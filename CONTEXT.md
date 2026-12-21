@@ -121,7 +121,7 @@ The title-bar switch between `workspace` (the Mesh sidebar and canvas) and `rela
 _Avoid_: app mode, tab; View Mode (the canvas switch).
 
 **Relay**:
-The cross-Mesh view beside the Mesh sidebar: the **Fleet Rollup** projects live state with no model call (who needs the user, what has stalled, what is being worked on), and the **Relay Stream** carries promoted milestones and direct exchanges, drawn with the **Channel**'s rows.
+The cross-Mesh view beside the Mesh sidebar: the **Fleet Rollup** projects live state with no model call (who needs the user, what has stalled, what is being worked on), and the **Relay Stream** is one timeline of promoted milestones, substantive progress updates and direct exchanges.
 _Avoid_: Fleet Chat, dashboard, inbox, feed.
 
 **Channel** (in full, **Mesh Channel**):
@@ -228,7 +228,7 @@ The built-in local workflow for reviewing an Agent Node's work. It asks the Agen
 _Avoid_: Automated review loop, issue-driven PR review blueprint
 
 **Cloud Session**:
-A Claude Code session on Anthropic's machines, known here by its pull request (ADR 0080).
+A Claude Code session on Anthropic's machines, known here by its pull request (ADR 0081).
 
 **Hand-back**:
 The end of a Circuit Run's control over the agents it did not close: the circuit stops observing and prompting them, and they stay open for the user. An approved review hands the implementation agent back after asking it to merge. A failed review keeps its reviewer open for inspection, conversation and continuation until approval or explicit disposal. Other helpers are retired on failure; cancellation retires helpers including the reviewer. The implementation agent stays open in every case, and is closed only by a squash-merge that GitHub confirmed.

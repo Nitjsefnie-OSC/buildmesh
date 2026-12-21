@@ -1,4 +1,4 @@
-# 80. Claude cloud sessions are outside participants, driven through the user's own CLI
+# 81. Claude cloud sessions are outside participants, driven through the user's own CLI
 
 Status: accepted (2026-12-21)
 

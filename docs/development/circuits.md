@@ -63,7 +63,7 @@ The application automation runtime is a composable trigger-action graph. A **Cir
 
 ## Claude cloud session pull requests
 
-[ADR 0080](../adr/0080-claude-cloud-sessions-are-outside-participants.md) owns
+[ADR 0081](../adr/0081-claude-cloud-sessions-are-outside-participants.md) owns
 the reasons. The code is split by question:
 
 - `services/claude_cloud/pull_requests.rs` decides whether a pull request came
