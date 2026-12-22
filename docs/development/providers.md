@@ -1023,6 +1023,8 @@ backend validation as auto-naming. The selection is stored in
 `companion.launch_configuration`, falling back to the app default and then
 Claude Code. Its runner honors adapter prompt transport and final-answer
 decoding on every inference step, with a distinct result file per step.
+On Claude Code one process serves the whole task and later steps send only the
+new tool result; see [token efficiency](token-efficiency.md).
 Assistant replies retain their 256 KiB bound; naming and classification retain
 the shared decoder's 4 KiB default. Companion settings writes apply supplied
 fields atomically, so changing its inference configuration and spawn limit
