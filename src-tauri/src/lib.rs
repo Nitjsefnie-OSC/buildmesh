@@ -29,6 +29,7 @@ mod services;
 mod session_capture;
 mod session_naming;
 mod startup;
+mod token_experiments;
 mod windowing;
 pub mod worktree_blockers;
 

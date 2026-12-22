@@ -178,3 +178,45 @@ fn display_mode_selects_claude_code_renderer() {
         Some(DISPLAY_MODE_FULLSCREEN)
     );
 }
+
+#[test]
+fn background_recipe_pins_both_launch_shapes_and_leaves_user_hooks_on() {
+    assert_eq!(
+        background_args(&[], false),
+        [
+            "--print",
+            "--no-session-persistence",
+            "--tools=",
+            "--disallowedTools=mcp__*"
+        ]
+    );
+    let isolated = Experiment::IsolatedBackground.enabled();
+    let recipe = ANTHROPIC.background_recipe(Platform::Linux).unwrap();
+    assert_eq!(
+        recipe.spawn.base_args,
+        background_args(&["--output-format", "json"], isolated)
+    );
+    assert_eq!(
+        recipe.capability.result_output,
+        crate::agent::capabilities::BackgroundResultOutput::ResultJsonLines
+    );
+    let stream = [
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let conversation = recipe.conversation.unwrap();
+    assert_eq!(conversation.args, background_args(&stream, isolated));
+    assert_eq!(conversation.system_prompt_file_flag, "--system-prompt-file");
+}
+
+#[test]
+fn isolation_turns_off_hooks_and_mcp_servers() {
+    let args = background_args(&[], true);
+    let after = |flag: &str| &args[args.iter().position(|arg| arg == flag).unwrap() + 1];
+    assert!(args.iter().any(|arg| arg == "--strict-mcp-config"));
+    assert_eq!(after("--mcp-config"), r#"{"mcpServers":{}}"#);
+    assert_eq!(after("--settings"), r#"{"disableAllHooks":true}"#);
+}
