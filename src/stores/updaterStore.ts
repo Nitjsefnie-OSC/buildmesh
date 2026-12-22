@@ -10,7 +10,9 @@ import {
   type DownloadProgress,
   type CheckResult,
 } from '../lib/updater';
-import { useExitPromptStore } from './exitPromptStore';
+import { describeActiveSessions, useExitPromptStore } from './exitPromptStore';
+import { useAgentNodeStore } from './agentNodeStore';
+import { getMidTurnNodes, type ExitNonResumableEntry } from '../lib/exitGuard';
 
 export type UpdatePhase =
   | { kind: 'idle' }
@@ -19,6 +21,15 @@ export type UpdatePhase =
   | { kind: 'unreachable'; error: string }
   | { kind: 'available'; update: Update; summary: UpdateSummary }
   | { kind: 'downloading'; update: Update; summary: UpdateSummary; progress: DownloadProgress }
+  | {
+      kind: 'ready_to_install';
+      update: Update;
+      summary: UpdateSummary;
+      activeCount: number;
+      midTurn: string[];
+      nonResumable: ExitNonResumableEntry[];
+    }
+  | { kind: 'waiting_for_agents'; update: Update; summary: UpdateSummary }
   | { kind: 'installing'; update: Update; summary: UpdateSummary }
   | { kind: 'ready_to_restart'; update: Update; summary: UpdateSummary }
   | { kind: 'failed'; failedAt: 'download' | 'install'; update: Update | null; summary: UpdateSummary | null; error: string };
@@ -29,6 +40,8 @@ export interface UpdateCheckApi {
   installProgressHidden: boolean;
   check: () => Promise<void>;
   install: () => Promise<void>;
+  installNow: () => Promise<void>;
+  installWhenIdle: () => void;
   retry: () => Promise<void>;
   restart: () => Promise<void>;
   hideInstallProgress: () => void;
@@ -72,10 +85,16 @@ interface UpdaterState {
   bumpSeq: () => number;
   check: () => Promise<void>;
   install: () => Promise<void>;
+  installNow: () => Promise<void>;
+  installWhenIdle: () => void;
   retry: () => Promise<void>;
   restart: () => Promise<void>;
   hideInstallProgress: () => void;
   dismiss: () => void;
+}
+
+function midTurnNodes() {
+  return getMidTurnNodes(useAgentNodeStore.getState().getAgentNodes());
 }
 
 function checkAllowedFrom(kind: UpdatePhase['kind']): boolean {
@@ -92,15 +111,53 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
         set({ phase: { kind: 'downloading', update, summary, progress } });
       });
       if (get().seq !== startSeq) return;
-      set({ phase: { kind: 'installing', update, summary } });
+      const sessions = await describeActiveSessions();
+      if (get().seq !== startSeq) return;
+      const midTurn = midTurnNodes().map((n) => n.name);
+      const { confirmBeforeQuit } = useExitPromptStore.getState();
+      if (midTurn.length > 0 || (confirmBeforeQuit && sessions.activeCount > 0)) {
+        set({ phase: { kind: 'ready_to_install', update, summary, midTurn, ...sessions } });
+        keepSessionsCurrent(startSeq);
+        return;
+      }
+    } catch (e) {
+      if (get().seq !== startSeq) return;
+      const message = e instanceof Error ? e.message : String(e);
+      set({ phase: { kind: 'failed', failedAt: 'download', update, summary, error: message } });
+      return;
+    }
+    await runInstall(update, summary);
+  };
+
+  const keepSessionsCurrent = (startSeq: number) => {
+    let refresh = 0;
+    const unsubscribe = useAgentNodeStore.subscribe(() => {
+      const asking = () => get().seq === startSeq && get().phase.kind === 'ready_to_install';
+      if (!asking()) {
+        unsubscribe();
+        return;
+      }
+      const midTurn = midTurnNodes().map((n) => n.name);
+      set((s) => (s.phase.kind === 'ready_to_install' ? { phase: { ...s.phase, midTurn } } : s));
+      const current = ++refresh;
+      void describeActiveSessions().then((sessions) => {
+        if (current !== refresh || !asking()) return;
+        set((s) => (s.phase.kind === 'ready_to_install' ? { phase: { ...s.phase, ...sessions } } : s));
+      });
+    });
+  };
+
+  const runInstall = async (update: Update, summary: UpdateSummary) => {
+    const startSeq = get().seq;
+    set({ phase: { kind: 'installing', update, summary } });
+    try {
       await installUpdate(update);
       if (get().seq !== startSeq) return;
       set({ phase: { kind: 'ready_to_restart', update, summary } });
     } catch (e) {
       if (get().seq !== startSeq) return;
       const message = e instanceof Error ? e.message : String(e);
-      const failedAt: 'download' | 'install' = get().phase.kind === 'installing' ? 'install' : 'download';
-      set({ phase: { kind: 'failed', failedAt, update, summary, error: message } });
+      set({ phase: { kind: 'failed', failedAt: 'install', update, summary, error: message } });
     }
   };
 
@@ -149,6 +206,41 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => {
       const current = get().phase;
       if (current.kind !== 'available') return;
       await runDownloadAndInstall(current.update, current.summary);
+    },
+
+    installNow: async () => {
+      const current = get().phase;
+      if (current.kind !== 'ready_to_install' && current.kind !== 'waiting_for_agents') return;
+      await runInstall(current.update, current.summary);
+    },
+
+    installWhenIdle: () => {
+      const current = get().phase;
+      if (current.kind !== 'ready_to_install') return;
+      const { update, summary } = current;
+      const startSeq = get().seq;
+      set({ phase: { kind: 'waiting_for_agents', update, summary } });
+      let unsubscribe: (() => void) | null = null;
+      const stillWaiting = () =>
+        get().seq === startSeq && get().phase.kind === 'waiting_for_agents';
+      const installIfIdle = async () => {
+        if (!stillWaiting()) {
+          unsubscribe?.();
+          return;
+        }
+        if (midTurnNodes().length > 0) return;
+        unsubscribe?.();
+        await runInstall(update, summary);
+        if (get().seq !== startSeq || get().phase.kind !== 'ready_to_restart') return;
+        if (midTurnNodes().length > 0) return;
+        try {
+          await relaunch();
+        } catch (e) {
+          console.error('[updater] relaunch after waiting failed:', e);
+        }
+      };
+      unsubscribe = useAgentNodeStore.subscribe(() => void installIfIdle());
+      void installIfIdle();
     },
 
     retry: async () => {

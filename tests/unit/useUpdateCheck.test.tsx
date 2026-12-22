@@ -27,6 +27,7 @@ const {
   requestExitMock,
   listProvidersMock,
   getAgentNodesMock,
+  agentListeners,
 } = vi.hoisted(() => ({
   runUpdateCheckMock: vi.fn(),
   downloadUpdateMock: vi.fn(),
@@ -35,6 +36,7 @@ const {
   requestExitMock: vi.fn(),
   listProvidersMock: vi.fn(),
   getAgentNodesMock: vi.fn(),
+  agentListeners: new Set<() => void>(),
 }));
 
 vi.mock('../../src/lib/updater', async (importOriginal) => {
@@ -75,6 +77,10 @@ vi.mock('../../src/stores/exitPromptStore', async (importOriginal) => {
 vi.mock('../../src/stores/agentNodeStore', () => ({
   useAgentNodeStore: {
     getState: () => ({ getAgentNodes: getAgentNodesMock }),
+    subscribe: (listener: () => void) => {
+      agentListeners.add(listener);
+      return () => agentListeners.delete(listener);
+    },
   },
 }));
 
@@ -394,9 +400,10 @@ describe('useUpdateCheck / useUpdaterStore (issue #1526 + #1654 review)', () => 
       provider: 'terminal',
       cli_session_id: 'sess-7',
     } as unknown as AgentNode;
-    getAgentNodesMock.mockReturnValue([terminalNode]);
     downloadUpdateMock.mockResolvedValue(undefined);
-    installUpdateMock.mockResolvedValue(undefined);
+    installUpdateMock.mockImplementation(async () => {
+      getAgentNodesMock.mockReturnValue([terminalNode]);
+    });
     runUpdateCheckMock.mockResolvedValue({
       phase: 'available',
       update: fakeUpdate(),
@@ -542,5 +549,119 @@ describe('useUpdateCheck / useUpdaterStore (issue #1526 + #1654 review)', () => 
     // Dismiss from A — B observes the reset.
     act(() => a.current.dismiss());
     expect(b.current.state.kind).toBe('idle');
+  });
+});
+
+describe('installing while agents are active', () => {
+  const node = (over: Partial<AgentNode>): AgentNode =>
+    ({ id: 1, name: 'Fixer', provider: 'anthropic', status: 'running', cli_session_id: 's', ...over }) as AgentNode;
+
+  const setAgents = async (nodes: AgentNode[]) => {
+    getAgentNodesMock.mockReturnValue(nodes);
+    await act(async () => {
+      for (const listener of [...agentListeners]) listener();
+    });
+  };
+
+  const downloadWith = async (nodes: AgentNode[]) => {
+    getAgentNodesMock.mockReturnValue(nodes);
+    useUpdaterStore.setState({
+      phase: {
+        kind: 'available',
+        update: fakeUpdate(),
+        summary: { version: '0.3.0', notes: '', message: '' },
+      },
+    });
+    await act(() => useUpdaterStore.getState().install());
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetUpdaterStateForTests();
+    agentListeners.clear();
+    downloadUpdateMock.mockResolvedValue(undefined);
+    installUpdateMock.mockReset().mockResolvedValue(undefined);
+    listProvidersMock.mockResolvedValue([]);
+    useExitPromptStore.setState({ pending: null, exiting: false, confirmBeforeQuit: true });
+  });
+
+  it('downloads but does not start the installer until the person chooses', async () => {
+    await downloadWith([node({})]);
+    expect(downloadUpdateMock).toHaveBeenCalledTimes(1);
+    expect(installUpdateMock).not.toHaveBeenCalled();
+    expect(useUpdaterStore.getState().phase).toMatchObject({
+      kind: 'ready_to_install',
+      midTurn: ['Fixer'],
+      activeCount: 1,
+    });
+    await act(() => useUpdaterStore.getState().installNow());
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits through a permission request and installs when the last turn ends', async () => {
+    await downloadWith([node({}), node({ id: 2, name: 'Tester' })]);
+    await act(async () => useUpdaterStore.getState().installWhenIdle());
+    expect(useUpdaterStore.getState().phase.kind).toBe('waiting_for_agents');
+
+    await setAgents([node({ status: 'ready' }), node({ id: 2, status: 'awaiting_input' })]);
+    expect(installUpdateMock).not.toHaveBeenCalled();
+
+    await setAgents([node({ status: 'ready' }), node({ id: 2, status: 'ready' })]);
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+    expect(relaunchMock).toHaveBeenCalledTimes(1);
+    expect(agentListeners.size).toBe(0);
+  });
+
+  it('does not relaunch over a turn that began during the install', async () => {
+    await downloadWith([node({})]);
+    installUpdateMock.mockImplementation(async () => {
+      getAgentNodesMock.mockReturnValue([node({ status: 'running' })]);
+    });
+    await act(async () => useUpdaterStore.getState().installWhenIdle());
+    await setAgents([node({ status: 'ready' })]);
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+    expect(relaunchMock).not.toHaveBeenCalled();
+    expect(useUpdaterStore.getState().phase.kind).toBe('ready_to_restart');
+  });
+
+  it('a cancelled wait never installs', async () => {
+    await downloadWith([node({})]);
+    await act(async () => useUpdaterStore.getState().installWhenIdle());
+    act(() => useUpdaterStore.getState().dismiss());
+    await setAgents([]);
+    expect(installUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it('a running plain terminal does not hold the update back', async () => {
+    await downloadWith([node({}), node({ id: 2, provider: 'terminal' })]);
+    await act(async () => useUpdaterStore.getState().installWhenIdle());
+    await setAgents([node({ status: 'ready' }), node({ id: 2, provider: 'terminal' })]);
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('with quit confirmation off, asks only when a turn would be interrupted', async () => {
+    useExitPromptStore.setState({ confirmBeforeQuit: false });
+    await downloadWith([node({})]);
+    expect(installUpdateMock).not.toHaveBeenCalled();
+    expect(useUpdaterStore.getState().phase.kind).toBe('ready_to_install');
+
+    await downloadWith([node({ status: 'ready' })]);
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks when the only agent is still being created', async () => {
+    await downloadWith([node({ status: 'pending', cli_session_id: null })]);
+    expect(installUpdateMock).not.toHaveBeenCalled();
+    expect(useUpdaterStore.getState().phase).toMatchObject({ midTurn: ['Fixer'] });
+  });
+
+  it('keeps the question current while it is open', async () => {
+    await downloadWith([node({ status: 'ready' })]);
+    expect(useUpdaterStore.getState().phase).toMatchObject({ midTurn: [], activeCount: 1 });
+    await setAgents([node({ status: 'running' }), node({ id: 2, name: 'Tester', status: 'ready' })]);
+    expect(useUpdaterStore.getState().phase).toMatchObject({ midTurn: ['Fixer'], activeCount: 2 });
+    act(() => useUpdaterStore.getState().dismiss());
+    await setAgents([]);
+    expect(agentListeners.size).toBe(0);
   });
 });

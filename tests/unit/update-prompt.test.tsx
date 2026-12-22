@@ -66,7 +66,7 @@ vi.mock('../../src/stores/agentNodeStore', () => ({
 }));
 
 import { UpdatePrompt } from '../../src/components/UpdatePrompt/UpdatePrompt';
-import { resetUpdaterStateForTests } from '../../src/stores/updaterStore';
+import { resetUpdaterStateForTests, useUpdaterStore } from '../../src/stores/updaterStore';
 
 const fakeUpdate = (): Update => ({
   version: '0.2.0',
@@ -262,5 +262,50 @@ describe('UpdatePrompt (issue #1526 + #1654 review)', () => {
     expect(retry).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Update failed' })).toBeTruthy();
     expect(screen.getByTestId('update-prompt-fallback')).toBeTruthy();
+  });
+});
+
+describe('UpdatePrompt with agents active', () => {
+  const show = (midTurn: string[]) => {
+    useUpdaterStore.setState({
+      quietCheckStarted: true,
+      enabledCheckStarted: true,
+      phase: {
+        kind: 'ready_to_install',
+        update: fakeUpdate(),
+        summary: { version: '0.2.0', notes: '', message: '' },
+        activeCount: 2,
+        midTurn,
+        nonResumable: [{ id: 3, name: 'Shell', providerDisplay: 'Terminal' }],
+      },
+    });
+    render(<UpdatePrompt />);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetUpdaterStateForTests();
+  });
+
+  it('names the agents an install would interrupt and offers to wait', () => {
+    show(['Fixer', 'Tester']);
+    expect(screen.getByTestId('update-prompt-status').textContent).toContain('Fixer, Tester');
+    expect(screen.getByRole('alert').textContent).toContain('Shell (Terminal)');
+    expect(screen.getByTestId('update-prompt-install-when-idle')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('update-prompt-install-now'));
+    expect(installUpdateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no wait when nothing is mid-turn, and gets out of the way while waiting', () => {
+    show([]);
+    expect(screen.queryByTestId('update-prompt-install-when-idle')).toBeNull();
+    act(() => {
+      const phase = useUpdaterStore.getState().phase;
+      if (phase.kind !== 'ready_to_install') throw new Error('wrong phase');
+      useUpdaterStore.setState({
+        phase: { kind: 'waiting_for_agents', update: phase.update, summary: phase.summary },
+      });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
