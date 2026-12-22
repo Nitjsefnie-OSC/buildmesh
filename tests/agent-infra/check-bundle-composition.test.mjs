@@ -12,13 +12,16 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   FORBIDDEN,
   evaluateComposition,
+  findChunkCycles,
   findStaticImportSites,
   staticImportSpecifiers,
 } from '../../scripts/check-bundle-composition.mjs';
@@ -171,6 +174,48 @@ test('a relative --dist still catches a static import edge', () => {
   } finally {
     process.chdir(previous);
   }
+});
+
+function writeChunks(dir, chunks) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [stem, source] of Object.entries(chunks)) fs.writeFileSync(path.join(dir, chunkName(stem)), source);
+}
+
+test('a lazy surface and its vendor chunk importing each other are rejected', () => {
+  const { dist, src } = makeDist();
+  writeChunks(path.join(dist, 'assets'), {
+    CircuitEditorOverlay: `import{f}from"./${chunkName('vendor-xyflow')}";var u=()=>1;f();export{u};`,
+    'vendor-xyflow': `import{u as g}from"./${chunkName('CircuitEditorOverlay')}";var _=g();export{_ as f};`,
+  });
+  const report = evaluateComposition(dist, src);
+  assert.deepEqual(report.cycles, [[chunkName('CircuitEditorOverlay'), chunkName('vendor-xyflow')]]);
+
+  const gate = fileURLToPath(new URL('../../scripts/check-bundle-composition.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [gate, '--dist', dist], { encoding: 'utf8' });
+  assert.equal(run.status, 1, 'a cycle alone must fail the build');
+  assert.ok(run.stderr.includes(`${chunkName('CircuitEditorOverlay')} <-> ${chunkName('vendor-xyflow')}`));
+});
+
+test('a chunk cycle in the mobile bundle is rejected', () => {
+  const { dist, src } = makeDist();
+  writeChunks(path.join(dist, 'mobile', 'assets'), {
+    one: `import"./${chunkName('two')}";`,
+    two: `import"./${chunkName('three')}";`,
+    three: `import"./${chunkName('one')}";`,
+    leaf: `import"./${chunkName('one')}";`,
+  });
+  assert.deepEqual(evaluateComposition(dist, src).cycles, [['one', 'three', 'two'].map(chunkName)]);
+});
+
+test('shared chunks and a dynamic back edge are not a cycle', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-composition-dag-'));
+  writeChunks(dir, {
+    entry: `import"./${chunkName('left')}";import"./${chunkName('right')}";`,
+    left: `import"./${chunkName('shared')}";`,
+    right: `import"./${chunkName('shared')}";`,
+    shared: `void import("./${chunkName('entry')}");`,
+  });
+  assert.deepEqual(findChunkCycles(dir), []);
 });
 
 // ------------------------------------------------------ the parsing it relies on

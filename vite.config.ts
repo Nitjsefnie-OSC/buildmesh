@@ -21,18 +21,6 @@ const vendorCodeSplitting = {
       test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
       priority: 30,
     },
-    {
-      name: "vendor-xyflow",
-      test: /node_modules[\\/]@xyflow[\\/]/,
-      priority: 20,
-      includeDependenciesRecursively: false,
-    },
-    {
-      name: "vendor-qrcode",
-      test: /node_modules[\\/]qrcode[\\/]/,
-      priority: 20,
-      includeDependenciesRecursively: false,
-    },
   ],
 };
 

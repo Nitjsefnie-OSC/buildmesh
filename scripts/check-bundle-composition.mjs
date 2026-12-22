@@ -37,11 +37,6 @@
 // it, by scanning `src/` for a *static* import of the same specifier. That is
 // the file a reviewer has to change.
 //
-// Exit codes:
-//   0 = every forbidden module is still split out of the entry chunk
-//   1 = a forbidden module was pulled into the entry chunk
-//   2 = config / CLI / dist error
-//
 // Dependency-free (Node built-ins only) so it runs in CI and in
 // `scripts/check.ps1 all-ts` without an extra install step.
 
@@ -213,15 +208,19 @@ function printHelp() {
 
 Fails when a forbidden module (xterm + its addons, the Probe tabs, the
 cold-only surfaces) is no longer split into its own lazy chunk, which means its
-code rides along with every launch inside the desktop entry chunk.
+code rides along with every launch inside the desktop entry chunk. Also fails
+when chunks of the desktop or mobile bundle statically import each other.
 
 Options:
   --dist <path>     Path to Vite output (default: dist/)
-  -h, --help        Show this help`);
+  -h, --help        Show this help
+
+Exit codes:
+  0  every forbidden module is split out and no chunks import each other
+  1  a forbidden module is in the entry chunk, or chunks import each other
+  2  config, CLI or dist error`);
 }
 
-// `dist/` holds the desktop build; `dist/mobile/` is the separate mobile bundle
-// (its own entry, with its own legitimate static imports) and is never scanned.
 function assetDirs(distDir) {
   return [distDir, join(distDir, 'assets')].filter((d) => existsSync(d));
 }
@@ -288,6 +287,20 @@ export function staticClosure(entryPath) {
     }
   }
   return reached;
+}
+
+export function findChunkCycles(bundleDir) {
+  const closures = new Map(listJsChunks(resolve(bundleDir)).map((chunk) => [chunk, staticClosure(chunk)]));
+  const grouped = new Set();
+  const cycles = [];
+  for (const [chunk, closure] of closures) {
+    if (grouped.has(chunk)) continue;
+    const members = [...closure.keys()].filter((other) => closures.get(other)?.has(chunk));
+    if (members.length < 2) continue;
+    for (const member of members) grouped.add(member);
+    cycles.push(members.map((path) => path.split(/[\\/]/).pop()).sort());
+  }
+  return cycles;
 }
 
 function escapeRegExp(value) {
@@ -416,7 +429,9 @@ export function evaluateComposition(distDir, srcRoot = join(root, 'src')) {
     };
   });
 
-  return { entry, checks, violations: checks.filter((c) => !c.ok) };
+  const cycles = [distRoot, join(distRoot, 'mobile')].flatMap(findChunkCycles);
+
+  return { entry, checks, violations: checks.filter((c) => !c.ok), cycles };
 }
 
 function main() {
@@ -442,8 +457,18 @@ function main() {
   }
   console.log('-'.repeat(72));
 
+  if (report.cycles.length > 0) {
+    console.error('\nChunks that statically import each other:');
+    for (const cycle of report.cycles) console.error(`  - ${cycle.join(' <-> ')}`);
+    console.error(
+      '\nOne of them runs before the other has initialised, so opening that surface can throw. ' +
+        'Fix the chunk groups in vite.config.ts so a library and its dependencies are not split into chunks that import each other.',
+    );
+  }
+
   if (report.violations.length === 0) {
-    console.log('Bundle composition OK: xterm, its addons, the Probe tabs and the lazy surfaces are all split out of the entry chunk.');
+    if (report.cycles.length > 0) process.exit(1);
+    console.log('Bundle composition OK: xterm, its addons, the Probe tabs and the lazy surfaces are all split out of the entry chunk, and no chunks import each other.');
     process.exit(0);
   }
 
