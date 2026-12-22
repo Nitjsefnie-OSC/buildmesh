@@ -6,7 +6,7 @@ data class ProviderMark(val ids: List<String>, val chip: Long, @param:DrawableRe
 
 object ProviderMarkTable {
     val entries: List<ProviderMark> = listOf(
-        ProviderMark(listOf("anthropic", "claude"), 0xff1d7cfcL, R.drawable.provider_anthropic),
+        ProviderMark(listOf("anthropic", "claude", "claude-cloud"), 0xff1d7cfcL, R.drawable.provider_anthropic),
         ProviderMark(listOf("minimax", "mcode"), 0xff6366f1L, R.drawable.provider_minimax),
         ProviderMark(listOf("kimi"), 0xff00c4c4L, R.drawable.provider_kimi),
         ProviderMark(listOf("cursor"), 0xff1b1913L, R.drawable.provider_cursor),

@@ -21,7 +21,11 @@ function brands() {
   const module = { exports: {} };
   const requireAsset = id => /\.(svg|png)$/.test(id) ? { default: resolve(dirname(registry), id) } : load(id);
   new Function('require', 'module', 'exports', source)(requireAsset, module, module.exports);
-  return module.exports.BRANDS;
+  const { BRANDS, BRAND_REGISTRY } = module.exports;
+  return BRANDS.map(brand => ({
+    ...brand,
+    ids: [...BRAND_REGISTRY].filter(([, entry]) => entry.id === brand.id).map(([id]) => id),
+  }));
 }
 
 export function normalisePath(data) {
@@ -124,7 +128,7 @@ export function androidProviderMarks() {
         icon.kind === 'inline' ? renderToStaticMarkup(createElement(icon.component, {})) : readFileSync(icon.src, 'utf8'),
       ));
     }
-    const ids = [brand.id, ...(brand.aliases ?? [])].map(id => `"${id}"`).join(', ');
+    const ids = brand.ids.map(id => `"${id}"`).join(', ');
     return `        ProviderMark(listOf(${ids}), 0xff${brand.chipHex.slice(1).toLowerCase()}L, R.drawable.${drawables.get(key)}),`;
   });
   files.set(table, `package dev.buildmesh.remote

@@ -17,6 +17,10 @@ class ProviderMarksTest {
         assertEquals(R.drawable.provider_minimax, drawable("claude:minimax"))
     }
 
+    @Test fun claudeCloudShowsTheClaudeMark() {
+        assertEquals(R.drawable.provider_anthropic, drawable("claude-cloud", "claude-cloud"))
+    }
+
     @Test fun aPlatformVariantSharesItsHarnessMark() {
         val codex = R.drawable.provider_codex
         listOf("codex", "codex-wsl", "codex-wsl-3f2a", "codex-windows").forEach { assertEquals(it, codex, drawable(it)) }

@@ -199,7 +199,7 @@ export const BRANDS: readonly BrandRegistration[] = [
   { id: 'devin', icon: { kind: 'inline', component: DevinIcon }, chipHex: '#2563eb', chipClass: 'bg-blue-600' },
 ];
 
-const BRAND_REGISTRY = new Map<string, Brand>();
+export const BRAND_REGISTRY = new Map<string, Brand>();
 
 for (const { aliases = [], ...brand } of BRANDS) {
   BRAND_REGISTRY.set(brand.id, brand);

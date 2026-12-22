@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { BRAND_REGISTRY } from '../../src/lib/brandRegistry';
 import { normalisePath, staleProviderMarks } from '../../scripts/generate-android-provider-marks.mjs';
 import { androidStatusTable, statusRows } from '../../scripts/generate-android-status-table.mjs';
 
@@ -635,6 +636,12 @@ describe('the Android status vocabulary (#2612)', () => {
 describe('the Android provider marks (#3324)', () => {
   it('the committed drawables and table are what the generator produces from brandRegistry', () => {
     expect(staleProviderMarks()).toEqual([]);
+  });
+
+  it('covers every id the desktop registry resolves', () => {
+    const table = read('android/app/src/main/java/dev/buildmesh/remote/ProviderMarkTable.kt');
+    const ids = [...table.matchAll(/listOf\(("[^)]*)\), 0x/g)].flatMap(match => [...match[1].matchAll(/"([^"]+)"/g)].map(id => id[1]));
+    expect(ids.sort()).toEqual([...BRAND_REGISTRY.keys()].sort());
   });
 
   it('separates packed arc flags and repeated commands the way SVG reads them', () => {
