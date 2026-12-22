@@ -734,6 +734,23 @@ ring-inset ring-accent-green/30`). Compact variant: `rounded-md` square chip.
 Micro-badges (status letters) use `px-1 py-px rounded text-micro`. A pill
 never invents a colour outside the status/accent tables.
 
+**Peak hours on a usage meter.** A provider with peak hours gets one row per
+group of models, above its meters: the group's name and a chip with the current
+rate and the time until it changes. `Peak · 2h 10m` is an amber chip and
+`Off-peak · 5h` a neutral one, so the words carry the state without the colour.
+The panel itself takes the amber wash (`status-warning-bg`, `status-warning` 30%
+border) only while every group is at peak, which is the moment to use that
+provider sparingly. One group at peak does not tint the panel: MiniMax's own
+models are at full rate 14 hours a day, and a tint that is usually on stops being
+read.
+
+The rows, chips and wash are tier 3, at rest because the Usage destination is
+about them. They use the warning colour the way the meter's own bar does past
+60%: a caution about spending this provider, shown only on the surface the person
+opened to decide that. The chip stays amber with one group at peak because it
+answers which models to hold off on; it marks a row, not the provider. Outside
+the Usage destination, peak hours take no colour and no mark.
+
 **The node title bar is not a diagnostics strip.** Per
 [principle 6](#principles), a node header badge is reserved for a condition the
 user can act on. `unverified` signal health — hooks installed, nothing observed

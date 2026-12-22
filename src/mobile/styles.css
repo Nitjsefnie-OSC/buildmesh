@@ -131,6 +131,10 @@
 .usage-fill { height: 100%; border-radius: inherit; }
 .usage-pace { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 9999px; background: var(--text); opacity: 0.8; pointer-events: none; }
 .usage-card .usage-note { color: var(--text-dim); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); margin: 8px 0 0; }
+.usage-card.is-peak { background: linear-gradient(var(--amber-dim), var(--amber-dim)) var(--surface); border-color: var(--amber-border); }
+.usage-peak { display: grid; gap: 6px; margin-top: 8px; }
+.usage-peak-chip { padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-dim); font-size: calc(var(--mobile-type-metadata-small) * var(--mobile-text-scale, 1)); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+.usage-peak-chip.is-peak { border-color: var(--amber-border); background: var(--surface); color: var(--text); font-weight: 600; }
 .usage-error { padding: 12px 16px; color: var(--red); overflow-wrap: anywhere; flex-shrink: 0; }
 
 * {
