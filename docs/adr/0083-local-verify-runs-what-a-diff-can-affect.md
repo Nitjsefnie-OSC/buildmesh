@@ -1,4 +1,4 @@
-# 82. Local verify runs what a diff can affect, and CI runs everything
+# 83. Local verify runs what a diff can affect, and CI runs everything
 
 Status: accepted
 

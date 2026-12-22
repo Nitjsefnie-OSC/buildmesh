@@ -109,4 +109,6 @@ Use the next numeric filename and include:
 
 - [0080: Usage burn rate comes from readings already taken](0080-usage-burn-rate-from-readings-already-taken.md)
 
-- [0082: Local verify runs what a diff can affect, and CI runs everything](0082-local-verify-runs-what-a-diff-can-affect.md)
+- [0082: Claude cloud sessions are outside participants, driven through the user's own CLI](0082-claude-cloud-sessions-are-outside-participants.md)
+
+- [0083: Local verify runs what a diff can affect, and CI runs everything](0083-local-verify-runs-what-a-diff-can-affect.md)
