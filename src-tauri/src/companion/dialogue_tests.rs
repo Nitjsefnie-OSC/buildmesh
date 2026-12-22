@@ -39,7 +39,7 @@ struct Fixture {
     cancel: watch::Receiver<bool>,
 }
 
-fn fixture(mode: &str) -> Fixture {
+fn fixture(mode: &str, system_prompt: bool) -> Fixture {
     let scripts = tempfile::tempdir().unwrap();
     let script = scripts.path().join("claude-fixture.cjs");
     std::fs::write(&script, FAKE_CLAUDE).unwrap();
@@ -68,7 +68,7 @@ fn fixture(mode: &str) -> Fixture {
     let directory = Arc::new(tempfile::tempdir().unwrap());
     let (sender, cancel) = watch::channel(false);
     Fixture {
-        dialogue: Dialogue::new(launch, directory, 5),
+        dialogue: Dialogue::new(launch, directory, 5, system_prompt),
         scripts,
         sender,
         cancel,
@@ -114,7 +114,7 @@ fn grow(history: &mut Vec<Value>, call: &str, result: Value) {
 
 #[tokio::test]
 async fn later_steps_send_only_the_new_tool_result_to_the_same_process() {
-    let mut fixture = fixture("answer");
+    let mut fixture = fixture("answer", false);
     let mut history = opening();
     assert_eq!(fixture.step(&mut history, 0).await.unwrap(), "turn 1");
     let process = fixture.process_id();
@@ -143,7 +143,7 @@ async fn later_steps_send_only_the_new_tool_result_to_the_same_process() {
 
 #[tokio::test]
 async fn a_process_that_dies_mid_task_is_replaced_by_the_full_prompt() {
-    let mut fixture = fixture("crash-second");
+    let mut fixture = fixture("crash-second", false);
     let mut history = opening();
     fixture.step(&mut history, 0).await.unwrap();
     grow(&mut history, "first call", json!({"nodes": ["alpha"]}));
@@ -164,14 +164,14 @@ async fn a_process_that_dies_mid_task_is_replaced_by_the_full_prompt() {
 
 #[tokio::test]
 async fn a_process_that_never_answers_falls_back_on_the_first_step() {
-    let mut fixture = fixture("crash");
+    let mut fixture = fixture("crash", false);
     assert_eq!(fixture.step(&mut opening(), 0).await.unwrap(), "one-shot");
     assert_eq!(fixture.process_id(), None);
 }
 
 #[tokio::test]
 async fn cancelling_a_turn_ends_the_step_without_a_retry() {
-    let mut fixture = fixture("hang");
+    let mut fixture = fixture("hang", false);
     let sender = fixture.sender.clone();
     let log = fixture.scripts.path().join("log.jsonl");
     tokio::spawn(async move {
@@ -206,7 +206,7 @@ async fn cancelling_a_turn_ends_the_step_without_a_retry() {
 
 #[tokio::test]
 async fn a_conversation_over_budget_restarts_from_a_trimmed_history() {
-    let mut fixture = fixture("answer");
+    let mut fixture = fixture("answer", false);
     fixture.dialogue.budget = 35_000;
     let mut history = opening();
     fixture.step(&mut history, 0).await.unwrap();
@@ -223,14 +223,32 @@ async fn a_conversation_over_budget_restarts_from_a_trimmed_history() {
 }
 
 #[tokio::test]
+async fn the_system_prompt_experiment_moves_the_catalog_out_of_the_first_message() {
+    let mut fixture = fixture("answer", true);
+    fixture.step(&mut opening(), 0).await.unwrap();
+    let log = fixture.log();
+    let args: Vec<String> = serde_json::from_value(log[0]["args"].clone()).unwrap();
+    let flag = args
+        .iter()
+        .position(|arg| arg == "--system-prompt-file")
+        .unwrap();
+    let system = std::fs::read_to_string(&args[flag + 1]).unwrap();
+    assert!(system.contains(tools::CATALOG));
+    assert_eq!(
+        log[1]["text"],
+        "Spawn budget for this task: 5.\nConversation JSON:\n[{\"content\":\"how is the fleet\",\"role\":\"user\"}]"
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires an installed and authenticated Claude Code"]
 async fn live_claude_answers_later_steps_from_the_same_process() {
     let prefs = AppPreferences::default();
     let plan = capture(&prefs, "claude", &LaunchOverrides::default()).unwrap();
     let launch = Arc::new(crate::agent::background::resolve_plan(plan, &prefs).unwrap());
     let directory = Arc::new(tempfile::tempdir().unwrap());
-    {
-        let mut dialogue = Dialogue::new(launch.clone(), directory.clone(), 5);
+    for system_prompt in [false, true] {
+        let mut dialogue = Dialogue::new(launch.clone(), directory.clone(), 5, system_prompt);
         let (_sender, mut cancel) = watch::channel(false);
         let mut history = opening();
         let first = dialogue.step(&mut history, 0, &mut cancel).await.unwrap();

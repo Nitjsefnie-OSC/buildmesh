@@ -1,4 +1,4 @@
-use super::runner;
+use super::{runner, tools};
 use crate::{
     agent::background::{usage::BackgroundUsage, BackgroundLaunch, BackgroundProcessGuard},
     blocking::run_blocking,
@@ -147,6 +147,7 @@ pub(super) struct Dialogue {
     directory: Arc<tempfile::TempDir>,
     limit: u32,
     budget: usize,
+    system_prompt: bool,
     live: Option<Live>,
     one_shot: bool,
 }
@@ -156,12 +157,14 @@ impl Dialogue {
         launch: Arc<BackgroundLaunch>,
         directory: Arc<tempfile::TempDir>,
         limit: u32,
+        system_prompt: bool,
     ) -> Self {
         Self {
             budget: runner::prompt_budget(&launch),
             launch,
             directory,
             limit,
+            system_prompt,
             live: None,
             one_shot: false,
         }
@@ -213,16 +216,27 @@ impl Dialogue {
             self.live = None;
         }
         let (launch, directory) = (self.launch.clone(), self.directory.clone());
+        let system = self
+            .system_prompt
+            .then(|| format!("{}{}", runner::ROLE, tools::CATALOG));
         let command = run_blocking("companion_conversation_command", move || {
-            launch.conversation_command(directory.path())
+            launch.conversation_command(directory.path(), system.as_deref())
         })
         .await
         .map_err(TurnError::Process)?;
         let Some(command) = command else {
             return Ok(None);
         };
-        let prompt =
-            runner::render_prompt(self.limit, history, self.budget).map_err(TurnError::Final)?;
+        let prompt = if self.system_prompt {
+            let preamble = format!(
+                "Spawn budget for this task: {}.\nConversation JSON:\n",
+                self.limit
+            );
+            runner::render_after(&preamble, history, self.budget)
+        } else {
+            runner::render_prompt(self.limit, history, self.budget)
+        }
+        .map_err(TurnError::Final)?;
         let mut live = Live::start(command, self.directory.clone()).map_err(TurnError::Process)?;
         let raw = live.ask(&prompt, cancel).await?;
         live.entries_seen = history.len();

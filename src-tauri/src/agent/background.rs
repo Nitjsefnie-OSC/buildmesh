@@ -14,6 +14,7 @@ pub(crate) mod usage;
 
 pub struct ConversationRecipe {
     pub args: Vec<String>,
+    pub system_prompt_file_flag: &'static str,
 }
 
 /// A recipe advertises its capability together with the invocation that fulfills it.
@@ -234,6 +235,7 @@ impl BackgroundLaunch {
     pub(crate) fn conversation_command(
         &self,
         directory: &Path,
+        system_prompt: Option<&str>,
     ) -> Result<Option<std::process::Command>, String> {
         let Some(conversation) = &self.recipe.conversation else {
             return Ok(None);
@@ -241,6 +243,15 @@ impl BackgroundLaunch {
         let mut recipe = self.recipe.spawn.clone();
         recipe.base_args = conversation.args.clone();
         recipe.base_args.extend(self.args.clone());
+        if let Some(text) = system_prompt {
+            let path = directory.join("system-prompt.txt");
+            std::fs::write(&path, text)
+                .map_err(|e| format!("failed to write background system prompt: {e}"))?;
+            recipe.base_args.extend([
+                conversation.system_prompt_file_flag.into(),
+                path.to_string_lossy().into_owned(),
+            ]);
+        }
         self.prepared_command(
             directory,
             &recipe,

@@ -3,6 +3,7 @@ use super::{actions::ToolOutcome, dialogue::Dialogue, tools, CompanionState, Com
 use crate::{
     agent::background::{BackgroundLaunch, BackgroundProcessGuard},
     blocking::run_blocking,
+    token_experiments::Experiment,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -233,14 +234,34 @@ pub(super) fn record_step(history: &mut Vec<Value>, raw: String, result: Value, 
     history.push(json!({"role":"tool", "content":result}));
 }
 
+pub(super) const ROLE: &str = "You are Buildmesh Companion, a single-intent fleet coordinator.";
+
+fn preamble(limit: u32) -> String {
+    format!(
+        "{ROLE} Spawn budget for this task: {limit}.\n{}\nConversation JSON:\n",
+        tools::CATALOG
+    )
+}
+
 pub(super) fn render_prompt(
     limit: u32,
     history: &mut [Value],
     budget: usize,
 ) -> Result<String, String> {
+    render_after(&preamble(limit), history, budget)
+}
+
+pub(super) fn render_after(
+    preamble: &str,
+    history: &mut [Value],
+    budget: usize,
+) -> Result<String, String> {
     let latest_result = history.iter().rposition(|entry| entry["role"] == "tool");
     loop {
-        let prompt = format!("You are Buildmesh Companion, a single-intent fleet coordinator. Spawn budget for this task: {limit}.\n{}\nConversation JSON:\n{}", tools::CATALOG, serde_json::to_string(&history).map_err(|e| e.to_string())?);
+        let prompt = format!(
+            "{preamble}{}",
+            serde_json::to_string(&history).map_err(|e| e.to_string())?
+        );
         if prompt.len() <= budget {
             return Ok(prompt);
         }
@@ -288,7 +309,12 @@ pub async fn run(
         history.insert(0, json!({"role":"system", "content":brief}));
     }
     let budget = prompt_budget(&launch);
-    let mut dialogue = Dialogue::new(launch, directory, limit);
+    let mut dialogue = Dialogue::new(
+        launch,
+        directory,
+        limit,
+        Experiment::CompanionSystemPrompt.enabled(),
+    );
     let mut spawns = tools::SpawnLedger::default();
     for index in 0..24 {
         if *cancel.borrow() {
@@ -326,7 +352,10 @@ pub async fn run(
                     &mut spawns,
                 )
                 .await;
-                let (verb, result) = tool_result(outcome);
+                let (verb, mut result) = tool_result(outcome);
+                if Experiment::CompanionCompactResults.enabled() {
+                    result = super::compact::compact(result);
+                }
                 state.update(app, &task.id, "companion://step", |t| {
                     t.steps.push(format!("{verb} {}", name.replace('_', " ")))
                 });
