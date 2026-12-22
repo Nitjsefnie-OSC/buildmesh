@@ -418,7 +418,7 @@ pub(super) fn append_history(db: &Connection, event: HistoryEvent<'_>) -> SqlRes
         source,
         disposition,
     } = event;
-    let detail = crate::secret_scrubber::SecretScrubber::scrub(detail);
+    let detail = scrubbed_detail(kind, detail);
     if kind != OBSERVATION_KIND {
         db.execute("INSERT INTO circuit_run_history (run_id,node_id,attempt,kind,detail,source,disposition) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![run_id, node_id, attempt, kind, detail, source, disposition])?;
@@ -444,6 +444,19 @@ pub(super) fn append_history(db: &Connection, event: HistoryEvent<'_>) -> SqlRes
         params![run_id, node_id, attempt, kind, detail, source, disposition, hash],
     )?;
     Ok(inserted > 0)
+}
+
+pub(super) const VERIFICATION_KIND: &str = "verification_result";
+
+fn scrubbed_detail(kind: &str, detail: &str) -> String {
+    use crate::secret_scrubber::SecretScrubber;
+    if kind == VERIFICATION_KIND {
+        if let Ok(mut report) = serde_json::from_str(detail) {
+            SecretScrubber::scrub_json(&mut report);
+            return report.to_string();
+        }
+    }
+    SecretScrubber::scrub(detail)
 }
 
 /// The hash an observation row is stored and deduped under.

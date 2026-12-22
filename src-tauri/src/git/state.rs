@@ -15,7 +15,7 @@
 //! [`crate::git::status_stats::delta_counts`], so the Changed Files Section
 //! and the Node Change Set can no longer disagree about a file's line counts.
 
-use git2::{Repository, Status, StatusOptions};
+use git2::{Repository, Status};
 use std::collections::{HashMap, HashSet};
 
 use super::diff;
@@ -209,8 +209,7 @@ pub(crate) fn clean_checkout_head(host_path: &str) -> Result<String, String> {
             .map_err(|error| error.to_string())
     };
     let before = head()?;
-    let mut options = StatusOptions::new();
-    options.include_untracked(true).recurse_untracked_dirs(true);
+    let mut options = primitives::status_options();
     let dirty = repo
         .statuses(Some(&mut options))
         .map_err(|error| format!("cannot check reviewer worktree status: {error}"))?
@@ -230,6 +229,36 @@ pub(crate) fn clean_checkout_head(host_path: &str) -> Result<String, String> {
         return Err("the assigned reviewer worktree changed HEAD during verification".into());
     }
     Ok(before.to_string())
+}
+
+pub(crate) fn checkout_identity_at(
+    host_path: &str,
+    owned_worktree: bool,
+) -> Option<(String, Option<bool>)> {
+    let opened = if owned_worktree {
+        Repository::open(host_path)
+    } else {
+        primitives::open_at(host_path)
+    };
+    let repo = match opened {
+        Ok(repo) => repo,
+        Err(error) if error.code() == git2::ErrorCode::NotFound && !owned_worktree => return None,
+        Err(error) => {
+            tracing::warn!("verification commit not recorded for {host_path}: {error}");
+            return None;
+        }
+    };
+    let head = super::sha::resolve_sha(&repo, &super::sha::ShaSource::LocalHead)
+        .inspect_err(|error| {
+            tracing::warn!("verification commit not recorded for {host_path}: {error}");
+        })
+        .ok()?;
+    let dirty = primitives::is_dirty(&repo)
+        .inspect_err(|error| {
+            tracing::warn!("uncommitted changes not checked in {host_path}: {error}");
+        })
+        .ok();
+    Some((head.to_string(), dirty))
 }
 
 /// The wrap-up verification's view of the repository at `host_path`.
@@ -448,8 +477,7 @@ fn ahead_behind_of(
 
 /// The working-tree status walk, without the line counts.
 fn status_entries(repo: &Repository) -> Result<Vec<FileStatus>, GitQueryError> {
-    let mut opts = StatusOptions::new();
-    opts.include_untracked(true).recurse_untracked_dirs(true);
+    let mut opts = primitives::status_options();
     #[cfg(test)]
     // allow-test-in-production: the counter's writer, called from the one status walk it counts.
     status_stats::status_metrics::walk();

@@ -86,7 +86,7 @@ fn a_timed_out_classifier_is_told_apart_from_one_that_failed() {
     .unwrap_err();
     assert!(!is_classifier_timeout(&format!("mcode: {exited}")));
     assert!(!is_classifier_timeout(
-        "mcode: classifier stdout exceeded 64 KiB"
+        "mcode: classifier stdout exceeded its size limit"
     ));
     assert!(!is_classifier_timeout(
             "mcode: Classifier returned no recognised verdict: classifier exceeded its time budget soon"
@@ -145,6 +145,18 @@ fn circuit_classifier_drains_output_larger_than_a_pipe_buffer() {
         parse_classification(&output),
         Some(Classification::Completed)
     );
+}
+
+#[test]
+fn circuit_classifier_accepts_a_verbose_envelope_larger_than_its_answer() {
+    let mut cmd = crate::process_util::command_no_window("node");
+    cmd.args([
+        "-e",
+        "process.stdin.resume().on('end', () => console.log(JSON.stringify([{type: 'system', tools: 'x'.repeat(200000)}, {type: 'result', result: 'COMPLETED'}])))",
+    ]);
+    let output = run_classifier_command(cmd, "prompt", FIXTURE_BUDGET).unwrap();
+    assert!(output.len() > 200_000);
+    assert!(output.trim_end().ends_with(r#""result":"COMPLETED"}]"#));
 }
 
 #[test]

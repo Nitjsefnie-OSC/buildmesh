@@ -43,6 +43,24 @@ OAuth login.
 Never derive remaining allowance from local requests or MSP token/context
 events, and never fold it into a Meta Model API pay-as-you-go wallet.
 
+**Peak hours.** A provider that publishes a higher rate at some times of day
+returns its schedules from `UsageAdapter::peak_hours`; the constants
+are in `services/usage/peak_hours.rs`. Each `PeakSchedule` names a group
+of models and lists its peak spans as minutes of the UTC week, so clients read
+the state from their own clock (`src/lib/peakHours.ts`, mirrored by
+`getUsagePeakState` in `UsageFormat.kt`) and it changes without a refetch.
+Fixed UTC minutes hold all year because the providers publish these hours in
+UTC or China Standard Time, which has no daylight saving. Off-peak is
+15:00-01:00 UTC daily for MiniMax's models
+([offer](https://platform.minimax.io/docs/m-plan/off-peak-offer)); peak is
+01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, for DeepSeek
+([pricing](https://api-docs.deepseek.com/quick_start/pricing)).
+MiniMax has two groups, its own models in MiniMax Code and DeepSeek Flash; DeepSeek has one.
+MiniMax's off-peak offer covers MiniMax Code only and has no announced end date.
+DeepSeek also treats Chinese public holidays as off-peak; that calendar is not
+modelled, so those days can show as peak, and the row's tooltip on the desktop
+says so. When a provider changes its hours, update the constants and their test.
+
 **OpenCode Go usage.** The native adapter reads
 `GET https://opencode.ai/inference/go/v1/usage`. `usage.rolling`, `.weekly`, and
 `.monthly` supply the 5-hour, Weekly, and Monthly percentages and reset
@@ -1023,7 +1041,11 @@ backend validation as auto-naming. The selection is stored in
 `companion.launch_configuration`, falling back to the app default and then
 Claude Code. Its runner honors adapter prompt transport and final-answer
 decoding on every inference step, with a distinct result file per step.
-Assistant replies retain their 256 KiB bound; naming and classification retain
+On Claude Code one process serves the whole task and later steps send only the
+new tool result; see [token efficiency](token-efficiency.md).
+If that process fails, the one-shot retry also runs the user's Claude Code
+hooks again. Assistant replies retain their 256 KiB bound, measured on the
+decoded answer; naming and classification retain
 the shared decoder's 4 KiB default. Companion settings writes apply supplied
 fields atomically, so changing its inference configuration and spawn limit
 from separate settings panes preserves both edits.
@@ -1205,7 +1227,7 @@ it — not from a different code path.
 A test that owns its state constructs a store over a temporary directory and
 passes the handle in (`preferences::tests::with_store`). It never mutates an
 ambient global to achieve isolation: there is **no test-only ambient store**.
-The free-function façade (`preferences::load`, `preferences::save`, …) remains
+The free-function façade (`preferences::load`, `preferences::update`, …) remains
 for the production callers that have not yet been given an explicit handle; it
 delegates to the ambient store — the process-wide one installed at startup. In
 a test build no store is installed, so the façade reports that the module is
@@ -1232,12 +1254,28 @@ The state lock is taken first and the write lock second, and both are held
 across the mutator, the durable write and the publish. Holding the state lock
 across the disk write is what serialises competing read-modify-write
 operations: releasing it between the mutator and the write would let two
-concurrent updaters both win the in-memory race against the on-disk one. A
-whole-value `save` holds the same two locks across the same span, so a
-concurrent `save` cannot leave the cache and the file disagreeing.
+concurrent updaters both win the in-memory race against the on-disk one.
 
 The reverse order is never taken. `restore_backup` and `reset` need the write
 lock on its own, so they release it before publishing.
+
+### A settings write is an update, never a load and a save
+
+`update` and `try_update` are the only ways production code changes a stored
+preference. The store has no whole-value write: a value loaded earlier and
+saved later would put back every other setting as it was at the load, and a
+provider key saved in between would be removed from the credential store as
+well. `save` exists only in the test build, to seed a profile.
+
+The mutator runs under the state lock, which is not re-entrant. Anything that
+reads preferences itself (`preferences::load`, `provider_accounts`,
+`validate_harness_default`, a launch resolver) must run before the update, with
+its result moved into the mutator. `upsert_harness_default` shows the shape.
+
+A startup repair that usually has nothing to change, such as
+`merge_detected_profiles`, first applies its change to a loaded copy and only
+opens an update when that copy moved, so an idle launch does not advance the
+revision.
 
 ## The launch routing derives from one preferences read
 
@@ -1340,7 +1378,7 @@ special-casing one id, which is why Terminal sorts last.
 
 The memo is keyed on the triple (the preference source identity, the
 preferences revision, the detection epoch).
-The revision advances on each durable preference write (`save` / `update`), and a
+The revision advances on each durable preference write, and a
 change reaches the rest of the app only once one of those lands — so a
 memoized menu is not older than the preferences cache the rest of the app
 reads. Revision handling matches `agent::launch_routing`: it only moves

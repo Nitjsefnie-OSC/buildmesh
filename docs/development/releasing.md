@@ -539,6 +539,14 @@ from either macOS job on a pull request, so a capacity outage on the Apple
 Silicon pool delays a pull request by one Intel build instead of failing a
 tree whose audit never ran.
 
+Both jobs compile the app once with `tauri build --no-bundle`, then package it
+with `tauri bundle` under `scripts/ci/retry-resource-busy.mjs`. macOS sometimes
+holds the new app or disk image open while `hdiutil` creates or ejects it, and
+`hdiutil` then fails with `Resource busy`. The script runs the packaging command
+up to four times when its output contains that text, and adds a warning to the
+run for each retry. Any other failure ends the step at once, and the compile is
+never retried.
+
 Those names are owned by `.github/workflows/verify.yml`. A job that calls a
 reusable workflow is reported as `<calling job> / <called job>`, so the
 `Verification / …` prefix comes from the `verify` job in `build.yml` — its
@@ -568,8 +576,9 @@ attempt that produced it, so a red run is evidence to diagnose rather than a
 signal to re-roll. A lost runner can stay invisible until its job cap
 expires; that cap is what a lost shard runner costs.
 
-`WSL Codex profile contract (opt-in)` is `workflow_dispatch`-only. It runs a
-`#[ignore]`d test that needs a real WSL guest, and a hosted Windows image ships
+`WSL Codex profile contract (opt-in)` is `workflow_dispatch`-only. It runs the
+Codex profile test and the Circuit verification tests on Windows, including the
+`#[ignore]`d ones that need a real WSL guest. A hosted Windows image ships
 the feature without a distribution, so the job imports one itself. Without
 that step the job is red for want of a guest rather than for a contract
 breakage, and — because `Alert on failure` watches this job too — it opens a
@@ -642,6 +651,13 @@ run log, so the recorded value is evidence rather than an assumption. Whether
 an Intel Mac actually running macOS 10.13 launches the app is a question for
 real hardware, tracked in issue #2484 — do not claim a minimum macOS version
 that no Mac has been run on.
+
+The macOS job sets `retryAttempts: 3` on `tauri-action`, because creating the
+disk image can fail there with the same `Resource busy` error as in
+[the pull-request bundle check](#caching-and-the-10-gb-budget). The action cannot
+tell failures apart, so it also repeats a failed compile, release lookup or
+upload before it gives up. Three is what the action already uses for
+`latest.json` when the setting is absent, so that step is unchanged.
 
 ### The updater feed has three writers
 

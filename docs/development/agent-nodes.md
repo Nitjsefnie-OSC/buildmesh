@@ -638,6 +638,7 @@ provisioner in `git/worktree` is unchanged and still names no service.
 | Spawn | `agent/spawn/provision.rs` → `worktree_env::prepare_node` | Maps the provision outcome to a `WorktreeOrigin`, runs the setup command when `setup_is_due`, then resolves the node's variables. |
 | Launch | `agent/spawn/launch.rs` → `worktree_env::apply_to_command` | Sets each variable the command does not already carry and lists it in `WSLENV` for WSL launches. |
 | Build, Run, Terminal | `commands/build_run.rs` | The same variables, for Worktree Nodes. |
+| Circuit verification | `circuit_worker/verification_run.rs` → `worktree_env::apply_to_process` | The same variables, when the check runs in a node's worktree. |
 
 `setup_is_due` is the whole rule: a created worktree always runs setup, an
 adopted pool entry runs it when its fingerprint differs from the current

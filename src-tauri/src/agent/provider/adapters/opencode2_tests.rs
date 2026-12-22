@@ -803,6 +803,7 @@ fn background_has_project_deny_rules_model_and_agent_and_unchanged_json_decoder(
     assert_eq!(
         launch
             .final_output(
+                "test",
                 "{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Done\"}}\n".into(),
                 Path::new("unused")
             )

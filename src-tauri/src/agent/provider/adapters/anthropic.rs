@@ -15,11 +15,32 @@ use crate::circuit::strategy::{
 };
 use crate::env::ResolvedPath;
 use crate::models::EnvType;
+use crate::token_experiments::Experiment;
 
 pub struct AnthropicAdapter;
 pub static ANTHROPIC: AnthropicAdapter = AnthropicAdapter;
 
 const CATALOG_REQUEST_ID: &str = "model-catalog";
+
+fn background_args(format: &[&str], isolated: bool) -> Vec<String> {
+    let mut args = vec!["--print"];
+    args.extend(format);
+    args.extend([
+        "--no-session-persistence",
+        "--tools=",
+        "--disallowedTools=mcp__*",
+    ]);
+    if isolated {
+        args.extend([
+            "--strict-mcp-config",
+            "--mcp-config",
+            r#"{"mcpServers":{}}"#,
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
+        ]);
+    }
+    args.into_iter().map(str::to_owned).collect()
+}
 
 impl AgentProvider for AnthropicAdapter {
     fn prepare_launch(
@@ -222,25 +243,32 @@ impl AgentProvider for AnthropicAdapter {
         platform: Platform,
     ) -> Option<crate::agent::background::BackgroundRecipe> {
         use crate::agent::{
-            background::BackgroundRecipe,
+            background::{BackgroundRecipe, ConversationRecipe},
             capabilities::{BackgroundPromptInput, BackgroundResultOutput},
         };
         let mut spawn = self.spawn_recipe(platform, EnvType::Windows);
-        spawn.base_args = [
-            "--print",
-            "--output-format",
-            "text",
-            "--no-session-persistence",
-            "--tools=",
-            "--disallowedTools=mcp__*",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        spawn.base_args = background_args(
+            &["--output-format", "json"],
+            Experiment::IsolatedBackground.enabled(),
+        );
         let mut recipe = BackgroundRecipe::new(
             spawn,
             BackgroundPromptInput::Stdin,
-            BackgroundResultOutput::Stdout,
+            BackgroundResultOutput::ResultJsonLines,
         );
+        recipe.conversation = Some(ConversationRecipe {
+            args: background_args(
+                &[
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                ],
+                Experiment::IsolatedBackground.enabled(),
+            ),
+            system_prompt_file_flag: "--system-prompt-file",
+        });
         recipe.capability.supports_provider_routing = true;
         recipe.env_remove = crate::agent::provider::CLAUDE_BACKEND_ENV_VARS
             .iter()

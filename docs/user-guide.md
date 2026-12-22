@@ -102,6 +102,14 @@ readings and is labelled with it (for example **Last 47m**). To measure your
 current rate, refresh, wait at least five minutes and refresh again. Weekly and
 monthly forecasts use a rate over six hours or more, or the window average.
 
+Some providers charge more at certain times of day. On their meters, the
+**Usage** tab shows the current rate and how long it lasts: **Peak · 2h** or
+**Off-peak · 5h**. Hover the row for the local time it changes and the provider's
+terms. MiniMax has separate rows for its own models and DeepSeek Flash, because
+they keep different hours. When every rate on a meter is at peak, the whole meter
+turns amber: use that provider sparingly if the work can wait. MiniMax's off-peak
+rate applies in MiniMax Code only.
+
 On the **Usage** tab, the external-link icon beside the provider name opens the
 provider's usage page in your system browser — hover it to see which page it
 opens. The link
@@ -494,7 +502,7 @@ once a node is archived or deleted its messages stay but show the name muted.
 Read state is per device: the **New** line and the unread count follow the
 device you are reading on.
 
-The Android app shows the same conversation. Open a Mesh, choose **Chat**, and
+The Android app shows the same conversation. Open a Mesh, choose **Channel**, and
 the header counts, the Activity / Needs you / Pull requests tabs, the Team
 list, the message, pull request, question and status rows, and the recap are
 the ones you see here. The message box works the same way: `@` opens the
@@ -926,6 +934,19 @@ SubQ.
 After five unsuccessful classifications, the step remains **Unverified** with
 the last failure displayed. Automatic retries stop, including after an app
 restart. Restore the configured backend, then use **Recheck evidence** to retry.
+
+A **Deterministic Verification** step runs a command you choose and routes on
+Green or Red. It runs in the worktree of its **Target agent**, with that node's
+worktree variables. With no target set it uses the nearest agent before the
+step, so in a circuit with an implementer and a reviewer, name the one whose work
+the check is for. A run that has no agent checks the Mesh folder. The time limit
+is 120 seconds unless the step sets another.
+
+Circuit Run History shows the folder, the commit and the end of the command's
+output. A command that does not finish in time, a missing program and a missing
+worktree show as **Could not run**. That stops the run without using one of its
+retries, because it says nothing about the agent's work. Correct the cause, then
+retry the step.
 
 Issue-driven review flows prepare a draft pull request. Customize prompts and
 publication steps in the Circuit editor. The shared wrap-up template is stored in

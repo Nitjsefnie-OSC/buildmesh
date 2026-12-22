@@ -625,6 +625,7 @@ pub(super) async fn summarize_and_rename_with(
     }
 
     let raw = backend_env.final_output(
+        "naming",
         String::from_utf8_lossy(&output.stdout).into_owned(),
         &result,
     )?;

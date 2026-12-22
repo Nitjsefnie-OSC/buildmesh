@@ -1088,6 +1088,19 @@ pub fn canonical_host_path_string(path: &Path) -> String {
     value.replace('\\', "/")
 }
 
+pub(crate) fn wsl_distro_of_host_path(host_path: &str) -> Option<String> {
+    let path = host_path.replace('\\', "/");
+    let mut parts = path.strip_prefix("//")?.split('/');
+    let share = parts.next()?;
+    if !share.eq_ignore_ascii_case("wsl$") && !share.eq_ignore_ascii_case("wsl.localhost") {
+        return None;
+    }
+    parts
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+}
+
 /// Exact Windows spellings of one WSL path. Keep the distribution and guest
 /// path case intact; only the two Windows share names are interchangeable.
 pub(crate) fn wsl_host_path_aliases(path: &Path) -> Vec<String> {

@@ -76,7 +76,7 @@ describe('nodeRoleLabel', () => {
   it('names the gate and trigger kinds a person would recognise', () => {
     expect(nodeRoleLabel('verdict', { type: 'review_verdict', target_node_id: null })).toBe('Review');
     expect(nodeRoleLabel('retry', { type: 'retry_limit', max_retries: 3 })).toBe('Retry budget');
-    expect(nodeRoleLabel('check', { type: 'deterministic_verification', command: 'cargo test' })).toBe('Verification');
+    expect(nodeRoleLabel('check', { type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null })).toBe('Verification');
     expect(nodeRoleLabel('done', { type: 'all_completed' })).toBe('All completed');
   });
 
@@ -140,7 +140,7 @@ describe('stepVerdict', () => {
   });
 
   it('reads verification and retry-budget outcomes', () => {
-    const verify: CircuitNodeKind = { type: 'deterministic_verification', command: 'test' };
+    const verify: CircuitNodeKind = { type: 'deterministic_verification', command: 'test', target_node_id: null, timeout_seconds: null };
     const retry: CircuitNodeKind = { type: 'retry_limit', max_retries: 3 };
     expect(stepVerdict(step({ outcome: 'green' }), verify, {}))
       .toEqual({ label: 'PASSED', tone: 'success' });

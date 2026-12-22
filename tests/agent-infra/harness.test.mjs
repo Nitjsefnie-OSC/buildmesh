@@ -292,6 +292,13 @@ test('editing the advisory self-review script does not select product verificati
   assert.ok(ids.includes('agent-tests'), 'the agent-infra tests still run');
 });
 
+test('Rust sources that an infrastructure test reads select that suite', () => {
+  for (const path of ['companion/runner', 'companion/tools', 'agent/background', 'agent/spawn_environment', 'agent/provider/mod', 'commands/circuit']) {
+    assert.ok(planGates([`src-tauri/src/${path}.rs`]).some(gate => gate.id === 'agent-tests'), path);
+  }
+  assert.ok(!planGates(['src-tauri/src/companion/dialogue.rs']).some(gate => gate.id === 'agent-tests'));
+});
+
 test('ordinary tooling changes skip Rust gates and Rust verification inputs retain them', () => {
   const rustIds = ['rust-format', 'rust-clippy', 'rust-tests', 'binding-drift'];
   const ordinary = ['scripts/idle-animation-probe.mjs', 'scripts/ui-mock/hub-fixtures.mjs', 'scripts/generate-android-circuit-wire.mjs', '.github/dependabot.yml'];

@@ -558,7 +558,9 @@ controls in Settings, stored per phone/browser and restored on launch:
   the Android `LightMeshColors` palette mirrors the same tokens. The Android
   client switches its Material scheme, palette, system bars and launch-window
   resources together, and both Android palettes clear the same WCAG AA text and
-  filled-action contrast floors as the desktop and mobile stylesheets
+  filled-action contrast floors as the desktop and mobile stylesheets.
+  Android status marks use the active palette's graphic hue, and status words
+  use its `*-strong` step
   ([ADR 0077](docs/adr/0077-android-follows-phone-appearance.md)).
 - **Text size:** 100% (default) to 150%, in 10% steps. It scales interface text
   only through `--mobile-text-scale` on the web root and the Compose
@@ -733,6 +735,23 @@ status-colour text, 30% ring (`bg-accent-green/10 text-accent-green ring-1
 ring-inset ring-accent-green/30`). Compact variant: `rounded-md` square chip.
 Micro-badges (status letters) use `px-1 py-px rounded text-micro`. A pill
 never invents a colour outside the status/accent tables.
+
+**Peak hours on a usage meter.** A provider with peak hours gets one row per
+group of models, above its meters: the group's name and a chip with the current
+rate and the time until it changes. `Peak · 2h 10m` is an amber chip and
+`Off-peak · 5h` a neutral one, so the words carry the state without the colour.
+The panel itself takes the amber wash (`status-warning-bg`, `status-warning` 30%
+border) only while every group is at peak, which is the moment to use that
+provider sparingly. One group at peak does not tint the panel: MiniMax's own
+models are at full rate 14 hours a day, and a tint that is usually on stops being
+read.
+
+The rows, chips and wash are tier 3, at rest because the Usage destination is
+about them. They use the warning colour the way the meter's own bar does past
+60%: a caution about spending this provider, shown only on the surface the person
+opened to decide that. The chip stays amber with one group at peak because it
+answers which models to hold off on; it marks a row, not the provider. Outside
+the Usage destination, peak hours take no colour and no mark.
 
 **The node title bar is not a diagnostics strip.** Per
 [principle 6](#principles), a node header badge is reserved for a condition the
@@ -1196,6 +1215,7 @@ its shorthand names but holds the **same values** as the desktop dark theme:
 | `--accent-rest` | `accent-cyan` at 80% — the desktop's resting filled-action strength |
 | `--green` / `--amber` / `--red` / `--violet` / `--violet-strong` | `accent-green` / `accent-amber` / `accent-red` / `accent-violet` / `accent-violet-strong` |
 | `--green-dim` / `--amber-dim` / `--red-dim` / `--violet-dim` / `--violet-strong-dim` / `--accent-glow` | 15% alpha variants of the same hues (the desktop diff-fill / `accent-*-dim` convention) |
+| `--amber-strong` / `--amber-wash` / `--amber-wash-border` | `status-warning-strong` / `status-warning-bg` / `status-warning` at 30% — peak hours on a usage card |
 | `--amber-border` / `--red-border` / `--attention-ring` | 25% status borders; 40% needs-attention ring |
 | `--mobile-type-body` / `--mobile-type-card-title` / `--mobile-type-text-field` | Mobile scale 13 / 15 / 16px, mirrored by Android `MeshTypeScale` |
 | `--mobile-type-metadata` / `--mobile-type-metadata-small` / `--mobile-type-micro-label` | 12 / 11 / 10px, mirrored by Android `MeshTypeScale` |
@@ -1216,7 +1236,9 @@ action button on either client.
 
 - **Summary strip.** Three counts — Need you, Running, All — in one surface
   with dividers. Each is a toggle that filters the list below; the selected
-  one has a tonal fill and an accent underline. There is no separate overview
+  one has a tonal fill and an accent underline. Above 105% text in the browser
+  and 110% on Android, every segment stacks its count over its label, so
+  three-digit counts fit at 360px and 150%. There is no separate overview
   screen whose tiles navigate to a filtered list.
 - **Order.** A search field follows the strip. Attention comes first:
   `Check these first` problems (red), `Circuit Runs need you` (amber), then
@@ -1235,7 +1257,9 @@ action button on either client.
 - **Node row.** Leads with the status mark the desktop draws for that status
   (`StatusGlyph`, the same shapes as `NodeStatusGlyph`); the second line says
   the status in words, then the branch. The mesh name appears only on rows
-  listed outside their mesh's section. The provider mark trails.
+  listed outside their mesh's section. The provider mark trails: a 16px glyph
+  on the provider's colour chip, from `src/lib/brandRegistry.tsx`. Android reads
+  drawables generated from that registry.
 - **Node detail.** The app bar names the agent once, with its status beneath.
   A waiting request (`Agent request`, suggested answers) comes first; otherwise
   the "Right now" glance leads. Agent controls follow, then the actions: the
@@ -1296,7 +1320,7 @@ Titled `CenterNote` copy is shared across the list states:
 | Archive none | `No discoverable nodes` | `This mesh has no archived nodes.` |
 | Archive search no match | `No matches` | `Try another search.` |
 | Usage none | `No usage meters available` | `Enable providers and sign in on the desktop.` |
-| Usage failed | `Could not load usage` | `Tap Refresh to try again.` |
+| Usage failed | `Could not load usage` | Browser: `Tap Refresh to try again.` Android: `Pull down or tap the refresh icon to try again.` |
 
 Client-specific states stay named here rather than growing a second IA:
 
@@ -1305,6 +1329,12 @@ Client-specific states stay named here rather than growing a second IA:
   keeping the list and the selected mesh's agents on screen; the phone home
   remains `AgentsHome`. Both panes use the shared headings, rows, and More
   sheet.
+- **Android stale workspace.** When the desktop cannot be reached, the app bar's
+  second line says `Desktop unreachable · updated 3m ago` in amber,
+  or `Unreachable · 3m ago` where that does not fit. It stays after the error notice is dismissed and clears on the next read. With nothing
+  read yet, the list says `Your desktop is not answering`, or
+  `Your agents could not be loaded` when the desktop refused, instead of
+  `No meshes yet`.
 - **Android Circuit pairing.** A paired Circuit group is drawn with a bracket
   and opens its agents individually; the browser lists those agents as
   ordinary rows.

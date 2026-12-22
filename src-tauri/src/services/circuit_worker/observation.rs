@@ -638,7 +638,12 @@ pub(super) trait Observations {
     fn prompt_acknowledged(&mut self, view: &RunView, step: &StepView) -> db::SqlResult<bool>;
     fn alive(&mut self, id: i64) -> bool;
     fn classify(&mut self, view: &RunView, step: &StepView) -> Option<ClassifiedTurn>;
-    fn verify(&mut self, view: &RunView, step: &StepView, command: &str) -> Option<bool>;
+    fn verify(
+        &mut self,
+        view: &RunView,
+        step: &StepView,
+        command: &str,
+    ) -> Option<crate::circuit::verification_report::VerificationReport>;
     fn blocked(&mut self, agent: i64, issue: i64);
     fn approvals(&mut self, run_id: i64) -> Vec<String>;
     fn capacity(&mut self) -> CircuitEvent;
@@ -717,7 +722,12 @@ impl Observations for LiveObservations<'_> {
         }
     }
 
-    fn verify(&mut self, view: &RunView, step: &StepView, command: &str) -> Option<bool> {
+    fn verify(
+        &mut self,
+        view: &RunView,
+        step: &StepView,
+        command: &str,
+    ) -> Option<crate::circuit::verification_report::VerificationReport> {
         jobs::verify(self.active, view, step, command)
     }
 

@@ -40,6 +40,7 @@ const KIND_TITLES: Record<string, string> = {
   evidence_recheck: 'Evidence recheck requested',
   native_hook_received: 'Native evidence received',
   classification: 'Report interpretation',
+  verification_result: 'Verification result',
 };
 
 /** Bookkeeping the default view leaves out. */

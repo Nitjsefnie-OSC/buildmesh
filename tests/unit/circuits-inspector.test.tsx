@@ -663,3 +663,30 @@ describe('InspectorPanel — Trigger type select for root nodes (#1219)', () => 
     expect(labelCall).toEqual({ type: 'github_issue_label', label: 'buildmesh:run' });
   });
 });
+
+describe('InspectorPanel — verification', () => {
+  const kind = { type: 'deterministic_verification' as const, command: 'test -f marker.txt', target_node_id: null, timeout_seconds: null };
+  const verify: CircuitNode = { id: 'verify', type: kind };
+  const spawn = spawnNode();
+  const graph: CircuitGraph = {
+    version: 1,
+    nodes: [spawn, verify],
+    edges: [{ from: spawn.id, to: verify.id, condition: 'always' }],
+  };
+
+  it('chooses the agent whose worktree is checked and the time limit', () => {
+    const onChange = vi.fn();
+    render(<InspectorPanel node={verify} graph={graph} onChange={onChange} />);
+
+    const target = screen.getByTestId('inspector-target-node') as HTMLSelectElement;
+    expect(target.value).toBe('');
+    fireEvent.change(target, { target: { value: spawn.id } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...kind, target_node_id: spawn.id });
+
+    const limit = screen.getByTestId('inspector-verification-timeout') as HTMLInputElement;
+    expect(limit.value).toBe('');
+    fireEvent.change(limit, { target: { value: '600' } });
+    fireEvent.blur(limit);
+    expect(onChange).toHaveBeenLastCalledWith({ ...kind, timeout_seconds: 600 });
+  });
+});

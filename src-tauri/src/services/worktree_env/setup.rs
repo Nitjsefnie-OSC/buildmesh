@@ -8,7 +8,7 @@ use std::time::Duration;
 pub const SETUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TAIL_BYTES: u64 = 4_096;
 const TAIL_LINES: usize = 20;
-const GIT_ENVIRONMENT: [&str; 5] = [
+pub(crate) const GIT_ENVIRONMENT: [&str; 5] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -21,7 +21,7 @@ pub fn fingerprint(command: &str) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-fn shell_command(command: &str, env_type: EnvType) -> Command {
+pub(crate) fn shell_command(command: &str, env_type: EnvType) -> Command {
     if env_type == EnvType::Wsl && cfg!(target_os = "windows") {
         let mut cmd = crate::process_util::command_no_window("wsl.exe");
         cmd.args(["-e", "sh", "-lc", command]);
