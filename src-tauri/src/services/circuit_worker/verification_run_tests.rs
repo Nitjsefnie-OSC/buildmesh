@@ -741,93 +741,76 @@ fn wsl_checks_run_where_the_worktree_lives() {
         assert!(output.status.success(), "{output:?}");
     };
     shell(format!("mkdir -p '{guest}' && touch '{guest}/marker.txt'"));
+    let home = crate::env::to_host_path("/home");
+    let share = format!(
+        "{}{}",
+        home.strip_suffix(r"\home")
+            .expect("a share of the distribution"),
+        guest.replace('/', r"\")
+    );
+    let in_wsl = crate::env::resolve_agent_path(&share, None);
+    assert_eq!(in_wsl.env_type, EnvType::Wsl);
+    assert_eq!(in_wsl.spawn_path, guest);
+    let on_windows = ResolvedPath {
+        host_path: share.clone(),
+        spawn_path: share.clone(),
+        raw_path: share.clone(),
+        env_type: EnvType::Windows,
+    };
+    let no_distro = ResolvedPath {
+        host_path: share.replace(&distro, "bm-no-such-distro"),
+        ..in_wsl.clone()
+    };
     let live = AtomicBool::new(false);
-    let check = |host_path: &str, env_type, command: &str, timeout| {
-        let spawn_path = if env_type == EnvType::Wsl {
-            guest.clone()
-        } else {
-            host_path.to_string()
-        };
+    let check = |working: &ResolvedPath, command: &str, timeout| {
         Checkout {
             node: None,
-            working: ResolvedPath {
-                host_path: host_path.into(),
-                spawn_path,
-                raw_path: guest.clone(),
-                env_type,
-            },
+            working: working.clone(),
         }
         .run(&request(command, timeout), &live, &live)
         .unwrap()
     };
-    let share = crate::env::to_host_path(&guest);
-
-    let guest_check = check(
-        &share,
-        EnvType::Wsl,
-        "test -f marker.txt && uname -s",
-        ENOUGH,
-    );
+    let reports = [
+        check(&in_wsl, "test -f marker.txt && uname -s", ENOUGH),
+        check(&in_wsl, "echo \"it's $((3+4))\"; exit 7", ENOUGH),
+        check(&in_wsl, "bm-no-such-program", ENOUGH),
+        check(&in_wsl, "sleep 60", Duration::from_secs(5)),
+        check(
+            &on_windows,
+            "if exist marker.txt (ver & exit 7) else (exit 1)",
+            ENOUGH,
+        ),
+        check(&no_distro, "true", ENOUGH),
+    ];
+    let launcher = crate::process_util::command_no_window("wsl.exe")
+        .args(wsl_arguments("true", &no_distro))
+        .output()
+        .unwrap()
+        .status
+        .code()
+        .unwrap();
+    use VerificationVerdict::{CouldNotRun, Failed, Passed};
     assert_eq!(
-        guest_check.verdict,
-        VerificationVerdict::Passed,
-        "{guest_check:?}"
+        reports.each_ref().map(|report| report.verdict),
+        [
+            Passed,
+            Failed,
+            CouldNotRun,
+            CouldNotRun,
+            Failed,
+            CouldNotRun
+        ],
+        "{reports:#?}, wsl.exe without its distribution ended with {launcher}"
     );
-    assert_eq!(guest_check.output_tail, "Linux");
-    let failing = check(
-        &share,
-        EnvType::Wsl,
-        "echo \"it's $((3+4))\"; exit 7",
-        ENOUGH,
-    );
-    assert_eq!(failing.verdict, VerificationVerdict::Failed, "{failing:?}");
-    assert_eq!(
-        (failing.exit_code, failing.output_tail.as_str()),
-        (Some(7), "it's 7")
-    );
-    let missing = check(&share, EnvType::Wsl, "bm-no-such-program", ENOUGH);
-    assert_eq!(
-        missing.verdict,
-        VerificationVerdict::CouldNotRun,
-        "{missing:?}"
-    );
-    let slow = check(&share, EnvType::Wsl, "sleep 60", Duration::from_secs(5));
-    assert_eq!(slow.verdict, VerificationVerdict::CouldNotRun, "{slow:?}");
-
-    let windows_check = check(
-        &share,
-        EnvType::Windows,
-        "if exist marker.txt (ver & exit 7) else (exit 1)",
-        ENOUGH,
-    );
-    assert_eq!(windows_check.exit_code, Some(7), "{windows_check:?}");
+    assert_eq!(reports[0].output_tail, "Linux");
+    assert_eq!(reports[1].exit_code, Some(7));
+    assert_eq!(reports[1].output_tail, "it's 7");
+    assert_eq!(reports[4].exit_code, Some(7));
+    assert!(reports[4].output_tail.contains("Windows"), "{reports:#?}");
     assert!(
-        windows_check.output_tail.contains("Windows"),
-        "{windows_check:?}"
+        Shell::Wsl.fault(launcher, "true", &guest, None).is_some(),
+        "wsl.exe without its distribution ended with {launcher}"
     );
-
-    let no_distro = share.replace(&distro, "bm-no-such-distro");
-    assert_ne!(no_distro, share);
-    let mut working = ResolvedPath {
-        host_path: no_distro,
-        spawn_path: guest.clone(),
-        raw_path: guest.clone(),
-        env_type: EnvType::Wsl,
-    };
-    let code = |working: &ResolvedPath| {
-        crate::process_util::command_no_window("wsl.exe")
-            .args(wsl_arguments("true", working))
-            .output()
-            .unwrap()
-            .status
-            .code()
-            .unwrap()
-    };
-    let fault = |code| Shell::Wsl.fault(code, "true", &guest, None);
-    let launcher = code(&working);
-    assert!(fault(launcher).is_some(), "wsl.exe ended with {launcher}");
-    working.host_path = share;
-    assert_eq!(code(&working), 0);
     shell(format!("rm -rf '{guest}'"));
 }
 
