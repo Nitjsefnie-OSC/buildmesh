@@ -256,7 +256,7 @@ host (test profile, then Clippy):
 Every Cargo command run inside `src-tauri/` carries the worktree's own path in
 `BUILDMESH_TEST_ARTIFACT_OWNER`: `src-tauri/.cargo/config.toml` sets it for a
 command typed in a shell, and `artifactOwnerToken` in
-`scripts/rust-artifact-owner.mjs` computes the same value for the harness. Three
+`scripts/rust-artifact-owner.mjs` computes the same value for the harness. These
 properties follow:
 
 - **A shared target rebuilds for the worktree that compiles.** Cargo
@@ -264,9 +264,14 @@ properties follow:
   out, so another worktree's build can look fresh (issue #2339). `build.rs`
   declares the variable as a rerun trigger and the proc-macro crate reads it
   with `option_env!`, so Cargo sees a different value and rebuilds both
-  packages. `force = true` in the Cargo configuration makes the two sources
-  agree. The runner still checks the stamp in the copied library binary
+  packages. The two sources spell the value differently (a path, and a hash
+  of it); inside `src-tauri/` the configuration wins because of `force = true`,
+  so both kinds of run compile with the path. The stamp in the binary is
+  computed from the manifest directory, not from this value. The runner still checks the stamp in the copied library binary
   and, when it is missing, deletes the local packages and compiles again.
+- **A release build ignores the value.** `build.rs` and the proc-macro crate
+  read it only outside the release profile, so release artifacts stay reusable
+  across worktrees that share a target.
 - **The harness and a hand-run `cargo` share one build.** Neither sets
   `RUSTFLAGS`: Cargo keeps a separate copy of every dependency per flag value.
   `build.rs` passes the linker flag that suppresses PDB files instead.
@@ -469,7 +474,10 @@ The input lists there also key the gate cache, so a list that omits a real input
 reuses a stale PASS. Rust reads three things from the frontend: the generated
 bindings, `circuitVocabulary.ts` and the mobile page shell. It also reads the
 wire fixtures under `android/`. `tests/agent-infra/product-test-contracts.test.mjs`
-compares that list with the paths the Rust sources name.
+pins the paths outside the crate that Rust string literals name, files and
+directories alike, and the files that climb to the repository root. A new one
+fails the test until it is classified. A path assembled at run time from
+variables is outside what the scan can see.
 
 `node scripts/rust-test-shards.mjs --lib` compiles the library's test target
 alone. Without it Cargo builds the library a second time without `cfg(test)` and

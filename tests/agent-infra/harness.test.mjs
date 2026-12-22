@@ -3172,7 +3172,7 @@ test('a product edit runs the tests it can affect, and --full runs what CI runs'
   assert.ok(component['browser-smoke'].command.includes('tests/e2e/verify-smoke.spec.ts'));
   assert.equal(component['rust-tests'], undefined);
   assert.deepEqual(plan(['src-tauri/src/db/mod.rs'])['rust-tests'].command, ['node', 'scripts/rust-test-shards.mjs', '--lib']);
-  for (const path of ['src-tauri/src/agent/process/mod.rs', 'src-tauri/src/circuit/security.rs', 'src-tauri/src/secret_scrubber.rs', 'src-tauri/src/process_util.rs', 'src-tauri/src/models/mod.rs', 'src-tauri/src/pty/batch.rs', 'src-tauri/src/sandbox/mod.rs', 'src-tauri/src/preferences/mod.rs', 'src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/tests/pty_spawn.rs', 'src-tauri/examples/scrub_alloc_bench.rs', 'src-tauri/build.rs', 'src-tauri/Cargo.toml', 'src-tauri/proc-macros/src/lib.rs']) {
+  for (const path of ['src-tauri/src/agent/process/mod.rs', 'src-tauri/src/circuit/security.rs', 'src-tauri/src/secret_scrubber.rs', 'src-tauri/src/process_util.rs', 'src-tauri/src/models/mod.rs', 'src-tauri/src/pty/batch.rs', 'src-tauri/src/sandbox/mod.rs', 'src-tauri/src/preferences/mod.rs', 'src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/tests/pty_spawn.rs', 'src-tauri/examples/scrub_alloc_bench.rs', 'src-tauri/build.rs', 'src-tauri/build_support.rs', 'src-tauri/Cargo.toml', 'src-tauri/proc-macros/src/lib.rs']) {
     assert.deepEqual(plan([path])['rust-tests'].command, ['node', 'scripts/rust-test-shards.mjs'], path);
   }
   const spec = 'tests/e2e/mesh-chat-verify-smoke.spec.ts';
@@ -3189,7 +3189,7 @@ test('a product edit runs the tests it can affect, and --full runs what CI runs'
 });
 
 test('the infrastructure suite runs when a build file it asserts on changes', () => {
-  for (const path of ['src-tauri/build.rs', 'src-tauri/dev-app.cargo.toml', 'src-tauri/.cargo/config.toml', 'src-tauri/proc-macros/src/lib.rs']) {
+  for (const path of ['src-tauri/build.rs', 'src-tauri/build_support.rs', 'src-tauri/dev-app.cargo.toml', 'src-tauri/.cargo/config.toml', 'src-tauri/proc-macros/src/lib.rs']) {
     assert.ok(planGates([path]).some(gate => gate.id === 'agent-tests'), path);
   }
 });

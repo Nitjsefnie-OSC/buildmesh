@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gateReads, planGates } from '../../scripts/harness-plan.mjs';
 
@@ -111,20 +111,69 @@ test('new Vitest references to src-tauri are audited against the frontend-tests 
   }
 });
 
-test('every repository file the Rust sources name outside src-tauri is an input of the Rust gates', () => {
+const RUST_SOURCE_ROOT = 'src-tauri/';
+
+function rustReadsOutsideCrate(file, code) {
+  const literals = [...code.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map(([, literal]) => literal).filter(literal => literal && !/[*?<>|\0\\]/.test(literal));
+  const climbs = /CARGO_MANIFEST_DIR[^;]*?(?:\.parent\(\)|\.ancestors\(\)|\.join\("\.\."\))/.test(code);
+  const candidates = literals.flatMap(literal => {
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(literal)) return [posix.join(dirname(file), literal), posix.join(RUST_SOURCE_ROOT, literal)];
+    return climbs ? [posix.normalize(literal)] : [];
+  });
+  return {
+    climbs,
+    reads: [...new Set(candidates)].map(path => path.replace(/\/$/, ''))
+      .filter(path => path && !path.startsWith('..') && !path.startsWith('/') && path !== '.' && !`${path}/`.startsWith(RUST_SOURCE_ROOT) && existsSync(join(root, path))),
+  };
+}
+
+test('the scan for Rust reads outside the crate sees files, directories and joined paths', () => {
+  const reads = code => rustReadsOutsideCrate('src-tauri/src/http/example.rs', code).reads;
+  assert.deepEqual(reads('include_str!("../../../mobile/index.html")'), ['mobile/index.html']);
+  assert.deepEqual(reads('const DIR: &str = "../android/app/src";'), ['android/app/src']);
+  assert.deepEqual(reads('Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("src/components")'), ['src/components']);
+  assert.deepEqual(reads('Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("public")'), ['public']);
+  assert.deepEqual(reads('Path::new(env!("CARGO_MANIFEST_DIR")).join("src")'), []);
+  assert.deepEqual(reads('json!({"path": "src/App.tsx"})'), []);
+});
+
+test('what Rust sources read outside src-tauri matches the audited list, and each read is an input of the Rust gates', () => {
   const rust = planGates(['src-tauri/src/lib.rs']).find(gate => gate.id === 'rust-tests');
-  const sources = execFileSync('git', ['ls-files', '--', 'src-tauri/src', 'src-tauri/tests', 'src-tauri/build.rs'], { cwd: root, encoding: 'utf8' })
+  const sources = execFileSync('git', ['ls-files', '--', 'src-tauri/src', 'src-tauri/tests', 'src-tauri/examples', 'src-tauri/proc-macros'], { cwd: root, encoding: 'utf8' })
     .split('\n').filter(file => file.endsWith('.rs') && existsSync(join(root, file)));
-  const named = new Map();
+  const climbers = [];
+  const found = new Set();
   for (const file of sources) {
-    const code = readFileSync(join(root, file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-    for (const [, relative, joined] of code.matchAll(/"(?:\.\.\/)+((?:src|mobile|public|android)\/[\w./-]+\.\w+)"|\.join\(\s*"((?:src|mobile|public|android)\/[\w./-]+\.\w+)"/g)) {
-      const path = relative ?? joined;
-      if (existsSync(join(root, path))) named.set(path, file);
-    }
+    const { climbs, reads } = rustReadsOutsideCrate(file, readFileSync(join(root, file), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+    if (climbs) climbers.push(file);
+    for (const path of reads) found.add(path);
   }
-  assert.ok(named.size >= 3, `the scan must find the known reads, got ${[...named.keys()].join(', ')}`);
-  for (const [path, file] of named) assert.ok(gateReads(rust, path), `${file} reads ${path}; add it to RUST_IGNORES in scripts/harness-plan.mjs`);
+  assert.deepEqual(climbers.sort(), [
+    'src-tauri/src/agent/spawn/prepare_tests.rs',
+    'src-tauri/src/circuit/vocabulary_tests.rs',
+    'src-tauri/src/http/fuzz.rs',
+    'src-tauri/src/services/legacy_retirement/retirement_crash_tests.rs',
+  ], 'audit what this file reads from the repository root, then list it here');
+  const notReads = {
+    '.claude/skills': 'the target of a symlink the app writes into other repositories',
+    '.tmp': 'where the fuzz test writes a failing request',
+    'README.md': 'a file in a temporary fixture repository',
+    'dist/mobile': 'the bundle the mobile build writes before Rust compiles',
+  };
+  const reads = [...found].filter(path => !notReads[path]).sort();
+  assert.deepEqual(reads, [
+    'android/app/src/test/resources/mobile-wire',
+    'src/components/Circuits/circuitVocabulary.ts',
+    'src/types/generated',
+    'src/types/generated/HarnessCapabilitiesTable.json',
+    'src/types/generated/RunState.ts',
+    'src/types/generated/StepStatus.ts',
+    'src/types/generated/WorktreeModeDefaults.ts',
+  ], 'classify the new path: list it here as a read, or in notReads with the reason');
+  for (const path of reads) {
+    const inputs = execFileSync('git', ['ls-files', '--', path], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+    for (const input of inputs) assert.ok(gateReads(rust, input), `Rust reads ${input}; take it out of RUST_IGNORES in scripts/harness-plan.mjs`);
+  }
 });
 
 test('the frontend selection always includes tests that read files or start processes', async () => {

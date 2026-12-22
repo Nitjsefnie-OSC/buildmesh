@@ -1,7 +1,7 @@
+mod build_support;
+
 fn main() {
-    println!("cargo:rerun-if-env-changed=TAURI_CLI_VERBOSITY");
-    let release_profile = std::env::var("PROFILE").as_deref() == Ok("release");
-    let app_build = release_profile || std::env::var_os("TAURI_CLI_VERBOSITY").is_some();
+    let app_build = build_support::app_build();
     if app_build {
         embed_git_identity();
     } else {
@@ -17,17 +17,7 @@ fn main() {
     // what `cargo test --no-run` reports (issue #2339). The manifest directory
     // is stable for one worktree and different for another, and the runner
     // hashes it with the same FNV-1a.
-    println!("cargo:rerun-if-env-changed=BUILDMESH_TEST_ARTIFACT_OWNER");
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    let stamped =
-        std::env::var("BUILDMESH_TEST_ARTIFACT_OWNER").is_ok_and(|value| !value.is_empty());
-    let artifact_owner = if stamped && !release_profile {
-        println!("cargo:rerun-if-env-changed=CARGO_MANIFEST_DIR");
-        artifact_owner_stamp(&manifest_dir)
-    } else {
-        "buildmesh-artifact-owner-unstamped".to_owned()
-    };
-    println!("cargo:rustc-env=BUILDMESH_ARTIFACT_OWNER={artifact_owner}");
+    build_support::stamp_artifact_owner();
 
     // rust-embed for the mobile bundle resolves its `folder` path at
     // compile time. Make sure the directory exists even on a fresh
@@ -44,14 +34,7 @@ fn main() {
     // TaskDialogIndirect in System32's v5 comctl32. Delay-loading defers
     // the resolution; test code never calls these APIs so the DLL never loads.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        println!("cargo:rerun-if-env-changed=BUILDMESH_RUST_DEBUG_SYMBOLS");
-        let symbols_requested = std::env::var("BUILDMESH_RUST_DEBUG_SYMBOLS")
-            .is_ok_and(|value| !matches!(value.trim().to_lowercase().as_str(), "" | "0" | "false"));
-        let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
-        let debug_info = std::env::var("DEBUG").is_ok_and(|value| value != "false" && value != "0");
-        if msvc && !app_build && !debug_info && !symbols_requested {
-            println!("cargo:rustc-link-arg=/DEBUG:NONE");
-        }
+        build_support::suppress_pdb_files();
 
         println!("cargo:rustc-link-arg=/DELAYLOAD:comctl32.dll");
         println!("cargo:rustc-link-lib=delayimp");
@@ -126,13 +109,4 @@ fn embed_git_identity() {
     println!("cargo:rustc-env=BUILDMESH_GIT_COMMIT={git_commit}");
     println!("cargo:rustc-env=BUILDMESH_GIT_SHA_SHORT={git_short}");
     println!("cargo:rustc-env=BUILDMESH_BUILD_TIME_UNIX_S={build_time}");
-}
-
-fn artifact_owner_stamp(manifest_dir: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in manifest_dir.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("buildmesh-artifact-owner-{hash:016x}")
 }

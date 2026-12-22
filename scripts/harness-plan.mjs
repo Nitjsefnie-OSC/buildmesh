@@ -32,7 +32,7 @@ const RUST_IGNORES = [
   DOCS, '^android/(?!app/src/test/resources/mobile-wire/)', '^tests/', '^public/', AGENT_FILES, ROOT_PROSE,
   '^src/(?!types/generated/|components/Circuits/circuitVocabulary\\.ts$)', '^mobile/(?!index\\.html$)',
 ];
-const RUST_OTHER_TARGETS = /^(?:Cargo\.|rust-toolchain|src-tauri\/(?:Cargo\.|build\.rs$|\.cargo\/|proc-macros\/|tests\/(?!fixtures\/)|examples\/|[^/]*\.toml$|src\/(?:lib|main|process_util|secret_scrubber)[^/]*\.rs$|src\/(?:agent|circuit|env|models|preferences|pty|sandbox)(?:\/|\.rs$)))/;
+const RUST_OTHER_TARGETS = /^(?:Cargo\.|rust-toolchain|src-tauri\/(?:Cargo\.|build(?:_support)?\.rs$|\.cargo\/|proc-macros\/|tests\/(?!fixtures\/)|examples\/|[^/]*\.toml$|src\/(?:lib|main|process_util|secret_scrubber)[^/]*\.rs$|src\/(?:agent|circuit|env|models|preferences|pty|sandbox)(?:\/|\.rs$)))/;
 const BROWSER_SPEC = /^tests\/e2e\/[\w-]*verify-smoke\.spec\.ts$/;
 const BROWSER_SHARED = /^(?:tests\/e2e\/(?!.*\.spec\.ts$)|scripts\/(?:ui-|vite-warm-dev|phase-watchdog)|playwright\.config)/;
 export const MAIN_BROWSER_SPEC = 'tests/e2e/verify-smoke.spec.ts';
@@ -67,7 +67,7 @@ const AGENT_TEST_IGNORES = [
   '^docs/(?!agents/self-review\\.md$)',
   '^src/',
   '^android/',
-  '^src-tauri/(?!Cargo\\.(?:toml|lock)$|tauri\\.conf\\.json$|build\\.rs$|dev-app\\.cargo\\.toml$|\\.cargo/|proc-macros/)',
+  '^src-tauri/(?!Cargo\\.(?:toml|lock)$|tauri\\.conf\\.json$|build(?:_support)?\\.rs$|dev-app\\.cargo\\.toml$|\\.cargo/|proc-macros/)',
   '^(?:README|CONTEXT|CLAUDE|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)\\.md$',
   '^eslint\\.config\\.js$',
   '^tsconfig[^/]*\\.json$',

@@ -194,6 +194,13 @@ made every test depend on them, so `vitest --changed` selected the whole suite.
 Every loaded copy registers, because a test that calls `vi.resetModules()` can
 hold two. Add a new module of this kind to `TEST_RESETS`.
 
+The `Dev app (Windows)` workflow runs on a pull request that changes the build
+script, the Cargo configuration, the dev app settings, `package.json` or
+`run-dev.ps1`. It links a fixture with and without symbols, checks that the real
+test binary has no PDB, then builds the dev app through the Tauri CLI and
+launches it. `cargo-profiles.test.mjs` runs the same fixture check on a Windows
+workstation.
+
 A change is not mergeable until the required status checks on `main` have run, so
 CI gates every merge. Their names, what each one covers, the release gate, and
 the emergency bypass are owned by

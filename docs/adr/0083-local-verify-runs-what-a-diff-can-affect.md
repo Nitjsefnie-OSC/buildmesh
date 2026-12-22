@@ -25,8 +25,8 @@ harness set `RUSTFLAGS`.
 1. **Local verify answers "did this diff break something it can reach".** Vitest's
    module graph selects tests. Tests that read files or start processes always
    run, because the graph cannot show their inputs.
-2. **CI keeps running everything** before a merge, and nothing in this decision
-   changes a workflow.
+2. **CI keeps running everything** before a merge. The existing jobs are
+   unchanged.
 3. **A diff the rules do not understand runs everything**, as do `--full`, an empty
    diff and a change to the scripts that select or run gates.
 4. **Test builds carry no commit identity.** App builds do.
