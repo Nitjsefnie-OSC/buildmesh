@@ -3,16 +3,16 @@
 # Jobs kept (verbatim, except the two sanctioned adaptations:
 # checkout pinned to ${{ inputs.target_ref }}, and the inserted
 # Provenance step):
-#   - rust-file-tree [test-run steps: Run the commands::file_tree Rust tests / cargo test --locked --lib commands::file_tree 2>&1 | tee "$RUNNER_TEMP/cargo-file-tree.log"]
+#   - rust-lib-tests [test-run steps: Run the filtered Rust lib tests / cargo test --locked --lib "$TEST_FILTER" 2>&1 | tee "$RUNNER_TEMP/cargo-batch.log"]
 # DELIBERATELY EXCLUDED (loud):
 #   - none
 
 # Source job: rust-build's checkout, Linux build deps, Rust toolchain and cache steps
 # and job env, verbatim from upstream verify.yml at ae806a4d2ec65eb4cc26d367eacb292651508643;
 # then a compile step (a mutant that fails to build reads error, not killed),
-# cargo test --lib commands::file_tree in src-tauri (the named test step) and a
+# cargo test --lib <test_filter> in src-tauri (the named test step) and a
 # zero-test guard, which makes a leg read error, never survived, when nothing ran.
-# Dispatch: -f target_ref=<base sha> -f mutants='["<ref>", ...]'
+# Dispatch: -f target_ref=<base sha> -f mutants='["<ref>", ...]' [-f test_filter=<module path>]
 name: OSC batch mutant probe
 
 on:
@@ -26,6 +26,11 @@ on:
         description: 'JSON array of mutant refs (branches or SHAs) to probe'
         required: true
         type: string
+      test_filter:
+        description: 'cargo test filter: the module path whose lib tests judge the mutants'
+        required: false
+        type: string
+        default: 'http::routes::attention'
 
 permissions:
   contents: read
@@ -53,8 +58,8 @@ jobs:
           exit 1
         fi
         printf 'checked-out SHA: %s\n' "$checked_out_sha"
-  rust-file-tree:
-    name: Rust file_tree tests
+  rust-lib-tests:
+    name: ${{ matrix.mutant }} Rust lib tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -62,6 +67,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      TEST_FILTER: ${{ inputs.test_filter }}
     steps:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -90,20 +96,20 @@ jobs:
       working-directory: src-tauri
       run: |
         cargo test --locked --lib --no-run
-    - name: Run the commands::file_tree Rust tests
+    - name: Run the filtered Rust lib tests
       shell: bash
       working-directory: src-tauri
       run: |
-        cargo test --locked --lib commands::file_tree 2>&1 | tee "$RUNNER_TEMP/cargo-file-tree.log"
+        cargo test --locked --lib "$TEST_FILTER" 2>&1 | tee "$RUNNER_TEMP/cargo-batch.log"
       id: osc_test_run
-    - name: Require at least one commands::file_tree test to have run
+    - name: Require at least one filtered test to have run
       shell: bash
       run: |
         set -euo pipefail
-        summary="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/cargo-file-tree.log" | grep -E '^test result:' || true)"
+        summary="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/cargo-batch.log" | grep -E '^test result:' || true)"
         printf '%s\n' "$summary"
         if ! printf '%s\n' "$summary" | grep -Eq '^test result: ok\. [1-9][0-9]* passed'; then
-          echo "::error::cargo test ran zero commands::file_tree tests; a zero-test run is not a pass"
+          echo "::error::cargo test ran zero filtered tests; a zero-test run is not a pass"
           exit 1
         fi
     - name: Mutant verdict (killed)
