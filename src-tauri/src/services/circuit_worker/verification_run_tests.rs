@@ -741,10 +741,10 @@ fn wsl_checks_run_where_the_worktree_lives() {
         assert!(output.status.success(), "{output:?}");
     };
     shell(format!("mkdir -p '{guest}' && touch '{guest}/marker.txt'"));
-    let home = crate::env::to_host_path("/home");
+    let home = crate::env::to_host_path("/home/x");
     let share = format!(
         "{}{}",
-        home.strip_suffix(r"\home")
+        home.strip_suffix(r"\home\x")
             .expect("a share of the distribution"),
         guest.replace('/', r"\")
     );
@@ -789,6 +789,7 @@ fn wsl_checks_run_where_the_worktree_lives() {
         .status
         .code()
         .unwrap();
+    shell(format!("rm -rf '{guest}'"));
     use VerificationVerdict::{CouldNotRun, Failed, Passed};
     assert_eq!(
         reports.each_ref().map(|report| report.verdict),
@@ -811,7 +812,6 @@ fn wsl_checks_run_where_the_worktree_lives() {
         Shell::Wsl.fault(launcher, "true", &guest, None).is_some(),
         "wsl.exe without its distribution ended with {launcher}"
     );
-    shell(format!("rm -rf '{guest}'"));
 }
 
 #[cfg(unix)]
