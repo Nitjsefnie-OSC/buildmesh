@@ -5,10 +5,10 @@ on:
     branches: [main]
     paths:
       - .github/workflows/dev-app.yml
-      - package.json
       - scripts/prepare-conpty.mjs
       - scripts/run-dev.ps1
       - src-tauri/.cargo/**
+      - src-tauri/Cargo.toml
       - src-tauri/build.rs
       - src-tauri/build_support.rs
       - src-tauri/dev-app.cargo.toml

@@ -195,8 +195,8 @@ Every loaded copy registers, because a test that calls `vi.resetModules()` can
 hold two. Add a new module of this kind to `TEST_RESETS`.
 
 The `Dev app (Windows)` workflow runs on a pull request that changes the build
-script, `prepare-conpty.mjs`, the Cargo configuration, the dev app settings,
-`package.json` or `run-dev.ps1`. It links a fixture with and without symbols, checks that a repeat
+script, `prepare-conpty.mjs`, `Cargo.toml`, the Cargo configuration, the dev app
+settings or `run-dev.ps1`. It links a fixture with and without symbols, checks that a repeat
 build of the real crate recompiles nothing and that its test binary has no PDB,
 then builds the dev app through the Tauri CLI and launches it. `cargo-profiles.test.mjs` runs the same fixture check on a Windows
 workstation.
