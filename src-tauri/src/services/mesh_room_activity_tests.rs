@@ -228,7 +228,26 @@ fn check_pull_requests(
     closed: &[GitHubPullRequest],
     now_ms: i64,
 ) {
-    record_pull_requests(writer, mesh_id, branches, open, closed, now_ms).unwrap();
+    let lookup = |number: i64| -> Result<PullRequestMergeState, String> {
+        panic!("a listed pull request was looked up: #{number}")
+    };
+    record_pull_requests(writer, mesh_id, branches, open, closed, lookup, now_ms).unwrap();
+}
+
+fn merge_state(state: &str, merged_at: Option<&str>) -> PullRequestMergeState {
+    PullRequestMergeState {
+        merged: merged_at.is_some(),
+        state: state.to_string(),
+        merged_at: merged_at.map(str::to_string),
+    }
+}
+
+fn open_cards(writer: &dyn RoomWriter, numbers: std::ops::RangeInclusive<i64>) {
+    for number in numbers {
+        let opener = node(number, 1, &format!("node-{number}"));
+        let pr = open_pull(number, &format!("PR {number}"), false);
+        record_open_pull_request(writer, &opener, &pr, 1_000).unwrap();
+    }
 }
 
 fn graph_json() -> String {
@@ -846,6 +865,66 @@ fn a_closed_pull_request_is_not_posted_again_while_the_closed_feed_lists_it() {
 
     assert_eq!(writer.count(), posted);
     assert_eq!(room(1)[0].at, 1_000);
+}
+
+#[test]
+fn a_card_no_feed_lists_is_settled_only_when_github_says_its_pull_request_is_closed() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let merged_at = "2026-12-01T09:30:00Z";
+    let now = ms("2026-12-14T12:00:00Z");
+    open_cards(&writer, 41..=45);
+    let lookup = |number| match number {
+        41 => Err("GitHub did not answer".to_string()),
+        42 => Ok(merge_state("closed", Some(merged_at))),
+        43 => Ok(merge_state("closed", None)),
+        44 => Ok(merge_state("open", None)),
+        _ => Ok(merge_state("", None)),
+    };
+
+    record_pull_requests(&writer, 1, &[], &[], &[], lookup, now).unwrap();
+
+    let stored = room(1);
+    assert_eq!(
+        ids(1),
+        vec![
+            "pr/41/41".to_string(),
+            "pr/44/44".to_string(),
+            "pr/45/45".to_string(),
+            "pr-merged/42".to_string(),
+            "pr-closed/43".to_string(),
+        ]
+    );
+    assert_eq!(stored[3].node_id, Some(42));
+    assert_eq!(stored[3].at, ms(merged_at));
+    assert_eq!(
+        stored[3].text,
+        format!("Pull request #42 merged: PR 42 — {REPO}/pull/42")
+    );
+    assert_eq!(stored[4].node_id, Some(43));
+    assert_eq!(stored[4].at, now);
+}
+
+#[test]
+fn a_check_looks_up_at_most_five_pull_requests_and_none_a_feed_lists() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    open_cards(&writer, 41..=43);
+    let second_card = open_pull(43, "PR 43", false);
+    let second_node = node(2, 1, "diff-panel-refactor");
+    record_open_pull_request(&writer, &second_node, &second_card, 1_000).unwrap();
+    open_cards(&writer, 44..=49);
+    let open = [feed_pull(41, "x", "alondero", None)];
+    let closed = [feed_pull(42, "x", "alondero", None)];
+    let asked = RefCell::new(Vec::new());
+    let lookup = |number| {
+        asked.borrow_mut().push(number);
+        Ok(merge_state("open", None))
+    };
+
+    record_pull_requests(&writer, 1, &[], &open, &closed, lookup, 2_000).unwrap();
+
+    assert_eq!(asked.into_inner(), vec![43, 44, 45, 46, 47]);
 }
 
 #[test]

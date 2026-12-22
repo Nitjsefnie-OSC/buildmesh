@@ -15,6 +15,7 @@ use crate::models::{
     RoomPullRequestState, SessionStatus,
 };
 use crate::services::github::wire::GitHubPullRequest;
+use crate::services::github::PullRequestMergeState;
 use crate::services::mesh_room::{self, RoomError};
 use crate::services::node_glance::{self, NodeGlance};
 use crate::services::{relay, relay_rollup};
@@ -33,6 +34,7 @@ const GITHUB_SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 const TRANSCRIPT_SETTLE_DELAY: Duration = Duration::from_secs(5);
 const CIRCUIT_RUN_SCAN_LIMIT: i64 = 100;
 const MAX_CATCH_UP: usize = 8;
+const MAX_CARD_LOOKUPS: usize = 5;
 const SUBSTANTIVE_CHARS: usize = 120;
 const FINDING_CHARS: usize = 40;
 
@@ -576,6 +578,7 @@ pub(crate) fn record_pull_requests(
     branches: &[NodeBranch],
     open: &[GitHubPullRequest],
     closed: &[GitHubPullRequest],
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
     now_ms: i64,
 ) -> Result<(), RoomError> {
     let horizon = now_ms - ACTIVITY_BACKFILL_MS;
@@ -621,6 +624,49 @@ pub(crate) fn record_pull_requests(
             merged_at: pr.merged_at.clone(),
         };
         post_closed_pull_request(writer, mesh_id, &summary, &mut room, now_ms)?;
+    }
+    settle_unlisted_cards(writer, mesh_id, open, &mut room, lookup, now_ms)
+}
+
+fn settle_unlisted_cards(
+    writer: &dyn RoomWriter,
+    mesh_id: i64,
+    open: &[GitHubPullRequest],
+    room: &mut Vec<RoomMessage>,
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
+    now_ms: i64,
+) -> Result<(), RoomError> {
+    let mut unlisted: Vec<RoomPullRequest> = Vec::new();
+    for message in room.iter().filter(|message| message.node_id.is_some()) {
+        let Some(pr) = &message.pr else {
+            continue;
+        };
+        if is_open_card(&message.id, pr.number)
+            && !open.iter().any(|listed| listed.number == pr.number)
+            && !unlisted.iter().any(|known| known.number == pr.number)
+        {
+            unlisted.push(pr.clone());
+        }
+    }
+    for pr in unlisted.into_iter().take(MAX_CARD_LOOKUPS) {
+        let found = match lookup(pr.number) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::debug!(mesh_id, pr_number = pr.number, %error, "Mesh Channel could not look up a pull request");
+                continue;
+            }
+        };
+        if found.state != "closed" {
+            continue;
+        }
+        let summary = ClosedPullRequest {
+            number: pr.number,
+            url: pr.url,
+            title: pr.title,
+            author: String::new(),
+            merged_at: found.merged_at,
+        };
+        post_closed_pull_request(writer, mesh_id, &summary, room, now_ms)?;
     }
     Ok(())
 }
@@ -1035,5 +1081,14 @@ fn check_mesh_pull_requests(writer: &dyn RoomWriter, mesh_id: i64) -> Result<(),
             })
         })
         .collect();
-    record_pull_requests(writer, mesh_id, &branches, &open, &closed, now_ms()).map_err(String::from)
+    record_pull_requests(
+        writer,
+        mesh_id,
+        &branches,
+        &open,
+        &closed,
+        |number| feeds::get_pr_merge_state_blocking(mesh_id, number),
+        now_ms(),
+    )
+    .map_err(String::from)
 }
