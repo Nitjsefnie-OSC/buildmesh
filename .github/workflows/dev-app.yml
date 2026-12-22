@@ -64,9 +64,15 @@ jobs:
       - name: Check that the real crate linked without a PDB
         shell: pwsh
         run: |
-          $binaries = @(Get-ChildItem src-tauri/target/debug/deps -Filter 'buildmesh_lib-*.exe')
-          if ($binaries.Count -eq 0) { throw 'No test binary was linked.' }
-          $symbols = @(Get-ChildItem src-tauri/target/debug/deps -Filter 'buildmesh_lib-*.pdb')
+          Push-Location src-tauri
+          $messages = cargo test --locked --lib --no-run --message-format=json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          $binary = $messages | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json |
+            Where-Object { $_.executable } | Select-Object -Last 1 -ExpandProperty executable
+          if (-not $binary) { throw 'No test binary was linked.' }
+          Write-Output "Test binary: $binary"
+          $symbols = @(Get-ChildItem (Split-Path $binary) -Filter 'buildmesh_lib*.pdb')
           if ($symbols.Count -gt 0) { throw "Unexpected PDB files: $($symbols.Name -join ', ')" }
 
       - name: Build the dev app with the Tauri CLI and launch it

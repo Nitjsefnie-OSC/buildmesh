@@ -75,8 +75,10 @@ test('MSVC writes a PDB beside a test binary only when symbols are requested', {
   const { crate, env } = pdbFixture(t);
   PDB_CASES.forEach(([name, extra, wantsPdb], index) => {
     const target = path.join(crate, `target-${index}`);
-    execFileSync('cargo', ['test', '--quiet'], { cwd: crate, env: { ...env, ...extra, CARGO_TARGET_DIR: target }, stdio: 'pipe' });
-    const pdbs = fs.readdirSync(path.join(target, 'debug/deps')).filter(file => file.endsWith('.pdb'));
+    const output = execFileSync('cargo', ['test', '--lib', '--no-run', '--message-format=json'], { cwd: crate, encoding: 'utf8', env: { ...env, ...extra, CARGO_TARGET_DIR: target }, stdio: 'pipe' });
+    const binary = output.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line).executable).find(Boolean);
+    execFileSync(binary, { stdio: 'pipe' });
+    const pdbs = fs.readdirSync(path.dirname(binary)).filter(file => file.endsWith('.pdb'));
     assert.equal(pdbs.length > 0, wantsPdb, `${name}: ${pdbs.join(', ')}`);
   });
 });
