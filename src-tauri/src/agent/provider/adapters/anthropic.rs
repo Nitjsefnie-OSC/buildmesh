@@ -21,6 +21,17 @@ pub static ANTHROPIC: AnthropicAdapter = AnthropicAdapter;
 
 const CATALOG_REQUEST_ID: &str = "model-catalog";
 
+fn background_args(format: &[&str]) -> Vec<String> {
+    let mut args = vec!["--print"];
+    args.extend(format);
+    args.extend([
+        "--no-session-persistence",
+        "--tools=",
+        "--disallowedTools=mcp__*",
+    ]);
+    args.into_iter().map(str::to_owned).collect()
+}
+
 impl AgentProvider for AnthropicAdapter {
     fn prepare_launch(
         &self,
@@ -222,25 +233,25 @@ impl AgentProvider for AnthropicAdapter {
         platform: Platform,
     ) -> Option<crate::agent::background::BackgroundRecipe> {
         use crate::agent::{
-            background::BackgroundRecipe,
+            background::{BackgroundRecipe, ConversationRecipe},
             capabilities::{BackgroundPromptInput, BackgroundResultOutput},
         };
         let mut spawn = self.spawn_recipe(platform, EnvType::Windows);
-        spawn.base_args = [
-            "--print",
-            "--output-format",
-            "json",
-            "--no-session-persistence",
-            "--tools=",
-            "--disallowedTools=mcp__*",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        spawn.base_args = background_args(&["--output-format", "json"]);
         let mut recipe = BackgroundRecipe::new(
             spawn,
             BackgroundPromptInput::Stdin,
             BackgroundResultOutput::ResultJsonLines,
         );
+        recipe.conversation = Some(ConversationRecipe {
+            args: background_args(&[
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ]),
+        });
         recipe.capability.supports_provider_routing = true;
         recipe.env_remove = crate::agent::provider::CLAUDE_BACKEND_ENV_VARS
             .iter()

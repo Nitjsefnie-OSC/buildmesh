@@ -1,5 +1,5 @@
 //! Capability-driven background inference and Buildmesh tool dispatch.
-use super::{actions::ToolOutcome, tools, CompanionState, CompanionTask};
+use super::{actions::ToolOutcome, dialogue::Dialogue, tools, CompanionState, CompanionTask};
 use crate::{
     agent::background::{BackgroundLaunch, BackgroundProcessGuard},
     blocking::run_blocking,
@@ -288,20 +288,13 @@ pub async fn run(
         history.insert(0, json!({"role":"system", "content":brief}));
     }
     let budget = prompt_budget(&launch);
+    let mut dialogue = Dialogue::new(launch, directory, limit);
     let mut spawns = tools::SpawnLedger::default();
     for index in 0..24 {
         if *cancel.borrow() {
             return Err("Task cancelled".into());
         }
-        let prompt = render_prompt(limit, &mut history, budget)?;
-        let raw = infer(
-            launch.clone(),
-            directory.clone(),
-            index,
-            prompt,
-            &mut cancel,
-        )
-        .await?;
+        let raw = dialogue.step(&mut history, index, &mut cancel).await?;
         let reply: Reply = serde_json::from_str(raw.trim())
             .map_err(|_| "Companion returned an invalid tool response; please retry")?;
         match reply {

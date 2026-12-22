@@ -12,6 +12,10 @@ use crate::preferences::{launch_configurations::ResolvedLaunchPlan, AppPreferenc
 
 pub(crate) mod usage;
 
+pub struct ConversationRecipe {
+    pub args: Vec<String>,
+}
+
 /// A recipe advertises its capability together with the invocation that fulfills it.
 pub struct BackgroundRecipe {
     pub spawn: SpawnRecipe,
@@ -20,6 +24,7 @@ pub struct BackgroundRecipe {
     pub env_remove: Vec<String>,
     /// Adapter-owned files in this invocation's private scratch directory.
     pub project_files: Vec<(PathBuf, String)>,
+    pub conversation: Option<ConversationRecipe>,
 }
 
 impl BackgroundRecipe {
@@ -41,6 +46,7 @@ impl BackgroundRecipe {
             env: Vec::new(),
             env_remove: Vec::new(),
             project_files: Vec::new(),
+            conversation: None,
         }
     }
 }
@@ -200,10 +206,6 @@ impl BackgroundLaunch {
                 _ => format!("Background prompt exceeds this harness's input limit of {limit} bytes"),
             });
         }
-        for (path, content) in &self.recipe.project_files {
-            crate::agent::managed_config::atomic_write(&directory.join(path), content)
-                .map_err(|e| format!("failed to write background harness config: {e}"))?;
-        }
         let mut recipe = self.recipe.spawn.clone();
         recipe.base_args.extend(self.args.clone());
         if self.recipe.capability.result_output == BackgroundResultOutput::LastMessageFile {
@@ -226,6 +228,37 @@ impl BackgroundLaunch {
                     .extend([flag.clone(), input.to_string_lossy().into_owned()]);
             }
         }
+        self.prepared_command(directory, &recipe, claude)
+    }
+
+    pub(crate) fn conversation_command(
+        &self,
+        directory: &Path,
+    ) -> Result<Option<std::process::Command>, String> {
+        let Some(conversation) = &self.recipe.conversation else {
+            return Ok(None);
+        };
+        let mut recipe = self.recipe.spawn.clone();
+        recipe.base_args = conversation.args.clone();
+        recipe.base_args.extend(self.args.clone());
+        self.prepared_command(
+            directory,
+            &recipe,
+            &crate::session_naming::ClaudeSearch::from_process_env(),
+        )
+        .map(Some)
+    }
+
+    fn prepared_command(
+        &self,
+        directory: &Path,
+        recipe: &SpawnRecipe,
+        claude: &crate::session_naming::ClaudeSearch,
+    ) -> Result<std::process::Command, String> {
+        for (path, content) in &self.recipe.project_files {
+            crate::agent::managed_config::atomic_write(&directory.join(path), content)
+                .map_err(|e| format!("failed to write background harness config: {e}"))?;
+        }
         let executable = match &self.executable {
             Some(path) => path.clone(),
             None if matches!(recipe.binary, "claude" | "claude.exe") => crate::session_naming::resolve_claude_binary_in(claude)?,
@@ -234,7 +267,7 @@ impl BackgroundLaunch {
                 .ok_or_else(|| format!("{} binary not found; install the selected harness or set its executable in Settings", recipe.binary))?,
         };
         self.adapter.validate_executable(&executable)?;
-        let mut cmd = super::spawn_environment::background_command(&recipe, Some(&executable))?;
+        let mut cmd = super::spawn_environment::background_command(recipe, Some(&executable))?;
         cmd.current_dir(directory);
         // Background inference must not signal turns on the calling agent node.
         for key in [
