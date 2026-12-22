@@ -233,6 +233,7 @@ describe('BuildRunDropdown', () => {
             ? { ...MENU_RECT, toJSON: () => ({}) } as DOMRect
             : { ...TRIGGER_RECT, toJSON: () => ({}) } as DOMRect;
         });
+      const widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(MENU_RECT.width);
 
       try {
         const onBuildRun = vi.fn();
@@ -245,6 +246,7 @@ describe('BuildRunDropdown', () => {
         expect(menu.style.visibility).toBe('');
       } finally {
         rectSpy.mockRestore();
+        widthSpy.mockRestore();
       }
     });
   });

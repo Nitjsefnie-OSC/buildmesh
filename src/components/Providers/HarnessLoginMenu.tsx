@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SpawnOption } from '../../lib/groups';
 import type { HarnessLoginStatus } from '../../lib/tauri/provider';
 import { SpawnConfigurationMenu } from './SpawnConfigurationMenu';
-import { flyoutAnchorRect, placeFlyout, type FlyoutPlacement } from './flyoutPlacement';
+import { flyoutAnchor } from '../../lib/flyoutPlacement';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
+import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
 import { hasLimitedLiveStatus } from '../../lib/status';
 
 /** Why an additional login cannot launch yet, or `undefined` when it can. */
@@ -32,28 +34,10 @@ export function HarnessLoginMenu({ option, anchor, keyboard, logins, configurati
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const editing = useRef(false);
-  const [placement, setPlacement] = useState<FlyoutPlacement | null>(null);
   const [active, setActive] = useState(0);
   const [submenu, setSubmenu] = useState<{ login: HarnessLoginStatus; anchor: HTMLElement; keyboard: boolean } | null>(null);
 
-  useLayoutEffect(() => {
-    panel.current?.showPopover?.();
-    const place = () => {
-      const rect = flyoutAnchorRect(anchor);
-      if (rect.width === 0 && rect.height === 0) return;
-      const next = placeFlyout(rect, panel.current?.offsetWidth ?? 240, panel.current?.scrollHeight ?? 0,
-        window.innerWidth, window.innerHeight);
-      setPlacement((current) => current && current.left === next.left && current.top === next.top
-        && current.maxHeight === next.maxHeight ? current : next);
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [anchor, logins]);
+  useFlyoutPosition({ panelRef: panel, getAnchor: () => flyoutAnchor(anchor) });
 
   useEffect(() => {
     if (keyboard) panel.current?.querySelector<HTMLElement>('[data-login-id]')?.focus();
@@ -67,15 +51,12 @@ export function HarnessLoginMenu({ option, anchor, keyboard, logins, configurati
   return createPortal(
     <div
       ref={panel}
-      popover={typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
       data-dropdown-for={anchor.closest('[data-dropdown-for]')?.getAttribute('data-dropdown-for') ?? undefined}
       data-testid="harness-logins"
       style={{
-        position: 'fixed', margin: 0, right: 'auto', bottom: 'auto',
-        left: placement?.left ?? 0,
-        top: placement?.top ?? 0,
+        ...TOP_LAYER_STYLE,
         width: 'min(240px, calc(100vw - 16px))',
-        maxHeight: placement ? `${placement.maxHeight}px` : 'calc(100vh - 16px)',
+        maxHeight: 'calc(100vh - 16px)',
         zIndex: 1000,
       }}
       className="overflow-y-auto rounded-md border border-border-default bg-bg-overlay shadow-md"

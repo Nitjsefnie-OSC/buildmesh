@@ -502,6 +502,11 @@ describe('GitPullRequestsTab', () => {
       (el) => el.textContent,
     );
     expect(items).toEqual(['Squash and merge', 'Create a merge commit', 'Rebase and merge']);
+    expect(menu.parentElement).toBe(document.body);
+    expect(document.activeElement?.textContent).toBe('Squash and merge');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Merge strategy for pull request #201' })).toBeNull();
+    expect(document.activeElement).toBe(strategyBtn);
   });
 
   it('arms the confirm for the picked strategy and merges with it', async () => {

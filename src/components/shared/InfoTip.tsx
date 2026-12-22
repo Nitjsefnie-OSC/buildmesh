@@ -72,7 +72,6 @@ export function InfoTip({ label, children, testId, variant = 'info', triggerLabe
     align: 'start',
     gap: TIP_GAP,
     margin: TIP_MARGIN,
-    constrainToViewport: true,
   });
 
   const clearCloseTimer = useCallback(() => {

@@ -103,7 +103,7 @@ export function PromptLaunchDialog({ launch, providers, busy, onSpawn, onClose }
       {launch.node ? <button type="button" disabled={busy || !mesh || !body.trim()} className={buttonClass}
         onClick={() => { if (mesh) onSpawn(mesh, body, launch.providerId, launch.configurationId, launch.loginId); }}>{busy ? 'Starting…' : 'Retry launch'}</button>
         : <PromptSpawnButton meshId={mesh?.id ?? null} meshes={meshes} promptId={`custom-${launch.prompt.id}`} name={launch.prompt.name}
-          providers={providers} busy={busy} disabled={busy || meshes.length === 0 || !body.trim() || providers.length === 0} portalMenu={false}
+          providers={providers} busy={busy} disabled={busy || meshes.length === 0 || !body.trim() || providers.length === 0}
           onSpawn={(providerId, configurationId, loginId, pickedMesh) => {
             const selected = pickedMesh ?? mesh;
             if (!selected) return;

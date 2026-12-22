@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEscapeKey } from './useEscapeKey';
 
 export interface UseAriaMenuOptions {
   rootRef: RefObject<HTMLElement | null>;
@@ -12,7 +13,6 @@ export interface UseAriaMenuOptions {
   focusOnMount?: boolean;
   itemSelector?: string;
   skipDisabled?: boolean;
-  preventScroll?: boolean;
   submenuContainsFocus?: () => boolean;
 }
 
@@ -28,7 +28,6 @@ export function useAriaMenu({
   focusOnMount = true,
   itemSelector = '[role="menuitem"]',
   skipDisabled = false,
-  preventScroll = false,
   submenuContainsFocus,
 }: UseAriaMenuOptions): void {
   const itemCountRef = useRef(itemCount);
@@ -43,6 +42,8 @@ export function useAriaMenu({
   initialActiveIndexRef.current = initialActiveIndex;
   const submenuContainsFocusRef = useRef(submenuContainsFocus);
   submenuContainsFocusRef.current = submenuContainsFocus;
+
+  useEscapeKey(() => onCloseRef.current(), enabled && closeOnTab);
 
   useEffect(() => {
     if (!enabled) return;
@@ -60,7 +61,7 @@ export function useAriaMenu({
         return focused === -1 ? activeIndexRef.current : focused;
       };
 
-      if (e.key === 'Escape') {
+      if (!closeOnTab && e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
         return;
@@ -72,26 +73,26 @@ export function useAriaMenu({
       if (submenuContainsFocusRef.current?.()) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        const next = focusMenuItem(root, (currentIndex() + 1) % total, itemSelector, skipDisabled, preventScroll, 1);
+        const next = focusMenuItem(root, (currentIndex() + 1) % total, itemSelector, skipDisabled, 1);
         if (next !== null) setActiveIndexRef.current(next);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        const next = focusMenuItem(root, (currentIndex() - 1 + total) % total, itemSelector, skipDisabled, preventScroll, -1);
+        const next = focusMenuItem(root, (currentIndex() - 1 + total) % total, itemSelector, skipDisabled, -1);
         if (next !== null) setActiveIndexRef.current(next);
         return;
       }
       if (e.key === 'Home') {
         e.preventDefault();
-        const next = focusMenuItem(root, 0, itemSelector, skipDisabled, preventScroll, 1);
+        const next = focusMenuItem(root, 0, itemSelector, skipDisabled, 1);
         if (next !== null) setActiveIndexRef.current(next);
         return;
       }
       if (e.key === 'End') {
         e.preventDefault();
         const last = total - 1;
-        const next = focusMenuItem(root, last, itemSelector, skipDisabled, preventScroll, -1);
+        const next = focusMenuItem(root, last, itemSelector, skipDisabled, -1);
         if (next !== null) setActiveIndexRef.current(next);
         return;
       }
@@ -100,7 +101,7 @@ export function useAriaMenu({
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [enabled, closeOnTab, rootRef, itemSelector, skipDisabled, preventScroll]);
+  }, [enabled, closeOnTab, rootRef, itemSelector, skipDisabled]);
 
   useLayoutEffect(() => {
     if (!enabled || !focusOnMount) return;
@@ -111,12 +112,12 @@ export function useAriaMenu({
       seed !== undefined && seed >= 0 && seed < (itemCountRef.current ?? root.querySelectorAll<HTMLElement>(itemSelector).length)
         ? seed
         : 0;
-    const first = focusMenuItem(root, start, itemSelector, skipDisabled, preventScroll, 1);
+    const first = focusMenuItem(root, start, itemSelector, skipDisabled, 1);
     if (first !== null) setActiveIndex(first);
-  }, [enabled, focusOnMount, rootRef, setActiveIndex, itemSelector, skipDisabled, preventScroll]);
+  }, [enabled, focusOnMount, rootRef, setActiveIndex, itemSelector, skipDisabled]);
 }
 
-function focusMenuItem(root: HTMLElement, index: number, itemSelector: string, skipDisabled: boolean, preventScroll: boolean, direction: 1 | -1): number | null {
+function focusMenuItem(root: HTMLElement, index: number, itemSelector: string, skipDisabled: boolean, direction: 1 | -1): number | null {
   const all = root.querySelectorAll<HTMLElement>(itemSelector);
   if (all.length === 0) return null;
   for (let step = 0; step < all.length; step += 1) {
@@ -124,7 +125,7 @@ function focusMenuItem(root: HTMLElement, index: number, itemSelector: string, s
     const candidate = all[candidateIndex];
     const disabled = candidate instanceof HTMLButtonElement && candidate.disabled;
     if (skipDisabled && (disabled || candidate.getAttribute('aria-disabled') === 'true')) continue;
-    candidate.focus({ preventScroll });
+    candidate.focus();
     return candidateIndex;
   }
   return null;

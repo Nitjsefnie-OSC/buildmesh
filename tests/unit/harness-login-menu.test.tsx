@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { GroupedProviderMenu } from '../../src/components/Providers/GroupedProviderMenu';
 import { offeredUnderLogin } from '../../src/components/Providers/SpawnConfigurationMenu';
-import { placeFlyout } from '../../src/components/Providers/flyoutPlacement';
+import { placeFlyout } from '../../src/lib/flyoutPlacement';
 import { __resetHarnessLoginsForTests } from '../../src/hooks/useHarnessLogins';
 import type { SpawnOption } from '../../src/lib/groups';
 import * as api from '../../src/lib/tauri/provider';
@@ -266,6 +266,8 @@ describe('login submenu helpers', () => {
     expect(placeFlyout({ ...row, left: 700, right: 900 }, 240, 100, 1000, 800).left).toBe(460);
     // No usable room below and more above: hang above the row instead.
     expect(placeFlyout({ ...row, top: 760, bottom: 780 }, 240, 100, 1000, 800)).toEqual({ left: 300, top: 680, maxHeight: 772 });
+    expect(placeFlyout({ ...row, top: 400, bottom: 420 }, 240, 600, 1000, 800)).toEqual({ left: 300, top: 192, maxHeight: 600 });
+    expect(placeFlyout({ ...row, left: 400, right: 600 }, 240, 100, 1000, 800, 'left').left).toBe(160);
   });
 
   it('aligns a stacked flyout with the disclosure in a narrow window', () => {

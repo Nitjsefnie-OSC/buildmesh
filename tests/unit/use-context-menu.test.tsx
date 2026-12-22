@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContextMenu } from '../../src/hooks/useContextMenu';
+import { useEscapeKey } from '../../src/hooks/useEscapeKey';
 import { useSubmenu } from '../../src/hooks/useSubmenu';
 
 afterEach(() => {
@@ -66,14 +67,28 @@ describe('useContextMenu', () => {
     expect(menu.style.top).toBe(`${window.innerHeight - 104}px`);
   });
 
-  it('clamps again when an item arrives after opening', () => {
+  it('ends at the pointer when there is no room after it', () => {
+    layoutSize(() => ({ width: 200, height: 100 }));
+    render(<Host />);
+    const menu = openAt(window.innerWidth - 50, window.innerHeight - 50);
+    expect(menu.style.left).toBe(`${window.innerWidth - 250}px`);
+    expect(menu.style.top).toBe(`${window.innerHeight - 150}px`);
+  });
+
+  it('fits a menu taller than either side of the pointer into the window', () => {
+    layoutSize(() => ({ width: 200, height: window.innerHeight - 20 }));
+    render(<Host />);
+    expect(openAt(10, 300).style.top).toBe('16px');
+  });
+
+  it('is placed again when an item arrives after opening', () => {
     let height = 100;
     layoutSize(() => ({ width: 200, height }));
     const view = render(<Host />);
     const menu = openAt(10, window.innerHeight - 104);
     height = 130;
     view.rerender(<Host extraItem />);
-    expect(menu.style.top).toBe(`${window.innerHeight - 134}px`);
+    expect(menu.style.top).toBe(`${window.innerHeight - 234}px`);
   });
 
   it('leaves vertical keys to an open submenu and returns from it with ArrowLeft', () => {
@@ -99,5 +114,59 @@ describe('useContextMenu', () => {
     dismiss();
     expect(screen.queryByRole('menu', { name: 'actions' })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('row')));
+  });
+
+  it.each([
+    ['the wheel turns outside it', () => fireEvent.wheel(document.body)],
+    ['the window resizes', () => fireEvent(window, new Event('resize'))],
+    ['the window loses focus', () => fireEvent(window, new Event('blur'))],
+  ])('closes when %s', (_name, act) => {
+    render(<Host />);
+    const menu = openAt(10, 10);
+    fireEvent.wheel(menu);
+    expect(screen.queryByRole('menu', { name: 'actions' })).not.toBeNull();
+    act();
+    expect(screen.queryByRole('menu', { name: 'actions' })).toBeNull();
+  });
+
+  it('leaves focus on a control pressed outside the menu', async () => {
+    render(<><Host /><input aria-label="elsewhere" /></>);
+    openAt(10, 10);
+    const input = screen.getByLabelText('elsewhere');
+    fireEvent.mouseDown(input);
+    input.focus();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('moves the one highlight with the pointer', () => {
+    render(<Host />);
+    openAt(10, 10);
+    fireEvent.mouseMove(item('Last'));
+    expect(document.activeElement).toBe(item('Last'));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(item('More'));
+  });
+
+  it('keeps focus in an open submenu while the pointer crosses parent rows', () => {
+    render(<Host />);
+    openAt(10, 10);
+    press('ArrowRight');
+    const nested = item('Nested one');
+    fireEvent.mouseMove(item('More'));
+    fireEvent.mouseMove(item('Last'));
+    expect(document.activeElement).toBe(nested);
+  });
+
+  it('takes Escape before the view underneath', () => {
+    const onViewEscape = vi.fn();
+    const View = () => { useEscapeKey(onViewEscape); return <Host />; };
+    render(<View />);
+    openAt(10, 10);
+    press('Escape');
+    expect(screen.queryByRole('menu', { name: 'actions' })).toBeNull();
+    expect(onViewEscape).not.toHaveBeenCalled();
+    press('Escape');
+    expect(onViewEscape).toHaveBeenCalledOnce();
   });
 });

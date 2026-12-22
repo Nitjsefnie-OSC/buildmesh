@@ -59,6 +59,7 @@ export interface FitPanelOptions {
   bounds: PanelBounds;
   /** Gutter kept between the panel and the bounds' edges. Default `8`. */
   margin?: number;
+  keepSide?: PanelFit['side'];
 }
 
 export interface PanelFit {
@@ -80,24 +81,6 @@ export interface PanelFit {
 /** Default gutter between an overlay panel and the edge of its bounds. */
 export const OVERLAY_MARGIN = 8;
 
-/**
- * Place a panel next to an anchor so that it stays inside `bounds`.
- *
- * The rules, in order:
- *
- *  1. **Vertical fit.** If the panel's natural height fits below the
- *     anchor it opens there. If it does not, it opens above the anchor
- *     instead. If it fits on neither side, the panel opens on the side
- *     with more room and its height is bounded to that room — the content
- *     scrolls inside the panel, so the panel never runs off the edge.
- *  2. **Horizontal fit.** The panel keeps the preferred left edge while it
- *     fits. When it would overflow, the alternate left edge (the anchor's
- *     other edge) is used, and only if that overflows too is the panel
- *     clamped into the bounds.
- *
- * The returned `maxHeight` is a *bound*, not a size: the caller renders the
- * panel with `overflow-y: auto` so long content stays reachable.
- */
 export function fitPanelToBounds(options: FitPanelOptions): PanelFit {
   const margin = options.margin ?? OVERLAY_MARGIN;
   const { size, preferred, alternate, bounds } = options;
@@ -122,7 +105,8 @@ export function fitPanelToBounds(options: FitPanelOptions): PanelFit {
   let side: 'preferred' | 'alternate';
   let top: number;
   let maxHeight: number;
-  if (size.height <= spaceBelow) {
+  const staysAbove = options.keepSide === 'alternate' && size.height <= spaceAbove;
+  if (size.height <= spaceBelow && !staysAbove) {
     side = 'preferred';
     top = preferredTop;
     maxHeight = spaceBelow;
