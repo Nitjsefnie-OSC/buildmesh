@@ -453,7 +453,9 @@ The conversation shows what each node reports:
   Mesh's pull requests shortly after one of its nodes finishes a turn and
   every ten minutes otherwise, and it reads the repository's recently closed
   pull requests, so merges from the last three days appear even if Buildmesh
-  was closed when they happened.
+  was closed when they happened. A card already in the chat is updated however
+  long ago its pull request was merged or closed, and it shows as open again
+  when the pull request is re-opened.
 - **Questions** appear as amber cards. When the agent listed its answers,
   choose one to draft it as a reply to that node, then press **Send**;
   otherwise use **Reply** or **Open terminal**. Text in a drafted answer that
