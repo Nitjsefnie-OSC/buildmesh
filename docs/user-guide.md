@@ -44,6 +44,7 @@ programs for you.
 - [Harness permission modes](#harness-permission-modes)
 - [Claude Code display mode](#claude-code-display-mode)
 - [Build and Run](#build-and-run)
+- [Open web pages in Buildmesh](#open-web-pages-in-buildmesh)
 - [Remote access](#remote-access)
   - [Using Buildmesh on your phone](#using-buildmesh-on-your-phone)
 - [AI context portability](#ai-context-portability)
@@ -75,7 +76,7 @@ Buildmesh so the detection cache is refreshed.
 
 | Credential path | Applies to | Where to configure it |
 |---|---|---|
-| Harness-owned login or API key | Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok Code, Kimi Code, MiniMax Code, DeepSeek Harness, Command Code, Freebuff, Meta Muse, Perch, and Devin | The selected CLI's own login/configuration flow |
+| Harness-owned login or API key | Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok Code, Kimi Code, MiniMax Code, DeepSeek Harness, Command Code, Freebuff, Meta Muse, Perch, Devin, and Claude Cloud (your Claude Code sign-in) | The selected CLI's own login/configuration flow |
 | Buildmesh provider account | Anthropic, MiniMax, and Kimi usage/quota integrations | **Settings → Providers** |
 | Custom compatible endpoint | OpenAI Responses or Anthropic Messages APIs | **Settings → Providers → Add provider → Other / custom** |
 
@@ -91,6 +92,15 @@ A provider that isn't signed in right now keeps showing its last known usage for
 up to seven days, marked **Last known value · …** on the Usage tab — so a fresh
 start does not blank the meters you were watching. If nothing has been recorded
 yet, its meter stays hidden.
+
+Hover any part of a percentage meter on the **Usage** tab, or focus it with
+<kbd>Tab</kbd>, to see how fast you are using it: the change since an earlier
+reading, the average for the window, and whether it is likely to run out before
+the reset. Buildmesh reads usage only when you open the tab, press **Refresh**
+or check from your phone, so the recent rate covers the gap between those
+readings and is labelled with it (for example **Last 47m**). To measure your
+current rate, refresh, wait at least five minutes and refresh again. Weekly and
+monthly forecasts use a rate over six hours or more, or the window average.
 
 On the **Usage** tab, the external-link icon beside the provider name opens the
 provider's usage page in your system browser — hover it to see which page it
@@ -1005,6 +1015,64 @@ shows the times and says so; open the terminal for those. The summary shows
 what the harness has recorded, so a harness that records a turn only when it
 ends shows the previous activity until then.
 
+## Work with Claude cloud sessions
+
+A Claude cloud session works on Anthropic's machines and pushes its work to
+GitHub. Buildmesh lets you start and use one as an Agent Node, and can have a
+local agent review every pull request it opens.
+
+You need:
+
+- the `claude` CLI, signed in with a claude.ai account that can use cloud
+  sessions (an API key is not enough);
+- that account connected to GitHub, with access to the repository;
+- a Mesh whose `origin` is that GitHub repository, and a working GitHub sign-in
+  in Buildmesh.
+
+**Start one.** Choose **Claude Cloud** in the Spawn Menu and type the task. The
+session starts from what is on GitHub, so push local commits first. The node has
+no worktree. Work in the session through the node's terminal, exactly as in
+`claude --cloud`. Closing the terminal or Buildmesh does not stop the session:
+the node becomes **Suspended**, and resuming it reopens the same session. When
+the session opens a pull request, the node shows it.
+
+**Review its pull requests automatically.** In **Circuits > Manage > Create a
+circuit**, choose **Cloud session PR review**, then enable the circuit. From then
+on:
+
+1. Buildmesh finds pull requests that a cloud session opened in this repository,
+   including sessions you started on the web or your phone. It waits until the
+   branch has been quiet for a few minutes.
+2. A local agent reviews the pull request and posts its findings there.
+3. If it requests changes, Buildmesh sends the same cloud session a short
+   message, using your `claude` CLI, that points to the review. The session's
+   next push starts the next round.
+4. When the review approves, Buildmesh tells you. You merge; Buildmesh does not.
+
+Each pull request gets at most three rounds. Change that with **Review rounds per
+PR** on the trigger in the Circuit editor. Every round uses your plan's cloud
+usage as well as the reviewer's.
+
+Buildmesh recognizes a cloud pull request by its session link
+(`claude.ai/code/session_…`) in the description or a commit message, on a branch
+that starts with `claude/` or that belongs to a session open in this Mesh. Drafts
+and pull requests from forks are skipped, and so is a branch that a local agent
+opened from that pull request is still working on. A pull request whose author cannot push
+to the repository waits for your approval before a review starts.
+
+If something does not happen:
+
+| What you see | What to do |
+|---|---|
+| No review starts | Check that the Mesh default harness, or the circuit's reviewer, is a local agent and not Claude Cloud. Check that the circuit is enabled, the pull request is not a draft, and its description or commits contain the session link. If you opened the pull request in a local node, archive that node first. Allow up to about five minutes. |
+| **the cloud session could not be told** | The notification gives Claude's reason, often a sign-in problem. The findings are on the pull request; send them from the node or claude.ai. |
+| The step asks you to check whether the message arrived | Claude gave no clear answer. Buildmesh never sends it twice. Open the session and look, then continue the run. |
+| The node cannot be resumed | Buildmesh did not see Claude print the session's link when it started. Open the session on claude.ai. |
+
+This support is new. Its command forms were checked with Claude Code 2.1.354, but
+starting, reopening and messaging a real cloud session from Buildmesh, and Windows
+and WSL, have not been tested yet.
+
 ## Understand a circuit checkpoint
 
 An **Unverified Checkpoint** means Buildmesh cannot currently establish the
@@ -1333,6 +1401,7 @@ The current built-in catalog is:
 | Meta Muse | Yes | Passive watcher | Native on Windows since v1.3.0; WSL guest otherwise. Reasoning effort is available as `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `ultra` |
 | Perch | Yes | Hook | Needs Perch 2.4.147 or newer. Reports when it starts working, waits for an approval or an answer, and finishes a turn. Model and effort overrides are available |
 | Devin | Yes | Hook | Native CLI (`devin`). Supports model override, interactive prefill, and transcript-backed digest and glance; validated against devin 3000.14.30821 |
+| Claude Cloud | Yes, by hand | None | Runs your own `claude --cloud`. The agent works on Anthropic's machines, so Buildmesh cannot see its turns. See [Work with Claude cloud sessions](#work-with-claude-cloud-sessions) |
 | Terminal | No | None | A plain shell; closing the app loses its live process |
 
 A harness with no attention signal can still run Autopilot Circuits, as the
@@ -1347,6 +1416,8 @@ write the file named in its prompt. A review you start on one of these agents
 cannot tell when its current turn ends, so its first step waits until you move
 it on from the Overview tab. Freebuff is the exception: it cannot run in a
 Circuit or a review at all, because Buildmesh would have to send it prompts.
+Claude Cloud cannot be a Circuit's implementer or reviewer either, because its
+files are not on your computer; a Circuit reacts to its pull requests instead.
 
 OpenCode's `opencode` command is offered once detection reads a 2.x version,
 which happens after the initial startup scan, so the menu entry may appear a few
@@ -2209,7 +2280,7 @@ auto mode because there is nobody to answer a prompt.
 | Perch | `--permission take_the_wheel` | Asks |
 | Devin | `--permission-mode dangerous --respect-workspace-trust false` | Asks |
 | MiniMax Code | Full Access (`permissionMode: bypassPermissions`, pinned in its config) | Not offered — always Full Access |
-| Kimi Code, Grok Code, Cline, DeepSeek Harness, Freebuff, Terminal | No permission flag | Each runs with its own defaults |
+| Kimi Code, Grok Code, Cline, DeepSeek Harness, Freebuff, Claude Cloud, Terminal | No permission flag | Each runs with its own defaults |
 
 Three things this is not:
 
@@ -2267,6 +2338,42 @@ uses worktrees. Project Settings can also hold up to ten custom one-line command
 each appears in the menu in creation order and opens the same kind of interactive
 terminal with that command submitted. Command output and exit status stay in the
 terminal. Choose **Manage commands…** from the menu to edit the list.
+
+## Open web pages in Buildmesh
+
+A node can show a web page in a **Browser** tab beside its agent. Open one from
+the node's build menu (the wrench) with **Browser**, then type an address in
+the bar:
+
+- a web address, such as `https://example.com` or `example.com`
+- a local server, such as `localhost:3000`
+- an HTML file, relative to the node's working directory, such as
+  `docs/index.html`
+
+The bar also has Back, Forward, Reload and **Open in system browser**. Each
+node has one Browser tab. A link that would open a new window replaces the
+page; use Back to return. Close the tab with its **×**. The address is kept
+across restarts and loads again when you select the tab.
+
+**Links.** Settings → General → Behaviour → **Open links in** chooses where
+web links in terminals and panels go. **System browser** is the default.
+**Buildmesh** opens links from a node's terminal or pull request menu on that
+node, and any other link on the active node. With no active node, the system
+browser is used. Links in dialogs use the system browser, and so do sign-in
+links Buildmesh recognises, such as OAuth and device-code addresses.
+
+**Commands.** A custom mesh command can be a web address or an HTML file in
+the Mesh folder instead of a shell command, for example
+`http://localhost:3000` or `docs/index.html`. The whole command must be the
+address, and a file path cannot contain spaces. Choosing it opens a Terminal
+node with the page in front; choosing it again returns to that node. This does
+not depend on **Open links in**.
+
+Pages use the web engine built into your system: Chromium (WebView2) on
+Windows and Safari's engine on macOS. They keep their own sign-ins, separate
+from your usual browser. A page hides while a menu or dialog is open over it.
+While you are typing in a page, Buildmesh shortcuts go to the page; click
+anywhere else in Buildmesh to use them again.
 
 ## Remote access
 
