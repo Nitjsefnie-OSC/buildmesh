@@ -276,9 +276,13 @@ pub enum CircuitNodeKind {
     ReviewVerdict {
         target_node_id: Option<String>,
     },
-    /// Deterministic verification command (Green | Red). Not yet executed.
     DeterministicVerification {
         command: String,
+        #[serde(default)]
+        target_node_id: Option<String>,
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        timeout_seconds: Option<u32>,
     },
     /// Collaborator approval gate. Not yet executed.
     CollaboratorCheck {
@@ -503,7 +507,8 @@ impl CircuitGraph {
             CircuitNodeKind::InjectPty { target_node_id, .. }
             | CircuitNodeKind::AwaitAgentTurn { target_node_id }
             | CircuitNodeKind::LlmTurnClassifier { target_node_id }
-            | CircuitNodeKind::ReviewVerdict { target_node_id } => {
+            | CircuitNodeKind::ReviewVerdict { target_node_id }
+            | CircuitNodeKind::DeterministicVerification { target_node_id, .. } => {
                 target_node_id.as_deref() == Some("$source")
             }
             _ => false,
@@ -568,18 +573,21 @@ impl CircuitGraph {
             if !ids.insert(node.id.as_str()) {
                 return Err(format!("duplicate node id '{}'", node.id));
             }
-            if let CircuitNodeKind::SpawnAgentNode {
-                timeout_seconds: Some(t),
-                ..
-            } = &node.kind
-            {
-                if *t > MAX_STEP_TIMEOUT_SECONDS {
-                    return Err(format!(
-                        "SpawnAgentNode '{}' timeout_seconds={} exceeds the maximum {} \
-                         (set to 0 or leave blank to inherit the orchestrator default)",
-                        node.id, t, MAX_STEP_TIMEOUT_SECONDS
-                    ));
-                }
+            let (kind, timeout_seconds) = match &node.kind {
+                CircuitNodeKind::SpawnAgentNode {
+                    timeout_seconds, ..
+                } => ("SpawnAgentNode", *timeout_seconds),
+                CircuitNodeKind::DeterministicVerification {
+                    timeout_seconds, ..
+                } => ("DeterministicVerification", *timeout_seconds),
+                _ => continue,
+            };
+            if let Some(t) = timeout_seconds.filter(|t| *t > MAX_STEP_TIMEOUT_SECONDS) {
+                return Err(format!(
+                    "{kind} '{}' timeout_seconds={t} exceeds the maximum {} \
+                     (set to 0 or leave blank to inherit the default)",
+                    node.id, MAX_STEP_TIMEOUT_SECONDS
+                ));
             }
         }
         for node in &self.nodes {
@@ -1095,9 +1103,6 @@ mod tests {
             CircuitNodeKind::LlmTurnClassifier {
                 target_node_id: None,
             },
-            CircuitNodeKind::DeterministicVerification {
-                command: "cargo test".into(),
-            },
             CircuitNodeKind::CollaboratorCheck {
                 require_approval: true,
             },
@@ -1280,9 +1285,6 @@ mod tests {
         // Milestone 2 (#1207): gates execute.
         assert!(is_executable(&CircuitNodeKind::LlmTurnClassifier {
             target_node_id: None
-        }));
-        assert!(is_executable(&CircuitNodeKind::DeterministicVerification {
-            command: "cargo test".into()
         }));
         assert!(is_executable(&CircuitNodeKind::CollaboratorCheck {
             require_approval: true

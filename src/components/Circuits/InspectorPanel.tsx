@@ -716,16 +716,40 @@ export function InspectorPanel(props: InspectorPanelProps) {
       )}
 
       {kind.type === 'deterministic_verification' && (
-        <Field label="Verification command">
-          <input
-            value={kind.command}
-            aria-label="Verification command"
-            data-testid="inspector-command"
-            onChange={(e) => onChange({ ...kind, command: e.target.value })}
-            placeholder="cargo test"
-            className={`${inputClass} font-mono`}
+        <>
+          <TargetAgentField
+            allowSource
+            value={kind.target_node_id}
+            upstreamSpawns={upstreamSpawns}
+            onChange={(target_node_id) => onChange({ ...kind, target_node_id })}
           />
-        </Field>
+          <Field label="Verification command">
+            <input
+              value={kind.command}
+              aria-label="Verification command"
+              data-testid="inspector-command"
+              onChange={(e) => onChange({ ...kind, command: e.target.value })}
+              placeholder="cargo test"
+              className={`${inputClass} font-mono`}
+            />
+          </Field>
+          <Field label="Time limit (seconds)">
+            <NumberField
+              value={kind.timeout_seconds}
+              nullable
+              min={1}
+              max={604_800}
+              ariaLabel="Verification time limit in seconds"
+              testId="inspector-verification-timeout"
+              onCommit={(timeout_seconds) => onChange({ ...kind, timeout_seconds })}
+            />
+          </Field>
+          <p className="text-micro text-text-muted" data-testid="inspector-verification-help">
+            Runs in the target agent&apos;s worktree, or in the Mesh folder when the run has no
+            agent. A blank time limit is 120 seconds. A check that cannot run stops the run
+            without using a retry.
+          </p>
+        </>
       )}
 
       {kind.type === 'collaborator_check' && (

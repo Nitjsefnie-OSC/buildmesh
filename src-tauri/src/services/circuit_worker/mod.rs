@@ -67,6 +67,7 @@ mod result_handoff;
 mod run_failure;
 mod spawn;
 mod turn_classify;
+mod verification_run;
 mod wake;
 mod zombie_sweep;
 use admission::{may_admit_run, required_agent_slots};
@@ -83,8 +84,8 @@ use turn_classify::{quiet_turn_is_current, QuietClassifierFailure, QuietTurnEvid
 mod observe_parity_tests;
 #[cfg(test)]
 mod observer_decision_tests;
-#[cfg(all(test, unix))]
-mod verification_signal_tests;
+#[cfg(test)]
+mod verification_run_tests;
 use crate::agent::session_lifecycle::{
     AppSessionLifecycleSink, HookSignalDetail, LifecycleChangedPayload, LifecycleKind,
     SessionLifecycleSink, SignalHealth,
@@ -1460,6 +1461,7 @@ fn persist_transition_checked_with(
                 reconciled_effects: &reconciled_effects,
                 observations: &transition.observations,
                 classifications: &transition.classifications,
+                verifications: &transition.verifications,
                 expected: transition.expected.as_ref(),
             },
         )
@@ -1786,86 +1788,6 @@ pub(super) fn prepare_turn_boundaries(
         }
     }
     Ok(changed)
-}
-
-/// Run a DeterministicVerification command in the mesh directory and
-/// report green (exit 0) / red. Bounded wait (2 minutes), then kill and
-/// call it red — a hung check must not wedge the worker thread.
-fn run_verification_command(
-    mesh_path: &str,
-    command: &str,
-    cancelled: &AtomicBool,
-    run_cancelled: &AtomicBool,
-) -> bool {
-    if cancelled.load(Ordering::Acquire) || run_cancelled.load(Ordering::Acquire) {
-        return false;
-    }
-    let mut cmd = crate::process_util::command_no_window(if cfg!(windows) { "cmd" } else { "sh" });
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // This is shell source, not an argv value. Rust's ordinary escaping
-        // can turn nested PowerShell quotes into a successful string literal.
-        // /S removes exactly the outer quotes while preserving the source.
-        cmd.args(["/D", "/S", "/C"])
-            .raw_arg(format!("\"{command}\""));
-    }
-    #[cfg(not(windows))]
-    cmd.args(["-c", command]);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    cmd.stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    if !mesh_path.is_empty() {
-        cmd.current_dir(mesh_path);
-    }
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("circuits: verification '{command}' failed to spawn: {}", e);
-            return false;
-        }
-    };
-    let job = crate::process_util::JobHandle::contain(child.id());
-    let terminate = |child: &mut std::process::Child| {
-        if let Some(job) = &job {
-            job.terminate();
-        }
-        crate::process_util::kill_process_tree(child.id());
-        // The shell is its own process-group leader (`process_group(0)` above).
-        // Signal that group with kill(2). Shelling out to procps `kill` with a
-        // negative id drops every digit but the first, and a leading 1 becomes
-        // "every process we can signal" — the CI runner included (issue #2103).
-        crate::process_util::kill_process_group(child.id());
-        let _ = child.kill();
-        let _ = child.wait();
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-    loop {
-        if cancelled.load(Ordering::Acquire) || run_cancelled.load(Ordering::Acquire) {
-            terminate(&mut child);
-            return false;
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    tracing::warn!("circuits: verification '{command}' timed out after 120s");
-                    terminate(&mut child);
-                    return false;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            Err(e) => {
-                tracing::warn!("circuits: verification '{command}' wait failed: {}", e);
-                terminate(&mut child);
-                return false;
-            }
-        }
-    }
 }
 
 /// Find the SpawnAgentNode row whose association owns a CloseAgentNode

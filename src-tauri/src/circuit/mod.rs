@@ -28,6 +28,7 @@ pub(crate) mod round_limit;
 pub mod stepper;
 pub(crate) mod stored_graph;
 pub mod strategy;
+pub mod verification_report;
 pub mod vocabulary;
 
 #[cfg(test)]

@@ -77,8 +77,8 @@ jobs:
         with:
           distribution: Ubuntu-24.04
 
-      - name: Verify default and explicit WSL Codex homes
-        run: cargo test --locked wsl_profile_materializes_in_default_and_explicit_codex_home -- --ignored
+      - name: Verify WSL Codex homes and Circuit verification on Windows and WSL
+        run: cargo test --locked --lib -- --include-ignored wsl_profile_materializes_in_default_and_explicit_codex_home circuit_worker::verification_run_tests
         working-directory: src-tauri
 
   package-smoke:

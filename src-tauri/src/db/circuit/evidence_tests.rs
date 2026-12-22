@@ -2211,6 +2211,7 @@ fn receipt_commit_rejects_replaced_sessions_without_advancing_cursor_or_history(
                 reconciled_effects: &[],
                 observations: &[],
                 classifications: &[],
+                verifications: &[],
                 expected: None,
             }
         )
@@ -2243,6 +2244,7 @@ fn receipt_commit_rejects_replaced_sessions_without_advancing_cursor_or_history(
             reconciled_effects: &[],
             observations: &[],
             classifications: &[],
+            verifications: &[],
             expected: None,
         },
     )
@@ -2307,6 +2309,7 @@ fn observation_projection_and_effect_intent_commit_atomically() {
         reconciled_effects: &[],
         observations: std::slice::from_ref(&observation),
         classifications: &[],
+        verifications: &[],
         expected: None,
     };
     assert!(commit_transition_locked(
@@ -4415,6 +4418,8 @@ fn operator_review_is_refused_when_fail_fast_outcome_cannot_reach_feedback() {
         id: "verify_changes".into(),
         kind: CircuitNodeKind::DeterministicVerification {
             command: "cargo test".into(),
+            target_node_id: None,
+            timeout_seconds: None,
         },
     });
     graph.edges.extend([
@@ -6005,4 +6010,63 @@ fn a_snap_decision_is_kept_in_the_classification_history_detail() {
     assert!(details[1].get("classifier").is_none());
     let read: RecordedClassification = serde_json::from_value(details[1].clone()).unwrap();
     assert_eq!(read.classifier, None);
+}
+
+#[test]
+fn a_verification_report_stays_readable_and_scrubbed_whatever_it_printed() {
+    use crate::circuit::verification_report::{VerificationReport, VerificationVerdict};
+    let db = Connection::open_in_memory().unwrap();
+    crate::db::init_schema(&db).unwrap();
+    db.execute_batch("INSERT INTO meshes(id,name,path) VALUES(1,'test','/repo');
+            INSERT INTO autopilot_circuits(id,mesh_id,name) VALUES(1,1,'test');
+            INSERT INTO autopilot_circuit_runs(id,circuit_id,mesh_id,state) VALUES(1,1,1,'running');")
+        .unwrap();
+    let secret = "hunter2hunter2";
+    for output in [
+        "unexpected token: \"}\" at line 3".to_string(),
+        "Unexpected token = \"x\"".to_string(),
+        format!("password=\"{secret}\""),
+        "Enter password:".to_string(),
+        "missing token:\n  src/a.rs".to_string(),
+    ] {
+        let report = VerificationReport {
+            step_id: "verify".into(),
+            attempt: 1,
+            verdict: VerificationVerdict::Failed,
+            command: "cargo test".into(),
+            reason: Some(format!("password={secret}")),
+            directory: Some("/work/tree".into()),
+            commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            uncommitted_changes: Some(false),
+            exit_code: Some(101),
+            output_tail: output.clone(),
+            output_truncated: false,
+        };
+        db.execute("DELETE FROM circuit_run_history", []).unwrap();
+        let detail = serde_json::to_string(&report).unwrap();
+        append_history(
+            &db,
+            HistoryEvent {
+                run_id: 1,
+                node_id: Some("verify"),
+                attempt: Some(1),
+                kind: VERIFICATION_KIND,
+                detail: &detail,
+                source: Some(SOURCE_CIRCUIT_WORKER),
+                disposition: Some(DISPOSITION_RECORDED),
+            },
+        )
+        .unwrap();
+        let stored: String = db
+            .query_row("SELECT detail FROM circuit_run_history", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(!stored.contains(secret), "{stored}");
+        let read: VerificationReport = serde_json::from_str(&stored)
+            .unwrap_or_else(|error| panic!("{output:?} broke the record: {error}: {stored}"));
+        assert_eq!(read.commit, report.commit);
+        assert_eq!(read.directory, report.directory);
+        assert!(!read.output_tail.is_empty());
+    }
 }

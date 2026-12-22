@@ -4,6 +4,7 @@ pub(crate) mod setup;
 
 use crate::models::{EnvType, ResolvedWorktreeVariable, WorktreeEnvironment, WorktreeVariable};
 use portable_pty::CommandBuilder;
+use std::ffi::{OsStr, OsString};
 
 pub const PORT_RANGE_START: u16 = 21_000;
 pub const PORT_BLOCK_SIZE: u16 = 20;
@@ -206,23 +207,68 @@ pub fn apply_to_command(
         cmd.env(&variable.name, &variable.value);
         added.push(&variable.name);
     }
+    let inherited = cmd
+        .get_env("WSLENV")
+        .map(|value| value.to_string_lossy().into_owned());
+    if let Some(wslenv) = forwarded_wslenv(inherited, env_type, &added) {
+        cmd.env("WSLENV", wslenv);
+    }
+}
+
+pub fn apply_to_process(
+    cmd: &mut std::process::Command,
+    env_type: EnvType,
+    variables: &[ResolvedWorktreeVariable],
+) {
+    let mut added: Vec<&str> = Vec::new();
+    for variable in variables {
+        if !variable.built_in && process_variable(cmd, &variable.name).is_some() {
+            continue;
+        }
+        cmd.env(&variable.name, &variable.value);
+        added.push(&variable.name);
+    }
+    let inherited =
+        process_variable(cmd, "WSLENV").map(|value| value.to_string_lossy().into_owned());
+    if let Some(wslenv) = forwarded_wslenv(inherited, env_type, &added) {
+        cmd.env("WSLENV", wslenv);
+    }
+}
+
+pub(crate) fn process_variable(cmd: &std::process::Command, name: &str) -> Option<OsString> {
+    let same = |set: &OsStr| {
+        if cfg!(windows) {
+            set.eq_ignore_ascii_case(name)
+        } else {
+            set == name
+        }
+    };
+    match cmd.get_envs().find(|(set, _)| same(set)) {
+        Some((_, value)) => value.map(OsStr::to_os_string),
+        None => std::env::var_os(name),
+    }
+}
+
+fn forwarded_wslenv(
+    inherited: Option<String>,
+    env_type: EnvType,
+    added: &[&str],
+) -> Option<String> {
     if added.is_empty() || !matches!(env_type, EnvType::Wsl | EnvType::WindowsInterop) {
-        return;
+        return None;
     }
     let direction = if env_type == EnvType::WindowsInterop {
         "/w"
     } else {
         "/u"
     };
-    let mut wslenv = cmd
-        .get_env("WSLENV")
-        .map(|value| value.to_string_lossy().into_owned())
+    let mut wslenv = inherited
         .or_else(|| std::env::var("WSLENV").ok())
         .unwrap_or_default();
     for name in added {
         crate::agent::spawn_environment::append_to_wslenv(&mut wslenv, name, direction);
     }
-    cmd.env("WSLENV", wslenv);
+    Some(wslenv)
 }
 
 pub fn environment_for_mesh(mesh_id: i64) -> WorktreeEnvironment {

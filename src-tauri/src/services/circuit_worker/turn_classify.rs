@@ -1554,13 +1554,13 @@ pub(super) fn observe_gates_with(
                     });
                 }
             }
-            Some(CircuitNodeKind::DeterministicVerification { command })
+            Some(CircuitNodeKind::DeterministicVerification { command, .. })
                 if step.status == StepStatus::Running =>
             {
-                if let Some(green) = source.verify(view, step, command) {
+                if let Some(report) = source.verify(view, step, command) {
                     events.push(CircuitEvent::VerificationResult {
                         node_id: step.node_id.clone(),
-                        green,
+                        report,
                     });
                 }
             }

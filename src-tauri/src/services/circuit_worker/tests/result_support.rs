@@ -77,7 +77,12 @@ impl Observations for ResultReadSource {
         )
     }
 
-    fn verify(&mut self, view: &RunView, step: &StepView, command: &str) -> Option<bool> {
+    fn verify(
+        &mut self,
+        view: &RunView,
+        step: &StepView,
+        command: &str,
+    ) -> Option<crate::circuit::verification_report::VerificationReport> {
         self.script.verify(view, step, command)
     }
 
@@ -217,13 +222,8 @@ impl ResultReadFixture {
                 attempt: 1,
             }),
         );
-        let result = crate::circuit::handoff::paths_in(
-            store.profile_dir(),
-            view.run_id,
-            gate,
-            1,
-        )
-        .result;
+        let result =
+            crate::circuit::handoff::paths_in(store.profile_dir(), view.run_id, gate, 1).result;
         Self {
             _db: db,
             _directory: directory,

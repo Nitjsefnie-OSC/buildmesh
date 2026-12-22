@@ -11,6 +11,19 @@ use crate::circuit::model::{CircuitEdge, CircuitNode, GithubActionKind};
 use crate::circuit::test_support::{
     advance_with_completion_evidence, advance_with_report_evidence,
 };
+use crate::circuit::verification_report::{VerificationReport, VerificationVerdict};
+
+impl Transition {
+    fn is_empty(&self) -> bool {
+        self.step_writes.is_empty()
+            && self.observations.is_empty()
+            && self.classifications.is_empty()
+            && self.verifications.is_empty()
+            && self.effects.is_empty()
+            && !self.run_state_changed
+            && !self.context_changed
+    }
+}
 
 fn spawn_kind(prompt: &str) -> CircuitNodeKind {
     CircuitNodeKind::SpawnAgentNode {
@@ -5504,16 +5517,105 @@ fn turn_classified_for_unknown_or_non_running_steps_is_a_no_op() {
     assert_eq!(run, before);
 }
 
+fn verification(attempt: i32, verdict: VerificationVerdict) -> VerificationReport {
+    VerificationReport {
+        step_id: "verify".into(),
+        attempt,
+        verdict,
+        command: "cargo test".into(),
+        reason: (verdict != VerificationVerdict::Passed).then(|| "the reason".into()),
+        directory: Some("/repo".into()),
+        commit: None,
+        uncommitted_changes: None,
+        exit_code: None,
+        output_tail: String::new(),
+        output_truncated: false,
+    }
+}
+
+#[test]
+fn a_check_that_could_not_run_stops_the_run_without_using_a_repair_round() {
+    let mut run = gate_run(
+        "verify",
+        CircuitNodeKind::DeterministicVerification {
+            command: "cargo test".into(),
+            target_node_id: None,
+            timeout_seconds: None,
+        },
+        &[(StepOutcome::Green, "pass"), (StepOutcome::Red, "fail")],
+    );
+    run.graph.nodes.push(CircuitNode {
+        id: "budget".into(),
+        kind: CircuitNodeKind::RetryLimit { max_retries: 3 },
+    });
+    for condition in [
+        EdgeCondition::Always,
+        EdgeCondition::OnOutcome(StepOutcome::Failed),
+    ] {
+        run.graph.edges.push(CircuitEdge {
+            from: "verify".into(),
+            to: "budget".into(),
+            condition,
+        });
+    }
+    fire_to_gate(&mut run, "verify");
+    let transition = advance(
+        &mut run,
+        &CircuitEvent::VerificationResult {
+            node_id: "verify".into(),
+            report: verification(1, VerificationVerdict::CouldNotRun),
+        },
+    );
+    let step = run.step("verify").unwrap();
+    assert_eq!(step.status, StepStatus::Failed);
+    assert_eq!(
+        step.error.as_deref(),
+        Some("The check could not run: the reason")
+    );
+    assert_eq!(run.state, RunState::Failed);
+    for untouched in ["budget", "pass", "fail"] {
+        assert!(run.step(untouched).is_none(), "{untouched} must not start");
+    }
+    assert_eq!(run.context.get("retry.attempt"), None);
+    assert_eq!(transition.verifications.len(), 1);
+}
+
+#[test]
+fn a_verification_result_from_an_earlier_attempt_is_ignored() {
+    let mut run = gate_run(
+        "verify",
+        CircuitNodeKind::DeterministicVerification {
+            command: "cargo test".into(),
+            target_node_id: None,
+            timeout_seconds: None,
+        },
+        &[(StepOutcome::Green, "pass")],
+    );
+    fire_to_gate(&mut run, "verify");
+    run.step_mut("verify").unwrap().attempt = 2;
+    advance(
+        &mut run,
+        &CircuitEvent::VerificationResult {
+            node_id: "verify".into(),
+            report: verification(1, VerificationVerdict::Passed),
+        },
+    );
+    assert_eq!(status_of(&run, "verify"), StepStatus::Running);
+}
+
 #[test]
 fn verification_gate_routes_green_and_red() {
-    for (green, expected, hit, miss) in [
-        (true, StepOutcome::Green, "pass", "fail"),
-        (false, StepOutcome::Red, "fail", "pass"),
+    use VerificationVerdict::{Failed, Passed};
+    for (verdict, expected, hit, miss) in [
+        (Passed, StepOutcome::Green, "pass", "fail"),
+        (Failed, StepOutcome::Red, "fail", "pass"),
     ] {
         let mut run = gate_run(
             "verify",
             CircuitNodeKind::DeterministicVerification {
                 command: "cargo test".into(),
+                target_node_id: None,
+                timeout_seconds: None,
             },
             &[(StepOutcome::Green, "pass"), (StepOutcome::Red, "fail")],
         );
@@ -5522,7 +5624,7 @@ fn verification_gate_routes_green_and_red() {
             &mut run,
             &CircuitEvent::VerificationResult {
                 node_id: "verify".to_string(),
-                green,
+                report: verification(1, verdict),
             },
         );
         assert_eq!(run.step("verify").unwrap().outcome, Some(expected));
@@ -6156,6 +6258,8 @@ fn multi_iteration_feedback_loop_with_retry_limit_retains_agent_and_steps() {
                     id: "verify".into(),
                     kind: CircuitNodeKind::DeterministicVerification {
                         command: "cargo check".into(),
+                        target_node_id: None,
+                        timeout_seconds: None,
                     },
                 },
                 CircuitNode {
@@ -6245,7 +6349,7 @@ fn multi_iteration_feedback_loop_with_retry_limit_retains_agent_and_steps() {
         &mut run,
         &CircuitEvent::VerificationResult {
             node_id: "verify".into(),
-            green: false,
+            report: verification(1, VerificationVerdict::Failed),
         },
     );
     assert_eq!(run.step("verify").unwrap().outcome, Some(StepOutcome::Red));
@@ -6298,7 +6402,7 @@ fn multi_iteration_feedback_loop_with_retry_limit_retains_agent_and_steps() {
         &mut run,
         &CircuitEvent::VerificationResult {
             node_id: "verify".into(),
-            green: true,
+            report: verification(2, VerificationVerdict::Passed),
         },
     );
     assert_eq!(

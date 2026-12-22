@@ -131,9 +131,26 @@ impl Observations for Script {
             self.turn.take()
         }
     }
-    fn verify(&mut self, _: &RunView, _: &StepView, _: &str) -> Option<bool> {
+    fn verify(
+        &mut self,
+        _: &RunView,
+        _: &StepView,
+        _: &str,
+    ) -> Option<crate::circuit::verification_report::VerificationReport> {
         self.calls.push("verify");
-        Some(true)
+        Some(crate::circuit::verification_report::VerificationReport {
+            step_id: "step".into(),
+            attempt: 1,
+            verdict: crate::circuit::verification_report::VerificationVerdict::Passed,
+            command: "check".into(),
+            reason: None,
+            directory: None,
+            commit: None,
+            uncommitted_changes: None,
+            exit_code: Some(0),
+            output_tail: String::new(),
+            output_truncated: false,
+        })
     }
     fn blocked(&mut self, _: i64, _: i64) {
         self.calls.push("blocked");
@@ -342,6 +359,8 @@ fn scripted_observe_event_parity() {
         view(
             CircuitNodeKind::DeterministicVerification {
                 command: "check".into(),
+                target_node_id: None,
+                timeout_seconds: None,
             },
             RunState::Running,
             StepStatus::Running,
