@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { packageFiles, stageRuntime, verifyPackage } from '../../scripts/prepare-conpty.mjs';
@@ -21,6 +21,7 @@ describe('Windows ConPTY distribution', () => {
     const dir = await mkdtemp(join(tmpdir(), 'buildmesh-conpty-'));
     scratch.push(dir);
     const extracted = join(dir, 'package');
+    const packaged = new Date('2024-01-02T03:04:06Z');
     for (const arch of ['x86', 'x64', 'arm64']) {
       const native = join(extracted, `runtimes/win-${arch}/native`);
       const host = join(extracted, `build/native/runtimes/${arch}`);
@@ -28,6 +29,7 @@ describe('Windows ConPTY distribution', () => {
       await mkdir(host, { recursive: true });
       await writeFile(join(native, 'conpty.dll'), `dll-${arch}`);
       await writeFile(join(host, 'OpenConsole.exe'), `host-${arch}`);
+      for (const file of [join(native, 'conpty.dll'), join(host, 'OpenConsole.exe')]) await utimes(file, packaged, packaged);
     }
     const bundle = join(dir, 'bundle');
     const profile = join(dir, 'debug');
@@ -42,6 +44,7 @@ describe('Windows ConPTY distribution', () => {
     }
     const dll = join(profile, 'conpty.dll');
     const before = (await stat(dll)).mtimeMs;
+    expect(before, 'a file newer than the build makes Cargo recompile the crate').toBe(packaged.getTime());
     await stageRuntime(extracted, rustArch, destinations);
     expect((await stat(dll)).mtimeMs).toBe(before);
     await rm(join(extracted, 'build/native/runtimes/arm64/OpenConsole.exe'));

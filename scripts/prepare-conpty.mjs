@@ -1,7 +1,7 @@
 // Keep the DLL and console host from one verified Microsoft package. The Windows
 // inbox host can flush synchronized-update markers before its rendered output.
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -38,6 +38,8 @@ async function copyChanged(source, target) {
   }
   await mkdir(dirname(target), { recursive: true });
   await copyFile(source, target);
+  const { atime, mtime } = await stat(source);
+  await utimes(target, atime, mtime);
 }
 
 export async function stageRuntime(extracted, rustArch, destinations) {
