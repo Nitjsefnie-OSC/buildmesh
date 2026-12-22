@@ -2357,7 +2357,8 @@ plus **Build** and **Run** when the effective root commands are configured. Thes
 actions create a fresh Terminal node at the Mesh root even when the Mesh normally
 uses worktrees. Project Settings can also hold up to ten custom one-line commands;
 each appears in the menu in creation order and opens the same kind of interactive
-terminal with that command submitted. Command output and exit status stay in the
+terminal with that command submitted, unless it is a
+[web page](#open-web-pages-in-buildmesh). Command output and exit status stay in the
 terminal. Choose **Manage commands…** from the menu to edit the list.
 
 ## Open web pages in Buildmesh
@@ -2386,9 +2387,10 @@ links Buildmesh recognises, such as OAuth and device-code addresses.
 **Commands.** A custom mesh command can be a web address or an HTML file in
 the Mesh folder instead of a shell command, for example
 `http://localhost:3000` or `docs/index.html`. The whole command must be the
-address, and a file path cannot contain spaces. Choosing it opens a Terminal
-node with the page in front; choosing it again returns to that node. This does
-not depend on **Open links in**.
+address, and a file path cannot contain spaces. Choosing it opens a node
+that holds only the page, with no terminal; choosing it again returns to that
+node. Close the node to close the page. This does not depend on **Open links
+in**.
 
 Pages use the web engine built into your system: Chromium (WebView2) on
 Windows and Safari's engine on macOS. They keep their own sign-ins, separate

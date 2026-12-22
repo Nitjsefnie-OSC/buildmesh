@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import type { AgentNode } from '../types/generated/AgentNode';
 import type { LinkTarget } from '../types/generated/LinkTarget';
 
 const TABS_KEY = 'buildmesh.node-browsers';
+const PAGES_KEY = 'buildmesh.page-nodes';
 
 export interface BrowserTab {
   url: string;
@@ -32,8 +34,21 @@ function saveTabs(tabs: BrowserTabs) {
   } catch {}
 }
 
+function loadPageNodeIds(): number[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(PAGES_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((id): id is number => Number.isSafeInteger(id)) : [];
+  } catch { return []; }
+}
+
+function savePageNodeIds(ids: readonly number[]) {
+  try { localStorage.setItem(PAGES_KEY, JSON.stringify(ids)); } catch {}
+}
+
 export const useBrowserStore = create<{
   tabs: BrowserTabs;
+  pageNodeIds: readonly number[];
+  addPageNode: (nodeId: number) => void;
   linkTarget: LinkTarget;
   linkTargetRevision: number;
   setLinkTarget: (target: LinkTarget) => void;
@@ -42,6 +57,12 @@ export const useBrowserStore = create<{
   remove: (nodeIds: readonly number[]) => void;
 }>((set, get) => ({
   tabs: loadTabs(),
+  pageNodeIds: loadPageNodeIds(),
+  addPageNode: (nodeId) => {
+    if (get().pageNodeIds.includes(nodeId)) return;
+    set(s => ({ pageNodeIds: [...s.pageNodeIds, nodeId] }));
+    savePageNodeIds(get().pageNodeIds);
+  },
   linkTarget: 'system',
   linkTargetRevision: 0,
   setLinkTarget: (linkTarget) => set(s => ({ linkTarget, linkTargetRevision: s.linkTargetRevision + 1 })),
@@ -57,8 +78,17 @@ export const useBrowserStore = create<{
   },
   remove: (nodeIds) => {
     if (!nodeIds.some(id => get().tabs[id])) return;
-    set(s => ({ tabs: Object.fromEntries(
-      Object.entries(s.tabs).filter(([id]) => !nodeIds.includes(Number(id)))) }));
+    set(s => ({
+      tabs: Object.fromEntries(Object.entries(s.tabs).filter(([id]) => !nodeIds.includes(Number(id)))),
+      pageNodeIds: s.pageNodeIds.filter(id => !nodeIds.includes(id)),
+    }));
     saveTabs(get().tabs);
+    savePageNodeIds(get().pageNodeIds);
   },
 }));
+
+export const isPageNode = (
+  node: Pick<AgentNode, 'id' | 'provider' | 'status'> | undefined,
+  { tabs, pageNodeIds }: { tabs: BrowserTabs; pageNodeIds: readonly number[] },
+): boolean => !!node && node.provider === 'terminal' && node.status === 'idle'
+  && pageNodeIds.includes(node.id) && !!tabs[node.id];

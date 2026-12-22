@@ -29,6 +29,13 @@ its trade-offs are in [ADR 0081](../adr/0081-embed-the-os-webview-for-browser-ta
 - A new overlay that can cover part of a pane needs a `menu`, `listbox`,
   `dialog`, `alertdialog` or `tooltip` role, or `data-native-occluder`.
   Covers without one are found only at nine sample points.
+- A URL mesh command creates a **page node**: a Terminal node created without
+  a shell. The command marks it before adding it to the node store. A node list
+  refresh that lands before the create call returns can still mount its terminal.
+  `isPageNode` in `browserStore.ts` recognises one, from an ID saved under
+  `buildmesh.page-nodes`. Its card must not mount `AgentTerminal`, which starts
+  a shell on any idle node. If its shell is started another way, such as
+  Regenerate, the node shows its terminal again.
 - Tab addresses are saved in `localStorage` under `buildmesh.node-browsers`.
   The native page is created when its tab is first shown. Starting the
   frontend closes every page left by an earlier load.
@@ -36,7 +43,8 @@ its trade-offs are in [ADR 0081](../adr/0081-embed-the-os-webview-for-browser-ta
 ## Verification
 
 `tests/unit/browser-tabs.test.ts` covers ordering, link routing and URL
-commands. `tests/unit/browser-placement.test.ts` covers clipping and overlays.
+commands. `tests/unit/page-node-card.test.tsx` covers page nodes on a card.
+`tests/unit/browser-placement.test.ts` covers clipping and overlays.
 `cargo test --lib browser` covers address resolution, bounds and the allowed
 schemes. The mock browser harness has no native page, so check rendering and
 overlap in the desktop app.
