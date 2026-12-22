@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -25,19 +26,7 @@ pub(super) struct Checkout {
 
 pub(super) enum CheckoutError {
     Unavailable,
-    Missing {
-        reason: String,
-        directory: Option<String>,
-    },
-}
-
-impl CheckoutError {
-    fn missing(reason: impl Into<String>) -> Self {
-        Self::Missing {
-            reason: reason.into(),
-            directory: None,
-        }
-    }
+    NoTarget(String),
 }
 
 impl Checkout {
@@ -46,29 +35,30 @@ impl Checkout {
         view: &RunView,
         node_id: &str,
     ) -> Result<Self, CheckoutError> {
-        let checkout = match view
-            .verification_target(node_id)
-            .map_err(CheckoutError::missing)?
-        {
-            Some(agent_id) => match db::get_agent_node_by_id(agent_id) {
-                Ok(node) => Self::for_agent(node),
-                Err(rusqlite::Error::QueryReturnedNoRows) => {
-                    return Err(CheckoutError::missing(format!(
-                        "agent {agent_id} no longer exists, so its worktree cannot be found"
-                    )))
+        Ok(
+            match view
+                .verification_target(node_id)
+                .map_err(CheckoutError::NoTarget)?
+            {
+                Some(agent_id) => match db::get_agent_node_by_id(agent_id) {
+                    Ok(node) => Self::for_agent(node),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => {
+                        return Err(CheckoutError::NoTarget(format!(
+                            "agent {agent_id} no longer exists, so its worktree cannot be found"
+                        )))
+                    }
+                    Err(_) => return Err(CheckoutError::Unavailable),
+                },
+                None => {
+                    let mesh =
+                        db::get_mesh_by_id(mesh_id).map_err(|_| CheckoutError::Unavailable)?;
+                    Self {
+                        node: None,
+                        working: crate::env::resolve_agent_path(&mesh.path, None),
+                    }
                 }
-                Err(_) => return Err(CheckoutError::Unavailable),
             },
-            None => {
-                let mesh = db::get_mesh_by_id(mesh_id).map_err(|_| CheckoutError::Unavailable)?;
-                Self {
-                    node: None,
-                    working: crate::env::resolve_agent_path(&mesh.path, None),
-                }
-            }
-        };
-        checkout.require_on_disk()?;
-        Ok(checkout)
+        )
     }
 
     fn for_agent(node: AgentNode) -> Self {
@@ -78,43 +68,36 @@ impl Checkout {
         }
     }
 
-    fn require_on_disk(&self) -> Result<(), CheckoutError> {
-        let missing = |what: String| CheckoutError::Missing {
-            reason: what,
-            directory: Some(self.working.host_path.clone()),
-        };
+    fn require_on_disk(&self) -> Result<(), String> {
         if let Some(node) = &self.node {
             if node.use_worktree && crate::env::worktree_segment(node).is_none() {
-                return Err(missing(format!(
-                    "agent '{}' has no worktree yet",
-                    node.name
-                )));
+                return Err(format!("agent '{}' has no worktree yet", node.name));
             }
             if let Some(worktree) = crate::env::node_worktree_path(node) {
                 let link = Path::new(&worktree.host_path).join(".git");
                 let linked = link.try_exists().map_err(|error| {
-                    missing(format!(
+                    format!(
                         "the worktree of agent '{}' could not be read: {error}",
                         node.name
-                    ))
+                    )
                 })?;
                 if !linked {
-                    return Err(missing(format!(
+                    return Err(format!(
                         "the worktree of agent '{}' is missing: {}",
                         node.name, worktree.host_path
-                    )));
+                    ));
                 }
             }
         }
         match std::fs::metadata(&self.working.host_path) {
             Ok(folder) if folder.is_dir() => Ok(()),
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                Err(missing(format!("the folder could not be read: {error}")))
+                Err(format!("the folder could not be read: {error}"))
             }
-            _ => Err(missing(format!(
+            _ => Err(format!(
                 "the folder does not exist: {}",
                 self.working.host_path
-            ))),
+            )),
         }
     }
 
@@ -134,6 +117,9 @@ impl Checkout {
         cancelled: &AtomicBool,
         run_cancelled: &AtomicBool,
     ) -> Option<VerificationReport> {
+        if let Err(reason) = self.require_on_disk() {
+            return Some(request.could_not_run(reason, Some(self.working.host_path.clone())));
+        }
         let worktree = self.node.as_ref().and_then(crate::env::node_worktree_path);
         let identity = crate::git::state::checkout_identity_at(
             &worktree.as_ref().unwrap_or(&self.working).host_path,
@@ -147,8 +133,9 @@ impl Checkout {
                 &crate::services::worktree_env::variables_for_node(node),
             );
         }
+        let path = searched_path(&cmd);
         let ran = run_command(cmd, request.timeout, cancelled, run_cancelled)?;
-        let (verdict, reason) = ran.judge(request, &self.working);
+        let (verdict, reason) = ran.judge(request, &self.working, path.as_deref());
         Some(VerificationReport {
             verdict,
             reason,
@@ -192,10 +179,6 @@ impl Request {
                     .unwrap_or(DEFAULT_VERIFICATION_TIMEOUT_SECONDS),
             )),
         }
-    }
-
-    pub(super) fn command(&self) -> &str {
-        &self.command
     }
 
     fn unstarted(&self) -> VerificationReport {
@@ -244,6 +227,7 @@ impl Ran {
         &self,
         request: &Request,
         working: &ResolvedPath,
+        path: Option<&OsStr>,
     ) -> (VerificationVerdict, Option<String>) {
         use VerificationVerdict::{CouldNotRun, Failed, Passed};
         let status = match &self.end {
@@ -265,7 +249,7 @@ impl Ran {
         let Some(code) = status.code() else {
             return (Failed, Some("the command was ended by a signal".into()));
         };
-        match Shell::of(working).fault(code, &request.command, &working.host_path) {
+        match Shell::of(working).fault(code, &request.command, &working.host_path, path) {
             Some(fault) => (CouldNotRun, Some(format!("{fault} (exit code {code})"))),
             None => (Failed, Some(format!("the command exited with code {code}"))),
         }
@@ -297,7 +281,13 @@ impl Shell {
         }
     }
 
-    pub(super) fn fault(self, code: i32, command: &str, folder: &str) -> Option<&'static str> {
+    pub(super) fn fault(
+        self,
+        code: i32,
+        command: &str,
+        folder: &str,
+        path: Option<&OsStr>,
+    ) -> Option<&'static str> {
         const MISSING: &str = "a program was not found or cannot be executed";
         match self {
             Self::CmdOnShare if code == FOLDER_NOT_ENTERED => {
@@ -305,8 +295,9 @@ impl Shell {
             }
             Self::Cmd | Self::CmdOnShare => (code == 9009
                 || (code == 1
-                    && leading_program(command)
-                        .is_some_and(|program| !program_exists(program, folder))))
+                    && leading_program(command).is_some_and(|program| {
+                        path.is_some_and(|path| !program_exists(program, folder, path))
+                    })))
             .then_some(MISSING),
             Self::Wsl if !(0..=255).contains(&code) => Some("WSL could not start the command"),
             Self::Wsl | Self::Posix => matches!(code, 126 | 127).then_some(MISSING),
@@ -314,9 +305,16 @@ impl Shell {
     }
 }
 
-fn program_exists(program: &str, folder: &str) -> bool {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let folders = std::iter::once(folder.into()).chain(std::env::split_paths(&path));
+pub(super) fn searched_path(cmd: &Command) -> Option<OsString> {
+    use crate::services::worktree_env::process_variable;
+    if process_variable(cmd, "PATHEXT") != std::env::var_os("PATHEXT") {
+        return None;
+    }
+    process_variable(cmd, "PATH")
+}
+
+fn program_exists(program: &str, folder: &str, path: &OsStr) -> bool {
+    let folders = std::iter::once(folder.into()).chain(std::env::split_paths(path));
     std::env::join_paths(folders)
         .is_ok_and(|paths| which::which_in(program, Some(paths), folder).is_ok())
 }

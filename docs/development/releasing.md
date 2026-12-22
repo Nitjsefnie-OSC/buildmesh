@@ -568,8 +568,9 @@ attempt that produced it, so a red run is evidence to diagnose rather than a
 signal to re-roll. A lost runner can stay invisible until its job cap
 expires; that cap is what a lost shard runner costs.
 
-`WSL Codex profile contract (opt-in)` is `workflow_dispatch`-only. It runs a
-`#[ignore]`d test that needs a real WSL guest, and a hosted Windows image ships
+`WSL Codex profile contract (opt-in)` is `workflow_dispatch`-only. It runs the
+Codex profile test and the Circuit verification tests on Windows, including the
+`#[ignore]`d ones that need a real WSL guest. A hosted Windows image ships
 the feature without a distribution, so the job imports one itself. Without
 that step the job is red for want of a guest rather than for a contract
 breakage, and — because `Alert on failure` watches this job too — it opens a

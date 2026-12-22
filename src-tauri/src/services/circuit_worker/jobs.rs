@@ -104,6 +104,14 @@ impl<T: Send + 'static> Pool<T> {
         None
     }
 
+    fn holds(&self, key: &Key) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entries
+            .contains_key(key)
+    }
+
     fn collect_completed(&self, key: &Key) -> Option<T> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let result = {
@@ -490,11 +498,35 @@ impl RecoveryTarget {
 }
 
 pub(super) fn reconcile(view: &RunView) {
-    JOBS.retain(|key| key.run != view.run_id || (view.state == RunState::Running
-        && view.step(&key.step).is_some_and(|step| step.attempt == key.attempt
-            && matches!(step.status, StepStatus::Running | StepStatus::Unverified)
-            && (!key.verification || matches!(view.graph.node(&step.node_id).map(|node| &node.kind),
-                Some(CircuitNodeKind::DeterministicVerification { command, .. }) if view.context.resolve(command) == key.argument)))));
+    JOBS.retain(|key| {
+        key.run != view.run_id
+            || (view.state == RunState::Running
+                && view.step(&key.step).is_some_and(|step| {
+                    step.attempt == key.attempt
+                        && matches!(step.status, StepStatus::Running | StepStatus::Unverified)
+                        && (!key.verification
+                            || verification_argument(view, &step.node_id).as_ref()
+                                == Some(&key.argument))
+                }))
+    });
+}
+
+pub(super) fn verification_argument(view: &RunView, node_id: &str) -> Option<String> {
+    match &view.graph.node(node_id)?.kind {
+        CircuitNodeKind::DeterministicVerification {
+            command,
+            target_node_id,
+            timeout_seconds,
+        } => Some(
+            serde_json::json!([
+                view.context.resolve(command),
+                target_node_id,
+                timeout_seconds
+            ])
+            .to_string(),
+        ),
+        _ => None,
+    }
 }
 
 pub(super) fn classify(
@@ -600,16 +632,22 @@ pub(super) fn verify(
     command: &str,
 ) -> Option<VerificationReport> {
     let request = Request::new(view, step, command);
-    let key = key(view, step, true, request.command().to_string());
+    let key = key(
+        view,
+        step,
+        true,
+        verification_argument(view, &step.node_id)?,
+    );
     if let Some(ResultValue::Verification(report)) = JOBS.collect_completed(&key) {
         return report.map(|report| *report);
+    }
+    if JOBS.holds(&key) {
+        return None;
     }
     let checkout = match Checkout::resolve(active.run.mesh_id, view, &step.node_id) {
         Ok(checkout) => checkout,
         Err(CheckoutError::Unavailable) => return None,
-        Err(CheckoutError::Missing { reason, directory }) => {
-            return Some(request.could_not_run(reason, directory))
-        }
+        Err(CheckoutError::NoTarget(reason)) => return Some(request.could_not_run(reason, None)),
     };
     let job_key = key.clone();
     match JOBS.poll(key, Some(checkout.resource_key()), move |cancelled| {

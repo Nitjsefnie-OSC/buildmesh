@@ -1,6 +1,6 @@
 use super::verification_run::{
-    leading_program, output_tail, share_command, strip_terminal_codes, wsl_arguments, Checkout,
-    Request, Shell, TAIL_BYTES,
+    leading_program, output_tail, searched_path, share_command, strip_terminal_codes,
+    wsl_arguments, Checkout, Request, Shell, TAIL_BYTES,
 };
 use super::wake::{WakeChannel, WorkerWake};
 use super::{db, CircuitNodeKind, RunView};
@@ -284,7 +284,12 @@ fn only_a_plain_command_names_its_program() {
 fn an_environment_fault_is_told_apart_from_a_failing_check() {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().to_string_lossy().into_owned();
-    let fault = |shell: Shell, code, command: &str| shell.fault(code, command, &folder).is_some();
+    let path = std::env::var_os("PATH");
+    let fault = |shell: Shell, code, command: &str| {
+        shell
+            .fault(code, command, &folder, path.as_deref())
+            .is_some()
+    };
 
     assert!(fault(Shell::Wsl, -1, "npm test"));
     assert!(fault(Shell::Wsl, 127, "npm test"));
@@ -309,6 +314,38 @@ fn an_environment_fault_is_told_apart_from_a_failing_check() {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     assert!(!fault(Shell::Cmd, 1, "bm-local-check --all"));
+}
+
+#[test]
+fn a_program_is_looked_up_where_the_check_would_find_it() {
+    let tools = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let folder = elsewhere.path().to_string_lossy().into_owned();
+    let tool = tools.path().join(if cfg!(windows) {
+        "bm-tool.cmd"
+    } else {
+        "bm-tool"
+    });
+    std::fs::write(&tool, "exit 1").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let missing = |command: &std::process::Command| {
+        Shell::Cmd
+            .fault(1, "bm-tool", &folder, searched_path(command).as_deref())
+            .is_some()
+    };
+    let mut command = crate::process_util::command_no_window("unused");
+    assert!(missing(&command));
+    command.env("PATH", tools.path());
+    assert!(!missing(&command));
+    command.env("PATH", elsewhere.path()).env("PATHEXT", ".BM");
+    assert!(
+        !missing(&command),
+        "an unknown lookup is not a missing program"
+    );
 }
 
 #[test]
@@ -641,6 +678,157 @@ fn a_missing_worktree_is_reported_and_never_replaced_by_the_mesh_folder() {
         error.contains("could not run") && error.contains("'second' is missing"),
         "{error}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_running_check_is_not_failed_by_its_folder_becoming_unreadable() {
+    let world = World::new();
+    let command = "mv \"$PWD\" \"$PWD-moved\"; touch ready; while [ ! -e go ]; do sleep 0.05; done";
+    let (active, mut view) = world.start(
+        true,
+        serde_json::json!({"type": "deterministic_verification", "command": command}),
+    );
+    let step = view.step("verify").unwrap().clone();
+    let moved = world.worktree("second-moved");
+    let worker = WorkerWake::new();
+    let deadline = Instant::now() + ENOUGH;
+    while !moved.join("ready").exists() {
+        assert_eq!(super::jobs::verify(&active, &view, &step, command), None);
+        assert!(Instant::now() < deadline, "the check did not start");
+        worker.park(Duration::from_millis(20));
+    }
+    assert_eq!(super::jobs::verify(&active, &view, &step, command), None);
+    std::fs::write(moved.join("go"), "").unwrap();
+    assert_eq!(
+        world.finish(&active, &mut view).verdict,
+        VerificationVerdict::Passed
+    );
+}
+
+#[test]
+fn a_job_belongs_to_one_command_target_and_time_limit() {
+    let world = World::new();
+    let argument = |extra: serde_json::Value| {
+        let mut kind =
+            serde_json::json!({"type": "deterministic_verification", "command": "cargo test"});
+        kind.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let (_, view) = world.start(true, kind);
+        super::jobs::verification_argument(&view, "verify").unwrap()
+    };
+    let plain = argument(serde_json::json!({}));
+    assert_eq!(plain, argument(serde_json::json!({})));
+    assert_ne!(
+        plain,
+        argument(serde_json::json!({"target_node_id": "first"}))
+    );
+    assert_ne!(plain, argument(serde_json::json!({"timeout_seconds": 5})));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a local WSL distribution"]
+fn wsl_checks_run_where_the_worktree_lives() {
+    let distro = crate::env::detect_default_wsl_distro().expect("WSL distribution");
+    let guest = format!("/tmp/bm verify {}", std::process::id());
+    let shell = |script: String| {
+        let output = crate::process_util::command_no_window("wsl.exe")
+            .args(["-d", &distro, "--exec", "sh", "-c", &script])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    shell(format!("mkdir -p '{guest}' && touch '{guest}/marker.txt'"));
+    let live = AtomicBool::new(false);
+    let check = |host_path: &str, env_type, command: &str, timeout| {
+        let spawn_path = if env_type == EnvType::Wsl {
+            guest.clone()
+        } else {
+            host_path.to_string()
+        };
+        Checkout {
+            node: None,
+            working: ResolvedPath {
+                host_path: host_path.into(),
+                spawn_path,
+                raw_path: guest.clone(),
+                env_type,
+            },
+        }
+        .run(&request(command, timeout), &live, &live)
+        .unwrap()
+    };
+    let share = crate::env::to_host_path(&guest);
+
+    let guest_check = check(
+        &share,
+        EnvType::Wsl,
+        "test -f marker.txt && uname -s",
+        ENOUGH,
+    );
+    assert_eq!(
+        guest_check.verdict,
+        VerificationVerdict::Passed,
+        "{guest_check:?}"
+    );
+    assert_eq!(guest_check.output_tail, "Linux");
+    let failing = check(
+        &share,
+        EnvType::Wsl,
+        "echo \"it's $((3+4))\"; exit 7",
+        ENOUGH,
+    );
+    assert_eq!(failing.verdict, VerificationVerdict::Failed, "{failing:?}");
+    assert_eq!(
+        (failing.exit_code, failing.output_tail.as_str()),
+        (Some(7), "it's 7")
+    );
+    let missing = check(&share, EnvType::Wsl, "bm-no-such-program", ENOUGH);
+    assert_eq!(
+        missing.verdict,
+        VerificationVerdict::CouldNotRun,
+        "{missing:?}"
+    );
+    let slow = check(&share, EnvType::Wsl, "sleep 60", Duration::from_secs(5));
+    assert_eq!(slow.verdict, VerificationVerdict::CouldNotRun, "{slow:?}");
+
+    let windows_check = check(
+        &share,
+        EnvType::Windows,
+        "if exist marker.txt (ver & exit 7) else (exit 1)",
+        ENOUGH,
+    );
+    assert_eq!(windows_check.exit_code, Some(7), "{windows_check:?}");
+    assert!(
+        windows_check.output_tail.contains("Windows"),
+        "{windows_check:?}"
+    );
+
+    let no_distro = share.replace(&distro, "bm-no-such-distro");
+    assert_ne!(no_distro, share);
+    let mut working = ResolvedPath {
+        host_path: no_distro,
+        spawn_path: guest.clone(),
+        raw_path: guest.clone(),
+        env_type: EnvType::Wsl,
+    };
+    let code = |working: &ResolvedPath| {
+        crate::process_util::command_no_window("wsl.exe")
+            .args(wsl_arguments("true", working))
+            .output()
+            .unwrap()
+            .status
+            .code()
+            .unwrap()
+    };
+    let fault = |code| Shell::Wsl.fault(code, "true", &guest, None);
+    let launcher = code(&working);
+    assert!(fault(launcher).is_some(), "wsl.exe ended with {launcher}");
+    working.host_path = share;
+    assert_eq!(code(&working), 0);
+    shell(format!("rm -rf '{guest}'"));
 }
 
 #[cfg(unix)]

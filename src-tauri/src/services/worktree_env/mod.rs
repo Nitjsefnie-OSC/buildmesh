@@ -4,6 +4,7 @@ pub(crate) mod setup;
 
 use crate::models::{EnvType, ResolvedWorktreeVariable, WorktreeEnvironment, WorktreeVariable};
 use portable_pty::CommandBuilder;
+use std::ffi::{OsStr, OsString};
 
 pub const PORT_RANGE_START: u16 = 21_000;
 pub const PORT_BLOCK_SIZE: u16 = 20;
@@ -221,14 +222,30 @@ pub fn apply_to_process(
 ) {
     let mut added: Vec<&str> = Vec::new();
     for variable in variables {
-        if !variable.built_in && std::env::var_os(&variable.name).is_some() {
+        if !variable.built_in && process_variable(cmd, &variable.name).is_some() {
             continue;
         }
         cmd.env(&variable.name, &variable.value);
         added.push(&variable.name);
     }
-    if let Some(wslenv) = forwarded_wslenv(None, env_type, &added) {
+    let inherited =
+        process_variable(cmd, "WSLENV").map(|value| value.to_string_lossy().into_owned());
+    if let Some(wslenv) = forwarded_wslenv(inherited, env_type, &added) {
         cmd.env("WSLENV", wslenv);
+    }
+}
+
+pub(crate) fn process_variable(cmd: &std::process::Command, name: &str) -> Option<OsString> {
+    let same = |set: &OsStr| {
+        if cfg!(windows) {
+            set.eq_ignore_ascii_case(name)
+        } else {
+            set == name
+        }
+    };
+    match cmd.get_envs().find(|(set, _)| same(set)) {
+        Some((_, value)) => value.map(OsStr::to_os_string),
+        None => std::env::var_os(name),
     }
 }
 

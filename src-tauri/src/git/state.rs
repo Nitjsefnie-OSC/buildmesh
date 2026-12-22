@@ -235,14 +235,30 @@ pub(crate) fn checkout_identity_at(
     host_path: &str,
     owned_worktree: bool,
 ) -> Option<(String, Option<bool>)> {
-    let repo = if owned_worktree {
+    let opened = if owned_worktree {
         Repository::open(host_path)
     } else {
         primitives::open_at(host_path)
-    }
-    .ok()?;
-    let head = super::sha::resolve_sha(&repo, &super::sha::ShaSource::LocalHead).ok()?;
-    Some((head.to_string(), primitives::is_dirty(&repo).ok()))
+    };
+    let repo = match opened {
+        Ok(repo) => repo,
+        Err(error) if error.code() == git2::ErrorCode::NotFound && !owned_worktree => return None,
+        Err(error) => {
+            tracing::warn!("verification commit not recorded for {host_path}: {error}");
+            return None;
+        }
+    };
+    let head = super::sha::resolve_sha(&repo, &super::sha::ShaSource::LocalHead)
+        .inspect_err(|error| {
+            tracing::warn!("verification commit not recorded for {host_path}: {error}");
+        })
+        .ok()?;
+    let dirty = primitives::is_dirty(&repo)
+        .inspect_err(|error| {
+            tracing::warn!("uncommitted changes not checked in {host_path}: {error}");
+        })
+        .ok();
+    Some((head.to_string(), dirty))
 }
 
 /// The wrap-up verification's view of the repository at `host_path`.
