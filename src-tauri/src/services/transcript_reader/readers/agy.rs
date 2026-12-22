@@ -173,10 +173,7 @@ pub(crate) fn parse_agy_turns_with_text_limit(
 }
 
 fn is_agy_reply(record: &serde_json::Value) -> bool {
-    record
-        .get("type")
-        .and_then(|kind| kind.as_str())
-        .is_none_or(|kind| kind == "PLANNER_RESPONSE")
+    record.get("type").and_then(|kind| kind.as_str()) == Some("PLANNER_RESPONSE")
 }
 
 /// Synthetic AgY user injections — the AGY equivalent of Claude Code's

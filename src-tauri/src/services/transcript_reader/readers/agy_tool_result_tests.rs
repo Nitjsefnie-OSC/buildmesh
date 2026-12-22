@@ -23,3 +23,24 @@ fn agy_tool_results_are_not_assistant_messages() {
     assert!(!AgyAdapter.line_has_assistant_text(result));
     assert!(!AgyAdapter.line_has_assistant_text(search));
 }
+
+#[test]
+fn agy_model_records_without_the_reply_type_are_not_replies() {
+    for kind in [
+        None,
+        Some(serde_json::Value::Null),
+        Some(serde_json::json!(7)),
+        Some(serde_json::json!(true)),
+        Some(serde_json::json!("VIEW_FILE")),
+    ] {
+        let mut record = serde_json::json!({"source":"MODEL","status":"DONE","content":"output"});
+        if let Some(kind) = kind.clone() {
+            record["type"] = kind;
+        }
+        let line = record.to_string();
+        assert!(!AgyAdapter.line_has_assistant_text(&line), "type {kind:?}");
+        let parsed = parse_agy_turns(std::iter::once(line), 10);
+        assert!(parsed.turns.is_empty(), "type {kind:?}");
+        assert_eq!(parsed.last_assistant_message, None, "type {kind:?}");
+    }
+}
