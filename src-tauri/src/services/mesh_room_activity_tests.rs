@@ -212,6 +212,25 @@ fn record_closed_pull_request(
     post_closed_pull_request(writer, mesh_id, pr, &mut room, observed_at_ms)
 }
 
+fn on_branch(node: AgentNode, branch: &str) -> NodeBranch {
+    NodeBranch {
+        node,
+        branch: branch.to_string(),
+        owner: Some("alondero".to_string()),
+    }
+}
+
+fn check_pull_requests(
+    writer: &dyn RoomWriter,
+    mesh_id: i64,
+    branches: &[NodeBranch],
+    open: &[GitHubPullRequest],
+    closed: &[GitHubPullRequest],
+    now_ms: i64,
+) {
+    record_pull_requests(writer, mesh_id, branches, open, closed, now_ms).unwrap();
+}
+
 fn graph_json() -> String {
     crate::circuit::model::CircuitGraph::walking_skeleton("fix the flaky test")
         .to_json()
@@ -689,7 +708,7 @@ fn a_repository_check_reports_openings_and_recent_merges_only() {
         feed_pull(12, "x", "alondero", None),
     ];
 
-    record_pull_requests(&writer, 1, &branches, &open, &closed, now).unwrap();
+    check_pull_requests(&writer, 1, &branches, &open, &closed, now);
 
     let mut stored = ids(1);
     stored.sort();
@@ -697,6 +716,136 @@ fn a_repository_check_reports_openings_and_recent_merges_only() {
         stored,
         vec!["pr-merged/10".to_string(), "pr/2/42".to_string()]
     );
+}
+
+#[test]
+fn an_old_merge_settles_the_open_cards_it_left_behind_and_adds_no_others() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let merged_at = "2026-12-01T11:00:00Z";
+    let branches = [
+        on_branch(node(2, 1, "fix-terminal-blank"), "fix-parser"),
+        on_branch(node(3, 1, "diff-panel-refactor"), "fix-parser"),
+    ];
+    let open = [feed_pull(42, "fix-parser", "alondero", None)];
+    let closed = [
+        feed_pull(42, "fix-parser", "alondero", Some(merged_at)),
+        feed_pull(11, "x", "alondero", Some(merged_at)),
+    ];
+
+    let opened_at = ms("2026-12-01T09:00:00Z");
+    check_pull_requests(&writer, 1, &branches, &open, &[], opened_at);
+    assert_eq!(ids(1), vec!["pr/2/42".to_string(), "pr/3/42".to_string()]);
+    let now = ms("2026-12-14T12:00:00Z");
+    check_pull_requests(&writer, 1, &branches, &[], &closed, now);
+
+    let stored = room(1);
+    assert_eq!(ids(1), vec!["pr-merged/42".to_string()]);
+    assert_eq!(stored[0].node_id, Some(2));
+    assert_eq!(stored[0].author, "fix-terminal-blank");
+    assert_eq!(stored[0].at, ms(merged_at));
+}
+
+#[test]
+fn a_reopened_pull_request_is_open_again_for_every_node_on_its_branch() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let branches = [
+        on_branch(node(2, 1, "fix-terminal-blank"), "fix-parser"),
+        on_branch(node(3, 1, "diff-panel-refactor"), "fix-parser"),
+    ];
+    let pull = [feed_pull(42, "fix-parser", "alondero", None)];
+
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 1_000);
+    check_pull_requests(&writer, 1, &branches, &[], &pull, 2_000);
+    assert_eq!(ids(1), vec!["pr-closed/42".to_string()]);
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 3_000);
+
+    assert_eq!(ids(1), vec!["pr/2/42".to_string(), "pr/3/42".to_string()]);
+    for card in room(1) {
+        assert_eq!(card.at, 3_000);
+        assert_eq!(card.pr.unwrap().state, RoomPullRequestState::Open);
+    }
+}
+
+#[test]
+fn a_reopened_pull_request_that_closes_again_has_one_card_for_the_latest_close() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let branches = [on_branch(node(2, 1, "fix-terminal-blank"), "fix-parser")];
+    let pull = [feed_pull(42, "fix-parser", "alondero", None)];
+
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 1_000);
+    check_pull_requests(&writer, 1, &branches, &[], &pull, 2_000);
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 3_000);
+    check_pull_requests(&writer, 1, &branches, &[], &pull, 4_000);
+
+    let stored = room(1);
+    assert_eq!(ids(1), vec!["pr-closed/42".to_string()]);
+    assert_eq!(stored[0].node_id, Some(2));
+    assert_eq!(stored[0].at, 4_000);
+}
+
+#[test]
+fn a_reopened_pull_request_that_merges_is_credited_to_its_node_and_stays_merged() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let branches = [on_branch(node(2, 1, "fix-terminal-blank"), "fix-parser")];
+    let pull = [feed_pull(42, "fix-parser", "alondero", None)];
+    let merged_at = "2026-12-14T09:30:00Z";
+    let merged = [feed_pull(42, "fix-parser", "alondero", Some(merged_at))];
+
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 1_000);
+    check_pull_requests(&writer, 1, &branches, &[], &pull, 2_000);
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 3_000);
+    check_pull_requests(&writer, 1, &branches, &[], &merged, 4_000);
+    check_pull_requests(&writer, 1, &branches, &pull, &[], 5_000);
+
+    let stored = room(1);
+    assert_eq!(ids(1), vec!["pr-merged/42".to_string()]);
+    assert_eq!(stored[0].node_id, Some(2));
+    assert_eq!(stored[0].at, ms(merged_at));
+}
+
+#[test]
+fn a_merge_replaces_the_closed_card_when_the_reopening_was_never_seen() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let now = ms("2026-12-14T12:00:00Z");
+    for (mesh_id, merged_at) in [(1, "2026-12-14T09:30:00Z"), (2, "2026-12-01T09:30:00Z")] {
+        let opener = node(2, mesh_id, "fix-terminal-blank");
+        let branches = [on_branch(opener, "fix-parser")];
+        let pull = [feed_pull(42, "fix-parser", "alondero", None)];
+        let merged = [feed_pull(42, "fix-parser", "alondero", Some(merged_at))];
+
+        check_pull_requests(&writer, mesh_id, &branches, &pull, &[], 1_000);
+        check_pull_requests(&writer, mesh_id, &branches, &[], &pull, 2_000);
+        check_pull_requests(&writer, mesh_id, &branches, &[], &merged, now);
+
+        let stored = room(mesh_id);
+        assert_eq!(ids(mesh_id), vec!["pr-merged/42".to_string()]);
+        assert_eq!(stored[0].node_id, Some(2));
+        assert_eq!(stored[0].author, "fix-terminal-blank");
+        assert_eq!(stored[0].at, ms(merged_at));
+    }
+}
+
+#[test]
+fn a_closed_pull_request_is_not_posted_again_while_the_closed_feed_lists_it() {
+    let _db = isolated();
+    let writer = Recorded::default();
+    let branches = [on_branch(node(2, 1, "fix-terminal-blank"), "fix-parser")];
+    let pull = [feed_pull(42, "fix-parser", "alondero", None)];
+
+    check_pull_requests(&writer, 1, &branches, &pull, &pull, 1_000);
+    assert_eq!(ids(1), vec!["pr-closed/42".to_string()]);
+    let posted = writer.count();
+
+    check_pull_requests(&writer, 1, &branches, &pull, &pull, 2_000);
+    check_pull_requests(&writer, 1, &branches, &[], &pull, 3_000);
+
+    assert_eq!(writer.count(), posted);
+    assert_eq!(room(1)[0].at, 1_000);
 }
 
 #[test]
@@ -871,15 +1020,14 @@ fn a_migrated_local_room_gets_no_duplicate_cards_from_the_recorder() {
     open.title = "Split the diff panel".to_string();
     let mut merged = feed_pull(42, "fix-terminal", "alondero", Some("2026-12-14T09:30:00Z"));
     merged.title = "Fix the parser".to_string();
-    record_pull_requests(
+    check_pull_requests(
         &writer,
         mesh.id,
         &branches,
         &[open],
         &[merged],
         ms("2026-12-14T12:00:00Z"),
-    )
-    .unwrap();
+    );
 
     let after = room(mesh.id);
     assert_eq!(
