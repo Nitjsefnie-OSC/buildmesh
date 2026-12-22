@@ -322,12 +322,11 @@ export function LastKnownNote({ cachedAt }: { cachedAt: number }) {
 }
 
 function PeakHours({ states }: { states: PeakState[] }) {
-  const nowMs = Date.now();
   return (
     <div className="mb-2 space-y-1">
       {states.map(state => {
         const { schedule, isPeak } = state;
-        const { text, label, title } = describePeakState(state, nowMs);
+        const { text, label, title } = describePeakState(state);
         return (
           <div key={schedule.label} data-testid="usage-peak-row" data-peak={isPeak} className="flex justify-between items-center gap-2 text-micro" title={title}>
             <span className="text-text-secondary truncate min-w-0">{schedule.label}</span>

@@ -4,7 +4,7 @@
       "cachedAt": 1700000000,
       "peakHours": [
         {
-          "label": "DeepSeek models",
+          "label": "Example models",
           "note": "Off-peak is half the peak rate. Chinese public holidays are off-peak all day.",
           "peak": [
             {

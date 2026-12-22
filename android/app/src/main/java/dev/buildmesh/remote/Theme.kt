@@ -62,6 +62,7 @@ interface MeshPalette {
     val violetStrongDim: Color
     val green: Color
     val amber: Color
+    val amberStrong: Color
     val red: Color
     val attentionRing: Color
     val approveBorder: Color
@@ -90,6 +91,7 @@ object DarkMeshColors : MeshPalette {
     override val violetStrongDim = violetStrong.copy(alpha = 0.15f)
     override val green = Color(0xff22c55e)
     override val amber = Color(0xfff59e0b)
+    override val amberStrong = Color(0xfff59e0b)
     override val red = Color(0xffef4444)
     override val attentionRing = amber.copy(alpha = 0.40f)
     override val approveBorder = green.copy(alpha = 0.50f)
@@ -118,6 +120,7 @@ object LightMeshColors : MeshPalette {
     override val violetStrongDim = violetStrong.copy(alpha = 0.15f)
     override val green = Color(0xff16a34a)
     override val amber = Color(0xffd97706)
+    override val amberStrong = Color(0xff92400e)
     override val red = Color(0xffdc2626)
     override val attentionRing = amber.copy(alpha = 0.40f)
     override val approveBorder = green.copy(alpha = 0.50f)
@@ -148,6 +151,7 @@ object MeshColors {
     val violetStrongDim: Color get() = activePalette.violetStrongDim
     val green: Color get() = activePalette.green
     val amber: Color get() = activePalette.amber
+    val amberStrong: Color get() = activePalette.amberStrong
     val red: Color get() = activePalette.red
     val attentionRing: Color get() = activePalette.attentionRing
     val approveBorder: Color get() = activePalette.approveBorder

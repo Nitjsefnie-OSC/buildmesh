@@ -342,6 +342,7 @@ const MESH_COLOR_TOKENS: Record<string, string> = {
   violetStrong: 'accent-violet-strong',
   green: 'accent-green',
   amber: 'accent-amber',
+  amberStrong: 'status-warning-strong',
   red: 'accent-red',
 };
 

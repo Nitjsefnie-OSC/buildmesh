@@ -597,7 +597,7 @@ fn fixtures() -> Vec<Fixture> {
                     usage_tracked: true,
                     usage_page: None,
                     peak_hours: vec![crate::services::usage::peak_hours::deepseek(
-                        "DeepSeek models",
+                        "Example models",
                     )],
                     cached_at: Some(1_700_000_000),
                     login: None,

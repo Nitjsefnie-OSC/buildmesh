@@ -126,11 +126,10 @@ function ExplicitMeter({ meter }: { meter: UsageMeter }) {
 }
 
 function PeakHours({ states }: { states: PeakState[] }) {
-  const nowMs = Date.now();
   return <div className="usage-peak">
     {states.map(state => {
       const { schedule, isPeak } = state;
-      const { text, label } = describePeakState(state, nowMs);
+      const { text, label } = describePeakState(state);
       return <div key={schedule.label} className="usage-label-row" data-testid="usage-peak-row" data-peak={isPeak}>
         <span className="usage-label">{schedule.label}</span>
         <span role="img" aria-label={label} className={`usage-peak-chip${isPeak ? ' is-peak' : ''}`}>{text}</span>

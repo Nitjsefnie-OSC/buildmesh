@@ -1,5 +1,6 @@
 package dev.buildmesh.remote
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -273,19 +274,19 @@ private fun UsagePeakRow(label: String, state: UsagePeakState, nowMs: Long) {
         Text(
             if (duration == null) name else "$name · $duration",
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (state.isPeak) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Normal,
                 fontFeatureSettings = "tnum",
             ),
-            color = if (state.isPeak) MeshColors.text else MeshColors.muted,
+            color = if (state.isPeak) MeshColors.amberStrong else MeshColors.muted,
             maxLines = 1,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .border(
                     1.dp,
-                    if (state.isPeak) MeshColors.amber.copy(alpha = 0.25f) else MeshColors.borderSubtle,
+                    if (state.isPeak) MeshColors.amber.copy(alpha = 0.30f) else MeshColors.borderSubtle,
                     RoundedCornerShape(6.dp),
                 )
-                .background(MeshColors.card)
+                .background(if (state.isPeak) MeshColors.amber.copy(alpha = 0.10f) else MeshColors.card)
                 .padding(horizontal = 6.dp, vertical = 2.dp)
                 .semantics { contentDescription = spoken },
         )
@@ -304,7 +305,10 @@ fun UsageCard(row: JsonObject) {
     val fullyPeak = peaks.isNotEmpty() && peaks.all { it.second.isPeak }
     val container = if (fullyPeak) MeshColors.amber.copy(alpha = 0.10f).compositeOver(MeshColors.surface)
         else MeshColors.surface
-    Card(colors = CardDefaults.cardColors(containerColor = container)) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = container),
+        border = if (fullyPeak) BorderStroke(1.dp, MeshColors.amber.copy(alpha = 0.30f)) else null,
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(row.text("name"), style = MaterialTheme.typography.titleMedium)
             peaks.forEach { (label, state) -> UsagePeakRow(label, state, peakNow) }

@@ -1213,6 +1213,7 @@ its shorthand names but holds the **same values** as the desktop dark theme:
 | `--accent-rest` | `accent-cyan` at 80% — the desktop's resting filled-action strength |
 | `--green` / `--amber` / `--red` / `--violet` / `--violet-strong` | `accent-green` / `accent-amber` / `accent-red` / `accent-violet` / `accent-violet-strong` |
 | `--green-dim` / `--amber-dim` / `--red-dim` / `--violet-dim` / `--violet-strong-dim` / `--accent-glow` | 15% alpha variants of the same hues (the desktop diff-fill / `accent-*-dim` convention) |
+| `--amber-strong` / `--amber-wash` / `--amber-wash-border` | `status-warning-strong` / `status-warning-bg` / `status-warning` at 30% — peak hours on a usage card |
 | `--amber-border` / `--red-border` / `--attention-ring` | 25% status borders; 40% needs-attention ring |
 | `--mobile-type-body` / `--mobile-type-card-title` / `--mobile-type-text-field` | Mobile scale 13 / 15 / 16px, mirrored by Android `MeshTypeScale` |
 | `--mobile-type-metadata` / `--mobile-type-metadata-small` / `--mobile-type-micro-label` | 12 / 11 / 10px, mirrored by Android `MeshTypeScale` |

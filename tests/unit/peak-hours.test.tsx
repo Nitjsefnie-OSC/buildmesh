@@ -27,7 +27,7 @@ describe('getPeakState', () => {
     ['the gap between spans', '2026-12-21T04:00:00Z', false, '2026-12-21T06:00:00Z'],
     ['the weekend, across the end of the week', '2026-12-25T10:00:00Z', false, '2026-12-28T01:00:00Z'],
   ])('reads %s', (_, now, isPeak, changesAt) => {
-    expect(getPeakState(flash, at(now))).toEqual({ schedule: flash, isPeak, changesAtMs: at(changesAt) });
+    expect(getPeakState(flash, at(now))).toEqual({ schedule: flash, readAtMs: at(now), isPeak, changesAtMs: at(changesAt) });
   });
 
   it('joins spans that meet at midnight, including the end of the week', () => {
@@ -58,6 +58,19 @@ describe.each([
     expect(washed()).toBe(true);
 
     act(() => { vi.advanceTimersByTime(60_001); });
+    expect(rows()).toEqual(['MiniMax Code modelsPeak · 11h', 'DeepSeek FlashOff-peak · 2h']);
+    expect(washed()).toBe(false);
+  });
+
+  it('reads the state and its countdown from one clock sample', () => {
+    const boundary = at('2026-12-21T04:00:00Z');
+    vi.setSystemTime(new Date(boundary));
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(boundary - 1).mockReturnValue(boundary);
+    render(view(meter()));
+    clock.mockRestore();
+    expect(rows()).toEqual(['MiniMax Code modelsPeak · 11h 1m', 'DeepSeek FlashPeak · 1m']);
+
+    act(() => { vi.advanceTimersByTime(5); });
     expect(rows()).toEqual(['MiniMax Code modelsPeak · 11h', 'DeepSeek FlashOff-peak · 2h']);
     expect(washed()).toBe(false);
   });

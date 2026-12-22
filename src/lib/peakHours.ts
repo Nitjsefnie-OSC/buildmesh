@@ -7,6 +7,7 @@ const FIRST_MONDAY_MINUTE = 4 * 24 * 60;
 
 export interface PeakState {
   schedule: PeakSchedule;
+  readAtMs: number;
   isPeak: boolean;
   changesAtMs: number | null;
 }
@@ -23,6 +24,7 @@ export function getPeakState(schedule: PeakSchedule, nowMs: number): PeakState {
     .map(edge => (edge - minuteOfWeek + WEEK_MINUTES) % WEEK_MINUTES);
   return {
     schedule,
+    readAtMs: nowMs,
     isPeak,
     changesAtMs: waits.length === 0 ? null : (nowMinute + Math.min(...waits)) * MINUTE_MS,
   };
@@ -32,10 +34,10 @@ export function isFullyPeak(states: PeakState[]): boolean {
   return states.length > 0 && states.every(state => state.isPeak);
 }
 
-export function describePeakState({ schedule, isPeak, changesAtMs }: PeakState, nowMs: number) {
+export function describePeakState({ schedule, readAtMs, isPeak, changesAtMs }: PeakState) {
   const duration = changesAtMs == null
     ? null
-    : formatResetDuration(new Date(changesAtMs).toISOString(), new Date(nowMs - nowMs % MINUTE_MS));
+    : formatResetDuration(new Date(changesAtMs).toISOString(), new Date(readAtMs - readAtMs % MINUTE_MS));
   const name = isPeak ? 'Peak' : 'Off-peak';
   const at = changesAtMs == null ? null : new Date(changesAtMs).toLocaleString();
   return {
