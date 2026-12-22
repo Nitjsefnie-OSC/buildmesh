@@ -421,12 +421,6 @@ describe('AgentTerminal focus guardian', () => {
   // even when the parent GridSplitter or grid row has a containing
   // block. Pins the portal target at the DOM level — visual drift is
   // covered by the render e2e.
-  // The Probe scope disclosure closes itself when focus leaves it. xterm's
-  // chunk load is slower than a click, so `attach().then(term.focus)` can
-  // land after the user has already moved to that disclosure (or any other
-  // control) and blur it shut. `ui-shot-probe-header.steps.mjs` catches this
-  // as a click on `probe-context-details` that stays "not visible". Hold
-  // attach so the test owns the ordering instead of waiting on the machine.
   function holdAttach() {
     let releaseGate: () => void = () => {};
     const gate = new Promise<void>((resolve) => { releaseGate = resolve; });

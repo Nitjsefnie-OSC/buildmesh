@@ -228,10 +228,9 @@ read seam for the shell and destination tabs: use its subject, resolved IDs,
 paths, and `hasRequiredContext` instead of reconstructing ownership from
 `selectedMeshId` or `activeNodeId`. The Probe header follows the two-row
 [design contract](../../DESIGN.md#affordances-and-progressive-disclosure);
-the current subject stays visible at a legible weight, and the expandable scope
-line exposes full names and selection-following behavior by pointer, touch or
-keyboard. [ADR-0052](../adr/0052-probe-scope-progressive-disclosure.md) proposes revising
-the earlier permanent mode-label mandate. The context mode has exactly two values,
+the current subject stays visible in full as a plain label that wraps at narrow
+widths and offers no control
+([ADR-0084](../adr/0084-probe-scope-is-a-label.md)). The context mode has exactly two values,
 `fixed` and `following`: no
 destination can hold a subject that disagrees with the sidebar selection, and a
 subject that disappears renders the explicit unavailable-context state instead

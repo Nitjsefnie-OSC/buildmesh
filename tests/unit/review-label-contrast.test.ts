@@ -483,19 +483,6 @@ describe('the Probe text on a composed Mesh header (#2791)', () => {
     /backgroundColor: `\$\{meshColor\.hex\}([0-9a-f]{2})`/i,
     'the Probe Mesh wash alpha',
   ), 16) / 255;
-  const subject = capture(
-    panel,
-    /<summary\s+data-testid="probe-context-subject"([\s\S]*?)<\/summary>/,
-    'the Probe subject control',
-  );
-  const subjectClasses = capture(subject, /className="([^"]*)"/, 'the subject classes');
-  const hoverToken = capture(
-    subjectClasses,
-    /(?:^|\s)hover:bg-([a-z-]+)(?:\/\d+)?(?=\s|$)/,
-    'the subject hover background token',
-  );
-  const hoverAlpha = Number(/(?:^|\s)hover:bg-[a-z-]+\/(\d+)(?=\s|$)/.exec(subjectClasses)?.[1] ?? 100) / 100;
-
   // Probe's dock and section are transparent; the main App shell paints the
   // backing surface. Read that shell (not the loading splash) from source.
   const shells = [...app.matchAll(/className="([^"]*)"/g)]
@@ -512,10 +499,6 @@ describe('the Probe text on a composed Mesh header (#2791)', () => {
     name,
     classes: capture(panel, new RegExp(`data-testid="${id}"[^>]*className="([^"]*)"`), `the Probe ${name} classes`),
   }));
-  textSites.push({
-    name: 'chevron',
-    classes: capture(subject, /<svg[^>]*className="([^"]*)"/, 'the Probe chevron classes'),
-  });
   const foregrounds = textSites.map(({ name, classes }) => ({
     name,
     tokenName: capture(classes, /(?:^|\s)text-((?:text|accent|status)-[a-z-]+)(?=\s|$)/, `the Probe ${name} foreground`),
@@ -535,21 +518,6 @@ describe('the Probe text on a composed Mesh header (#2791)', () => {
         ).toBeGreaterThanOrEqual(AA_BODY_TEXT);
       });
     }
-
-    it.each(foregrounds.filter(site => site.name !== 'title'))(
-      `${theme}: $name clears 4.5:1 on the subject hover background`,
-      ({ name, tokenName }) => {
-        const worst = worstCase(token(tokens, tokenName), mesh => over(
-          token(tokens, hoverToken),
-          hoverAlpha,
-          over(mesh, tintAlpha, token(tokens, backingToken)),
-        ));
-        expect(
-          worst.ratio,
-          `${theme}: Probe ${name} (${tokenName}) on hover, Mesh ${worst.mesh}: ${worst.ratio.toFixed(2)}:1`,
-        ).toBeGreaterThanOrEqual(AA_BODY_TEXT);
-      },
-    );
   }
 });
 
