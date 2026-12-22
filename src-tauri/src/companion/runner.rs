@@ -135,7 +135,7 @@ pub(super) async fn infer(
     let input = launch.stdin_prompt(&prompt);
     let stdout = inference(command, input.as_ref(), cancel).await?;
     run_blocking("companion_output", move || {
-        launch.final_output_bounded(stdout, &result, 262_144)
+        launch.final_output_bounded("companion", stdout, &result, 262_144)
     })
     .await
 }

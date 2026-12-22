@@ -775,7 +775,7 @@ pub(crate) fn classify_with_prompt(
                 return Err(error);
             }
         };
-    let output = launch.final_output(output, &result)?;
+    let output = launch.final_output("classifier", output, &result)?;
     let parsed = parse_classification(&output);
     tracing::info!(
         "circuit evaluator({}): classified turn as {:?} (raw: {:?})",

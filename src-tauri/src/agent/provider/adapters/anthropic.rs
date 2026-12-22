@@ -229,7 +229,7 @@ impl AgentProvider for AnthropicAdapter {
         spawn.base_args = [
             "--print",
             "--output-format",
-            "text",
+            "json",
             "--no-session-persistence",
             "--tools=",
             "--disallowedTools=mcp__*",
@@ -239,7 +239,7 @@ impl AgentProvider for AnthropicAdapter {
         let mut recipe = BackgroundRecipe::new(
             spawn,
             BackgroundPromptInput::Stdin,
-            BackgroundResultOutput::Stdout,
+            BackgroundResultOutput::ResultJsonLines,
         );
         recipe.capability.supports_provider_routing = true;
         recipe.env_remove = crate::agent::provider::CLAUDE_BACKEND_ENV_VARS

@@ -10,6 +10,8 @@ use super::provider::{Platform, SpawnRecipe};
 use crate::models::{EnvType, Provider};
 use crate::preferences::{launch_configurations::ResolvedLaunchPlan, AppPreferences};
 
+pub(crate) mod usage;
+
 /// A recipe advertises its capability together with the invocation that fulfills it.
 pub struct BackgroundRecipe {
     pub spawn: SpawnRecipe,
@@ -263,17 +265,26 @@ impl BackgroundLaunch {
         }
     }
 
-    pub(crate) fn final_output(&self, stdout: String, result: &Path) -> Result<String, String> {
-        self.final_output_bounded(stdout, result, 4096)
+    pub(crate) fn final_output(
+        &self,
+        purpose: &str,
+        stdout: String,
+        result: &Path,
+    ) -> Result<String, String> {
+        self.final_output_bounded(purpose, stdout, result, 4096)
     }
 
     pub(crate) fn final_output_bounded(
         &self,
+        purpose: &str,
         stdout: String,
         result: &Path,
         limit: usize,
     ) -> Result<String, String> {
         use std::io::Read;
+        if let Some(usage) = usage::BackgroundUsage::from_stdout(&stdout) {
+            usage.log(purpose);
+        }
         let output = match self.recipe.capability.result_output {
             BackgroundResultOutput::Stdout => stdout,
             BackgroundResultOutput::LastMessageFile => {
@@ -297,11 +308,22 @@ impl BackgroundLaunch {
     }
 }
 
+fn output_events(
+    stdout: &str,
+) -> impl Iterator<Item = Result<serde_json::Value, serde_json::Error>> + '_ {
+    stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .flat_map(|line| match serde_json::from_str(line) {
+            Ok(serde_json::Value::Array(events)) => events.into_iter().map(Ok).collect(),
+            event => vec![event],
+        })
+}
+
 fn decode_json_lines(stdout: &str, format: BackgroundResultOutput) -> Result<String, String> {
     let mut answer = None;
-    for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
-        let event: serde_json::Value = serde_json::from_str(line)
-            .map_err(|_| "Background inference returned malformed JSON output")?;
+    for event in output_events(stdout) {
+        let event = event.map_err(|_| "Background inference returned malformed JSON output")?;
         if event.get("type").and_then(|v| v.as_str()) == Some("error")
             || event.get("is_error").and_then(|v| v.as_bool()) == Some(true)
         {
@@ -783,18 +805,24 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let result = directory.path().join("result.txt");
         let launch = resolve_plan(plan("codex"), &AppPreferences::default()).unwrap();
-        assert!(launch.final_output("wrong-answer".into(), &result).is_err());
+        assert!(launch
+            .final_output("test", "wrong-answer".into(), &result)
+            .is_err());
         std::fs::write(&result, "fix-background-naming").unwrap();
         assert_eq!(
-            launch.final_output("wrong-answer".into(), &result).unwrap(),
+            launch
+                .final_output("test", "wrong-answer".into(), &result)
+                .unwrap(),
             "fix-background-naming"
         );
         std::fs::write(&result, "x".repeat(4097)).unwrap();
         assert!(launch
-            .final_output("wrong-answer".into(), &result)
+            .final_output("test", "wrong-answer".into(), &result)
             .unwrap_err()
             .contains("4096"));
         std::fs::write(&result, " \n").unwrap();
-        assert!(launch.final_output("wrong-answer".into(), &result).is_err());
+        assert!(launch
+            .final_output("test", "wrong-answer".into(), &result)
+            .is_err());
     }
 }
