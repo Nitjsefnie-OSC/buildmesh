@@ -1,6 +1,8 @@
 use super::{runner, tools};
 use crate::{
-    agent::background::{usage::BackgroundUsage, BackgroundLaunch, BackgroundProcessGuard},
+    agent::background::{
+        usage::BackgroundUsage, BackgroundLaunch, BackgroundProcessGuard, MAX_RAW_OUTPUT,
+    },
     blocking::run_blocking,
 };
 use serde_json::{json, Value};
@@ -13,8 +15,6 @@ use tokio::{
 
 const TURN_TIMEOUT: Duration = Duration::from_secs(180);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_ANSWER: usize = 262_144;
-const MAX_TURN_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug)]
 enum TurnError {
@@ -88,7 +88,7 @@ impl Live {
             .await
             .map_err(|e| e.to_string())?;
         self.stdin.flush().await.map_err(|e| e.to_string())?;
-        let mut output = (&mut self.stdout).take(MAX_TURN_OUTPUT);
+        let mut output = (&mut self.stdout).take(MAX_RAW_OUTPUT as u64);
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -116,8 +116,11 @@ impl Live {
             if answer.trim().is_empty() {
                 return Err("the CLI returned no answer".into());
             }
-            if answer.len() > MAX_ANSWER {
-                return Err(format!("the CLI answer exceeded {MAX_ANSWER} bytes"));
+            if answer.len() > runner::MAX_ANSWER {
+                return Err(format!(
+                    "the CLI answer exceeded {} bytes",
+                    runner::MAX_ANSWER
+                ));
             }
             return Ok(answer.to_owned());
         }

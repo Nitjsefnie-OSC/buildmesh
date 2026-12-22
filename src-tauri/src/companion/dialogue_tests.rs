@@ -15,11 +15,20 @@ const result = text => console.log(JSON.stringify({type: 'result', is_error: fal
 if (!args.includes('stream-json')) {
   const prompt = fs.readFileSync(0, 'utf8');
   note({kind: 'one-shot', prompt});
+  if (mode.startsWith('crash-verbose')) {
+    const text = 'say "hi"\n'.repeat(Number(mode.split(' ')[1]) / 9);
+    console.log(JSON.stringify([
+      {type: 'system', subtype: 'init'},
+      {type: 'assistant', message: {content: [{type: 'text', text}]}},
+      {type: 'result', is_error: false, result: text, usage: {input_tokens: 2, output_tokens: 3}},
+    ]));
+    return;
+  }
   result('one-shot');
   process.exit(0);
 }
 note({kind: 'start', args});
-if (mode === 'crash') process.exit(3);
+if (mode === 'crash' || mode.startsWith('crash-verbose')) process.exit(3);
 let turn = 0;
 require('readline').createInterface({input: process.stdin}).on('line', line => {
   turn += 1;
@@ -167,6 +176,19 @@ async fn a_process_that_never_answers_falls_back_on_the_first_step() {
     let mut fixture = fixture("crash", false);
     assert_eq!(fixture.step(&mut opening(), 0).await.unwrap(), "one-shot");
     assert_eq!(fixture.process_id(), None);
+}
+
+#[tokio::test]
+async fn the_answer_limit_applies_to_the_decoded_fallback_answer() {
+    let mut near = fixture("crash-verbose 261000", false);
+    let answer = near.step(&mut opening(), 0).await.unwrap();
+    assert_eq!(answer.len(), 261_000);
+    let mut over = fixture("crash-verbose 270000", false);
+    let error = over.step(&mut opening(), 0).await.unwrap_err();
+    assert!(
+        error.contains("final message exceeded 262144 bytes"),
+        "{error}"
+    );
 }
 
 #[tokio::test]

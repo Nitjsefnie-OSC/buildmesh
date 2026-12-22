@@ -60,8 +60,14 @@ each step started a process and sent the whole history as one content block,
 which the cache could not match. The process still has no tools, runs in the
 task's temporary directory and ends with the task. If it exits or reports an
 error, the task resends the full prompt to a one-shot launch and stays on that
-path; inference has no side effects, so the retry is safe. A cancelled or
-timed-out turn is not retried. When the conversation would exceed the input
+path. The retry cannot repeat a fleet action, because Buildmesh runs a tool only
+after it has accepted an answer. It is not free of side effects: it is a second
+billed call, and Claude Code runs the user's own hooks, such as
+`UserPromptSubmit` and `Stop`, again unless the `isolated-background`
+experiment is on. A cancelled or timed-out turn is not retried. The
+conversation contract covers Claude Code only: `companion/dialogue.rs` reads and
+writes its stream-json events directly, so a second harness needs a protocol
+field on `ConversationRecipe` first. When the conversation would exceed the input
 limit, a new process starts from the trimmed history. Harnesses without the
 recipe keep the one-shot path. Measurements are in
 [token efficiency](../development/token-efficiency.md).

@@ -47,3 +47,44 @@ fn output_without_usage_reports_nothing() {
         None
     );
 }
+
+#[test]
+fn the_log_line_holds_the_counts_and_no_answer_text() {
+    #[derive(Clone, Default)]
+    struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let stdout = r#"{"type":"result","result":"private answer","modelUsage":{"claude-x":{}},"usage":{"input_tokens":2,"output_tokens":8,"cache_read_input_tokens":649,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_1h_input_tokens":60}}}"#;
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::callsite::rebuild_interest_cache();
+        BackgroundUsage::from_stdout(stdout).unwrap().log("naming");
+    });
+    tracing::callsite::rebuild_interest_cache();
+    let line = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    for field in [
+        "background_usage",
+        r#"purpose="naming""#,
+        r#"model="claude-x""#,
+        "input=2",
+        "output=8",
+        "cache_read=649",
+        "cache_write_5m=40",
+        "cache_write_1h=60",
+    ] {
+        assert!(line.contains(field), "{field} missing from {line}");
+    }
+    assert!(!line.contains("private answer"), "{line}");
+}

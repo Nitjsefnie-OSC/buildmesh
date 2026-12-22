@@ -12,6 +12,8 @@ use crate::preferences::{launch_configurations::ResolvedLaunchPlan, AppPreferenc
 
 pub(crate) mod usage;
 
+pub(crate) const MAX_RAW_OUTPUT: usize = 8 * 1024 * 1024;
+
 pub struct ConversationRecipe {
     pub args: Vec<String>,
     pub system_prompt_file_flag: &'static str,

@@ -806,7 +806,8 @@ fn run_classifier_command(
 ) -> Result<String, String> {
     use std::io::Write;
     let io_error = |error: std::io::Error| error.to_string();
-    const MAX_OUTPUT: usize = 64 * 1024;
+    use crate::agent::background::MAX_RAW_OUTPUT;
+    const MAX_ERRORS: usize = 64 * 1024;
     // Drain stdin and stdout concurrently. A classifier that writes more than
     // a pipe buffer must not deadlock while the parent waits for it to exit.
     // The reader is capped at one byte above the accepted limit so oversized
@@ -844,14 +845,14 @@ fn run_classifier_command(
     let output_oversized_reader = output_oversized.clone();
     let (output_tx, output_rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let result = drain_classifier_stdout(output, MAX_OUTPUT, output_oversized_reader);
+        let result = drain_classifier_stdout(output, MAX_RAW_OUTPUT, output_oversized_reader);
         let _ = output_tx.send(result);
     });
     let errors_oversized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let errors_oversized_reader = errors_oversized.clone();
     let (errors_tx, errors_rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let result = drain_classifier_stderr(errors, MAX_OUTPUT, errors_oversized_reader);
+        let result = drain_classifier_stderr(errors, MAX_ERRORS, errors_oversized_reader);
         let _ = errors_tx.send(result);
     });
     let deadline = std::time::Instant::now() + timeout;
@@ -929,7 +930,7 @@ fn run_classifier_command(
     classifier_command_error(
         status_error,
         timed_out,
-        over_budget || bytes.len() > MAX_OUTPUT,
+        over_budget || bytes.len() > MAX_RAW_OUTPUT,
         &bytes,
         &errors,
         errors_were_truncated,
@@ -982,7 +983,7 @@ fn classifier_command_error(
         return Err(CLASSIFIER_TIMEOUT_MESSAGE.into());
     }
     if over_limit {
-        return Err("classifier stdout exceeded 64 KiB".into());
+        return Err("classifier stdout exceeded its size limit".into());
     }
     String::from_utf8(stdout.to_vec())
         .map_err(|error| format!("classifier output was not UTF-8: {error}"))

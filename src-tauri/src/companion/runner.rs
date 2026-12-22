@@ -1,7 +1,7 @@
 //! Capability-driven background inference and Buildmesh tool dispatch.
 use super::{actions::ToolOutcome, dialogue::Dialogue, tools, CompanionState, CompanionTask};
 use crate::{
-    agent::background::{BackgroundLaunch, BackgroundProcessGuard},
+    agent::background::{BackgroundLaunch, BackgroundProcessGuard, MAX_RAW_OUTPUT},
     blocking::run_blocking,
     token_experiments::Experiment,
 };
@@ -48,15 +48,17 @@ fn prepare() -> Result<(BackgroundLaunch, tempfile::TempDir, u32), String> {
     Ok((launch, directory, prefs.companion.spawn_limit.clamp(1, 10)))
 }
 
-async fn bounded_read(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, String> {
+pub(super) const MAX_ANSWER: usize = 262_144;
+
+async fn bounded_read(reader: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
-        .take(262_145)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .await
         .map_err(|e| e.to_string())?;
-    if bytes.len() > 262_144 {
-        return Err("Companion CLI output exceeded 256 KiB".into());
+    if bytes.len() > limit {
+        return Err(format!("Companion CLI output exceeded {limit} bytes"));
     }
     Ok(bytes)
 }
@@ -96,10 +98,12 @@ async fn inference(
             drop(stdin);
             Ok::<(), String>(())
         };
-        let (_, stdout, _stderr, status) =
-            tokio::try_join!(write, bounded_read(stdout), bounded_read(stderr), async {
-                child.wait().await.map_err(|e| e.to_string())
-            })?;
+        let (_, stdout, _stderr, status) = tokio::try_join!(
+            write,
+            bounded_read(stdout, MAX_RAW_OUTPUT),
+            bounded_read(stderr, MAX_ANSWER),
+            async { child.wait().await.map_err(|e| e.to_string()) }
+        )?;
         if !status.success() {
             return Err(format!(
                 "Companion CLI exited with {status}; check the selected harness login and configuration"
@@ -136,7 +140,7 @@ pub(super) async fn infer(
     let input = launch.stdin_prompt(&prompt);
     let stdout = inference(command, input.as_ref(), cancel).await?;
     run_blocking("companion_output", move || {
-        launch.final_output_bounded("companion", stdout, &result, 262_144)
+        launch.final_output_bounded("companion", stdout, &result, MAX_ANSWER)
     })
     .await
 }
