@@ -2500,3 +2500,18 @@ fn the_deciding_classifier_travels_from_the_binding_into_the_recorded_classifica
     let transition = advance(&mut run, &event);
     assert_eq!(transition.classifications[0].classifier, Some(decision));
 }
+
+#[test]
+fn agy_tool_result_is_work_in_progress_not_a_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    let call = r#"{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-25T12:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]}"#;
+    let result = r#"{"source":"MODEL","type":"RUN_COMMAND","status":"DONE","created_at":"2026-09-25T12:00:01Z","content":"Created At: 2026-09-25T12:00:01Z\nCompleted At: 2026-09-25T12:00:02Z\nCommand exited with code 0."}"#;
+    fs::write(&path, format!("{call}\n{result}\n")).unwrap();
+    assert!(from_file(&path, TranscriptFormat::Agy).is_none());
+
+    let answer = r#"{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-25T12:00:03Z","content":"Done."}"#;
+    fs::write(&path, format!("{call}\n{result}\n{answer}\n")).unwrap();
+    let snapshot = from_file(&path, TranscriptFormat::Agy).expect("the answer is the report");
+    assert_eq!(snapshot.text, "Done.");
+}

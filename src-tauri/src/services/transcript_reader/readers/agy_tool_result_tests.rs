@@ -1,0 +1,25 @@
+use super::*;
+
+#[test]
+fn agy_tool_results_are_not_assistant_messages() {
+    let call = r#"{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Checking the icon.","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}}]}"#;
+    let result = r#"{"source":"MODEL","type":"RUN_COMMAND","status":"DONE","content":"Created At: 2026-12-22T08:12:31Z\nCompleted At: 2026-12-22T08:12:36Z\nCommand exited with code 0. Command output: ok"}"#;
+    let search = r#"{"source":"MODEL","type":"SEARCH_WEB","status":"DONE","content":"Created At: 2026-05-24T12:14:38Z\nCompleted At: 2026-05-24T12:14:43Z\nThe search returned."}"#;
+    let prompt = r#"{"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"Fix the icon"}"#;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    std::fs::write(&path, format!("{prompt}\n{call}\n{result}\n{search}\n")).unwrap();
+
+    let parsed = AgyAdapter.glance_window(&path, "conv").unwrap();
+    assert!(!parsed.saw_malformed);
+    let glance = crate::services::transcript_reader::glance::from_parsed(&parsed, None, |call| {
+        AgyAdapter.describe_tool_call(call)
+    });
+    assert_eq!(glance.said, vec!["Checking the icon."]);
+    assert_eq!(glance.last_message.as_deref(), Some("Checking the icon."));
+    assert_eq!(glance.tool_calls_since_prompt, 1);
+
+    assert!(AgyAdapter.line_has_assistant_text(call));
+    assert!(!AgyAdapter.line_has_assistant_text(result));
+    assert!(!AgyAdapter.line_has_assistant_text(search));
+}
