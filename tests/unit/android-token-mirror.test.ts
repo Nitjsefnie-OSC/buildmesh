@@ -25,6 +25,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { normalisePath, staleProviderMarks } from '../../scripts/generate-android-provider-marks.mjs';
 import { androidStatusTable, statusRows } from '../../scripts/generate-android-status-table.mjs';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
@@ -343,7 +344,13 @@ const MESH_COLOR_TOKENS: Record<string, string> = {
   green: 'accent-green',
   amber: 'accent-amber',
   red: 'accent-red',
+  accentStrong: 'accent-cyan-strong',
+  greenStrong: 'status-success-strong',
+  amberStrong: 'status-warning-strong',
+  redStrong: 'status-error-strong',
 };
+
+const MESH_STATUS_TEXT = ['accentStrong', 'greenStrong', 'amberStrong', 'redStrong', 'violetStrong', 'secondary', 'muted'];
 
 describe('the Android colour mirror (#2612)', () => {
   const appCss = read('src/App.css');
@@ -372,6 +379,15 @@ describe('the Android colour mirror (#2612)', () => {
       ).toBe(true);
     },
   );
+
+  it.each(['DarkMeshColors', 'LightMeshColors'])('%s status text reads at 4.5:1 on the page and on a card', palette => {
+    for (const surface of ['background', 'card']) {
+      for (const name of MESH_STATUS_TEXT) {
+        const ratio = contrastRatio(meshColour(theme, palette, name), meshColour(theme, palette, surface));
+        expect(ratio, `${palette}.${name} on ${surface} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 
   it('the resting action fill is the accent at one alpha in both themes and clients', () => {
     const mobile = read('src/mobile/styles.css');
@@ -614,4 +630,15 @@ describe('the Android status vocabulary (#2612)', () => {
     expect(androidStatusTable(grown)).toContain('MeshStatus("ready", "Needs \\"\\$5\\" input", ');
   });
 
+});
+
+describe('the Android provider marks (#3324)', () => {
+  it('the committed drawables and table are what the generator produces from brandRegistry', () => {
+    expect(staleProviderMarks()).toEqual([]);
+  });
+
+  it('separates packed arc flags and repeated commands the way SVG reads them', () => {
+    expect(normalisePath('M1 2a3 3 0 013-3')).toBe(normalisePath('M 1 2 a 3 3 0 0 1 3 -3'));
+    expect(normalisePath('M.5.5l1-1')).toBe(normalisePath('M .5 .5 l 1 -1'));
+  });
 });

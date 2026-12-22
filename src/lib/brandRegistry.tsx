@@ -170,7 +170,7 @@ type BrandRegistration = Brand & { readonly aliases?: readonly string[] };
 
 // Colour-baked assets stay as images; monochrome marks remain inline so
 // currentColor can follow the surface where ProviderIcon is rendered.
-const BRANDS: readonly BrandRegistration[] = [
+export const BRANDS: readonly BrandRegistration[] = [
   { id: 'anthropic', aliases: ['claude'], icon: { kind: 'inline', component: ClaudeCodeIcon }, chipHex: '#1d7cfc', chipClass: 'bg-blue-500' },
   { id: 'minimax', aliases: ['mcode'], icon: { kind: 'image', src: minimaxLogo }, chipHex: '#6366f1', chipClass: 'bg-indigo-500' },
   { id: 'kimi', icon: { kind: 'inline', component: KimiIcon }, chipHex: '#00c4c4', chipClass: 'bg-cyan-500' },
