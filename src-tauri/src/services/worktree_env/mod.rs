@@ -206,23 +206,52 @@ pub fn apply_to_command(
         cmd.env(&variable.name, &variable.value);
         added.push(&variable.name);
     }
+    let inherited = cmd
+        .get_env("WSLENV")
+        .map(|value| value.to_string_lossy().into_owned());
+    if let Some(wslenv) = forwarded_wslenv(inherited, env_type, &added) {
+        cmd.env("WSLENV", wslenv);
+    }
+}
+
+pub fn apply_to_process(
+    cmd: &mut std::process::Command,
+    env_type: EnvType,
+    variables: &[ResolvedWorktreeVariable],
+) {
+    let mut added: Vec<&str> = Vec::new();
+    for variable in variables {
+        if !variable.built_in && std::env::var_os(&variable.name).is_some() {
+            continue;
+        }
+        cmd.env(&variable.name, &variable.value);
+        added.push(&variable.name);
+    }
+    if let Some(wslenv) = forwarded_wslenv(None, env_type, &added) {
+        cmd.env("WSLENV", wslenv);
+    }
+}
+
+fn forwarded_wslenv(
+    inherited: Option<String>,
+    env_type: EnvType,
+    added: &[&str],
+) -> Option<String> {
     if added.is_empty() || !matches!(env_type, EnvType::Wsl | EnvType::WindowsInterop) {
-        return;
+        return None;
     }
     let direction = if env_type == EnvType::WindowsInterop {
         "/w"
     } else {
         "/u"
     };
-    let mut wslenv = cmd
-        .get_env("WSLENV")
-        .map(|value| value.to_string_lossy().into_owned())
+    let mut wslenv = inherited
         .or_else(|| std::env::var("WSLENV").ok())
         .unwrap_or_default();
     for name in added {
         crate::agent::spawn_environment::append_to_wslenv(&mut wslenv, name, direction);
     }
-    cmd.env("WSLENV", wslenv);
+    Some(wslenv)
 }
 
 pub fn environment_for_mesh(mesh_id: i64) -> WorktreeEnvironment {

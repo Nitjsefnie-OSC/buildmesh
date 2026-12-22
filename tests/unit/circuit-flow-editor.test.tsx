@@ -92,7 +92,7 @@ const CIRCUIT: AutopilotCircuit = {
         id: 'spawn',
         type: { type: 'spawn_agent_node', prompt: 'review the diff', name: null },
       },
-      { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test' } },
+      { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null } },
     ],
     edges: [
       { from: 'trigger', to: 'spawn', condition: 'always' },
@@ -282,7 +282,7 @@ describe('CircuitFlowEditor', () => {
     const GRAPH_WITH_OUTCOME_EDGE = JSON.stringify({
       version: 1,
       nodes: [
-        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test' } },
+        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null } },
         { id: 'fix', type: { type: 'inject_pty', prompt: 'fix it' } },
       ],
       edges: [{ from: 'gate', to: 'fix', condition: { on_outcome: 'red' } }],
@@ -317,7 +317,7 @@ describe('CircuitFlowEditor', () => {
     const GRAPH_PARALLEL = JSON.stringify({
       version: 1,
       nodes: [
-        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test' } },
+        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null } },
         { id: 'fix', type: { type: 'inject_pty', prompt: 'fix it' } },
       ],
       edges: [
@@ -468,7 +468,7 @@ describe('CircuitFlowEditor', () => {
           id: 'spawn_1',
           type: { type: 'spawn_agent_node', prompt: 'first', name: null },
         },
-        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test' } },
+        { id: 'gate', type: { type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null } },
         {
           id: 'spawn_2',
           type: { type: 'spawn_agent_node', prompt: 'second', name: null },

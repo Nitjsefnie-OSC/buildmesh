@@ -502,7 +502,21 @@ verification
 [
     VerificationResult {
         node_id: "step",
-        green: true,
+        report: VerificationReport {
+            step_id: "step",
+            attempt: 1,
+            verdict: Passed,
+            command: "check",
+            reason: None,
+            directory: None,
+            commit: None,
+            uncommitted_changes: None,
+            exit_code: Some(
+                0,
+            ),
+            output_tail: "",
+            output_truncated: false,
+        },
     },
     Tick(
         Capacity {

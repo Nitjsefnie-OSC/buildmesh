@@ -454,3 +454,32 @@ it('shows each entry as a wall-clock time and keeps the exact stamp as its toolt
   // `HH:MM:SS` (today) or `D Mon HH:MM:SS` — never the raw ISO string.
   expect(time.textContent).toMatch(/^(\d{1,2} [A-Z][a-z]{2} )?\d{2}:\d{2}:\d{2}$/);
 });
+
+const verification = {
+  step_id: 'verify', attempt: 1, verdict: 'failed', command: 'cargo test', reason: 'the command exited with code 101',
+  directory: '/work/agent-tree', commit: '0123456789abcdef0123456789abcdef01234567', uncommitted_changes: true,
+  exit_code: 101, output_tail: 'test marker ... FAILED', output_truncated: true,
+};
+
+it('shows a verification result by default, with its output one disclosure away', async () => {
+  vi.mocked(circuitRunHistory).mockResolvedValue({ entries: [
+    historyEntry({ id: 1, node_id: 'verify', attempt: 1, kind: 'verification_result', detail: JSON.stringify(verification) }),
+    historyEntry({ id: 2, node_id: 'verify', attempt: 1, kind: 'verification_result', detail: JSON.stringify({
+      ...verification, verdict: 'could_not_run', reason: 'it did not finish within 120 seconds', commit: null, output_tail: '',
+    }) }),
+  ], coverage: [], checkpoints: [] });
+  const { container } = render(<CircuitEvidenceHistory runId={3} updatedAt="one" />);
+  fireEvent.click(container.querySelector('summary')!);
+  const failed = await screen.findByTestId('history-entry-1');
+  expect(failed.textContent).toContain('Verification result');
+  expect(failed.textContent).toContain('Failed \u2014 the command exited with code 101');
+  expect(failed.textContent).toContain('/work/agent-tree');
+  expect(failed.textContent).toContain('0123456789ab with uncommitted changes');
+  const output = failed.querySelector('details')!;
+  expect(output.open).toBe(false);
+  expect(output.querySelector('summary')!.textContent).toBe('Output (last part)');
+  expect(output.querySelector('pre')!.textContent).toBe('test marker ... FAILED');
+  const unrun = screen.getByTestId('history-entry-2');
+  expect(unrun.textContent).toContain('Could not run \u2014 it did not finish within 120 seconds');
+  expect(unrun.querySelector('details')).toBeNull();
+});

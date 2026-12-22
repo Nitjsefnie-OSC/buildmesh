@@ -927,6 +927,19 @@ After five unsuccessful classifications, the step remains **Unverified** with
 the last failure displayed. Automatic retries stop, including after an app
 restart. Restore the configured backend, then use **Recheck evidence** to retry.
 
+A **Deterministic Verification** step runs a command you choose and routes on
+Green or Red. It runs in the worktree of its **Target agent**, with that node's
+worktree variables. With no target set it uses the nearest agent before the
+step, so in a circuit with an implementer and a reviewer, name the one whose work
+the check is for. A run that has no agent checks the Mesh folder. The time limit
+is 120 seconds unless the step sets another.
+
+Circuit Run History shows the folder, the commit and the end of the command's
+output. A command that does not finish in time, a missing program and a missing
+worktree show as **Could not run**. That stops the run without using one of its
+retries, because it says nothing about the agent's work. Correct the cause, then
+retry the step.
+
 Issue-driven review flows prepare a draft pull request. Customize prompts and
 publication steps in the Circuit editor. The shared wrap-up template is stored in
 `circuits/finish.md` under the application data directory. By default it asks the

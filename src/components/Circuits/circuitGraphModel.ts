@@ -172,7 +172,7 @@ export function defaultKind(discriminator: string): CircuitNodeKind {
     case 'review_verdict':
       return { type: 'review_verdict', target_node_id: null };
     case 'deterministic_verification':
-      return { type: 'deterministic_verification', command: '' };
+      return { type: 'deterministic_verification', command: '', target_node_id: null, timeout_seconds: null };
     case 'collaborator_check':
       return { type: 'collaborator_check', require_approval: true };
     case 'retry_limit':
@@ -345,6 +345,13 @@ function normalizeKind(kind: CircuitNodeKind): CircuitNodeKind {
       return {
         type: 'llm_turn_classifier',
         target_node_id: kind.target_node_id ?? null,
+      };
+    case 'deterministic_verification':
+      return {
+        type: 'deterministic_verification',
+        command: kind.command,
+        target_node_id: kind.target_node_id ?? null,
+        timeout_seconds: kind.timeout_seconds ?? null,
       };
     default:
       return kind;

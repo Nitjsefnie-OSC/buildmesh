@@ -7,6 +7,7 @@ import type { CircuitCheckpoint } from '../../types/generated/CircuitCheckpoint'
 import type { CheckpointAction } from '../../types/generated/CheckpointAction';
 import type { RecordedObservation } from '../../types/generated/RecordedCircuitObservation';
 import type { RecordedClassification } from '../../types/generated/RecordedClassification';
+import type { VerificationReport } from '../../types/generated/VerificationReport';
 import type { ObservedWorkFact } from '../../types/generated/ObservedWorkFact';
 import { ledgerTimestampMs } from './circuitGraphModel';
 import { historyTitle, splitHistory, stepReference } from './historyPresentation';
@@ -155,6 +156,27 @@ function classificationDetail(detail: string): RecordedClassification | null {
   } catch { return null; }
 }
 
+function verificationDetail(detail: string): VerificationReport | null {
+  const report = parseDetail<VerificationReport>(detail);
+  return report !== null && typeof report.command === 'string' && typeof report.output_tail === 'string'
+    && ['passed', 'failed', 'could_not_run'].includes(report.verdict) ? report : null;
+}
+
+function VerificationDetail({ report }: { report: VerificationReport }) {
+  const verdict = { passed: 'Passed', failed: 'Failed', could_not_run: 'Could not run' }[report.verdict];
+  return <div className="space-y-1 text-text-secondary">
+    <p>{verdict}{report.reason ? ` \u2014 ${report.reason}` : ''}</p>
+    <p>Command: <code className="font-mono">{report.command}</code></p>
+    {report.directory !== null && <p>Folder: <code className="font-mono">{report.directory}</code></p>}
+    {report.commit !== null && <p>Commit: <code className="font-mono" title={report.commit}>{report.commit.slice(0, 12)}</code>
+      {report.uncommitted_changes ? ' with uncommitted changes' : ''}</p>}
+    {report.output_tail !== '' && <details>
+      <summary className="cursor-pointer">{report.output_truncated ? 'Output (last part)' : 'Output'}</summary>
+      <pre className="whitespace-pre-wrap break-words font-mono">{report.output_tail}</pre>
+    </details>}
+  </div>;
+}
+
 function HistoryDetail({ entry }: { entry: CircuitHistoryEntry }) {
   const classification = entry.kind === 'classification' ? classificationDetail(entry.detail) : null;
   if (classification) return <div className="space-y-1 text-text-secondary">
@@ -167,6 +189,8 @@ function HistoryDetail({ entry }: { entry: CircuitHistoryEntry }) {
     {classification.report_text && <pre className="whitespace-pre-wrap break-words font-mono">{classification.report_text}</pre>}
     {classification.evidence_owner && <p>Evidence owner: {classification.evidence_owner.step_id} · Attempt {classification.evidence_owner.attempt}</p>}
   </div>;
+  const verification = entry.kind === 'verification_result' ? verificationDetail(entry.detail) : null;
+  if (verification) return <VerificationDetail report={verification} />;
   const record = entry.kind === 'observation' ? observationDetail(entry.detail) : null;
   if (!record) {
     // Structured renderers for the wait / capacity / configuration / recovery

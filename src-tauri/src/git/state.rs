@@ -231,6 +231,20 @@ pub(crate) fn clean_checkout_head(host_path: &str) -> Result<String, String> {
     Ok(before.to_string())
 }
 
+pub(crate) fn checkout_identity_at(
+    host_path: &str,
+    owned_worktree: bool,
+) -> Option<(String, Option<bool>)> {
+    let repo = if owned_worktree {
+        Repository::open(host_path)
+    } else {
+        primitives::open_at(host_path)
+    }
+    .ok()?;
+    let head = super::sha::resolve_sha(&repo, &super::sha::ShaSource::LocalHead).ok()?;
+    Some((head.to_string(), primitives::is_dirty(&repo).ok()))
+}
+
 /// The wrap-up verification's view of the repository at `host_path`.
 ///
 /// The open is self-healing: an MSYS-flavoured git leaves Git-Bash-style

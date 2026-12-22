@@ -4,8 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::turn_classify::ClassifiedTurn;
+use super::verification_run::{Checkout, CheckoutError, Request};
 use super::wake::{WakeChannel, WakeKind};
 use super::{db, CircuitNodeKind, RunState, RunView, StepStatus, StepView};
+use crate::circuit::verification_report::VerificationReport;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct Key {
@@ -207,7 +209,7 @@ impl<T: Send + 'static> Pool<T> {
 
 enum ResultValue {
     Classification(Option<Box<ClassifiedTurn>>, Option<AgentFence>),
-    Verification(Option<bool>),
+    Verification(Option<Box<VerificationReport>>),
     Watchdog(Vec<super::turn_classify::QuietClassifierFailure>),
 }
 static JOBS: once_cell::sync::Lazy<Pool<ResultValue>> =
@@ -492,7 +494,7 @@ pub(super) fn reconcile(view: &RunView) {
         && view.step(&key.step).is_some_and(|step| step.attempt == key.attempt
             && matches!(step.status, StepStatus::Running | StepStatus::Unverified)
             && (!key.verification || matches!(view.graph.node(&step.node_id).map(|node| &node.kind),
-                Some(CircuitNodeKind::DeterministicVerification { command }) if view.context.resolve(command) == key.argument)))));
+                Some(CircuitNodeKind::DeterministicVerification { command, .. }) if view.context.resolve(command) == key.argument)))));
 }
 
 pub(super) fn classify(
@@ -596,43 +598,33 @@ pub(super) fn verify(
     view: &RunView,
     step: &StepView,
     command: &str,
-) -> Option<bool> {
-    let resolved = view.context.resolve(command);
-    let key = key(view, step, true, resolved.clone());
-    let job_key = key.clone();
-    let mesh = db::get_mesh_by_id(active.run.mesh_id).ok()?;
-    // Different mesh records can refer to the same directory. Serialize by path.
-    let path_key = mesh
-        .path
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_owned();
-    let path_key = if cfg!(windows) {
-        path_key.to_lowercase()
-    } else {
-        path_key
+) -> Option<VerificationReport> {
+    let request = Request::new(view, step, command);
+    let key = key(view, step, true, request.command().to_string());
+    if let Some(ResultValue::Verification(report)) = JOBS.collect_completed(&key) {
+        return report.map(|report| *report);
+    }
+    let checkout = match Checkout::resolve(active.run.mesh_id, view, &step.node_id) {
+        Ok(checkout) => checkout,
+        Err(CheckoutError::Unavailable) => return None,
+        Err(CheckoutError::Missing { reason, directory }) => {
+            return Some(request.could_not_run(reason, directory))
+        }
     };
-    match JOBS.poll(
-        key,
-        Some(format!("verification:{path_key}")),
-        move |cancelled| {
-            let permit = super::begin_circuit_effect_batch(job_key.run);
-            if permit.is_cancelled() || cancelled.load(Ordering::Acquire) || !current(&job_key) {
-                return ResultValue::Verification(None);
-            }
-            let green = super::run_verification_command(
-                &mesh.path,
-                &resolved,
-                &cancelled,
-                &permit.cancelled,
-            );
-            ResultValue::Verification(
-                (!permit.is_cancelled() && !cancelled.load(Ordering::Acquire) && current(&job_key))
-                    .then_some(green),
-            )
-        },
-    ) {
-        Some(ResultValue::Verification(green)) => green,
+    let job_key = key.clone();
+    match JOBS.poll(key, Some(checkout.resource_key()), move |cancelled| {
+        let permit = super::begin_circuit_effect_batch(job_key.run);
+        if permit.is_cancelled() || cancelled.load(Ordering::Acquire) || !current(&job_key) {
+            return ResultValue::Verification(None);
+        }
+        let report = checkout
+            .run(&request, &cancelled, &permit.cancelled)
+            .filter(|_| {
+                !permit.is_cancelled() && !cancelled.load(Ordering::Acquire) && current(&job_key)
+            });
+        ResultValue::Verification(report.map(Box::new))
+    }) {
+        Some(ResultValue::Verification(report)) => report.map(|report| *report),
         _ => None,
     }
 }
@@ -972,85 +964,5 @@ mod tests {
         }
         assert_eq!(maximum.load(Ordering::SeqCst), 4);
         assert_eq!(active.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn real_verification_process_stops_on_cancellation() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().to_string_lossy().into_owned();
-        let command = if cfg!(windows) {
-            "powershell.exe -NoProfile -Command \"Set-Content ready started; while ($true) { Start-Sleep -Seconds 1 }\""
-        } else {
-            "printf started > ready; while :; do sleep 1; done"
-        };
-        // The property under test is that a real spawned shell runs to its
-        // running state and then stops when cancelled — not that a PowerShell
-        // cold start fits a fixed budget. Under concurrent load that start
-        // outlived the old 10 s window, and a loaded run finished in 10.53 s, so
-        // the test was measuring the machine's mood rather than cancellation
-        // (issue #2173).
-        const READY_BUDGET: Duration = Duration::from_secs(120);
-        const CANCEL_BUDGET: Duration = Duration::from_secs(60);
-        const POLL: Duration = Duration::from_millis(50);
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let token = cancelled.clone();
-        let (result_tx, result_rx) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            result_tx
-                .send(super::super::run_verification_command(
-                    &path,
-                    command,
-                    &token,
-                    &AtomicBool::new(false),
-                ))
-                .unwrap();
-        });
-        let ready = directory.path().join("ready");
-        let deadline = Instant::now() + READY_BUDGET;
-        // Sleep between polls rather than spinning: `yield_now` burns a core
-        // that the spawned shell then has to compete for.
-        while !ready.exists() && Instant::now() < deadline {
-            std::thread::sleep(POLL);
-        }
-        let started = ready.exists();
-        cancelled.store(true, Ordering::Release);
-        assert!(!result_rx
-            .recv_timeout(CANCEL_BUDGET)
-            .expect("cancelled verification must exit"));
-        worker.join().unwrap();
-        assert!(
-            started,
-            "real shell command must reach its running state before cancellation"
-        );
-    }
-
-    #[test]
-    fn quoted_verification_executes_script_and_preserves_nonzero_exit() {
-        for exit_code in [0, 7] {
-            let directory = tempfile::tempdir().unwrap();
-            let command = if cfg!(windows) {
-                format!("powershell.exe -NoProfile -Command \"Set-Content -LiteralPath 'quoted marker.txt' executed; exit {exit_code}\"")
-            } else {
-                format!("sh -c 'printf executed > \"quoted marker.txt\"; exit {exit_code}'")
-            };
-            let green = super::super::run_verification_command(
-                &directory.path().to_string_lossy(),
-                &command,
-                &AtomicBool::new(false),
-                &AtomicBool::new(false),
-            );
-            assert_eq!(
-                green,
-                exit_code == 0,
-                "the shell must return the quoted script's actual exit status"
-            );
-            assert_eq!(
-                std::fs::read_to_string(directory.path().join("quoted marker.txt"))
-                    .unwrap()
-                    .trim(),
-                "executed",
-                "exit zero without executing the quoted script is not successful verification"
-            );
-        }
     }
 }

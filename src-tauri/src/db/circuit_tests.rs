@@ -2812,6 +2812,8 @@ fn update_autopilot_circuit_graph_persists_a_new_blueprint() {
                 id: "verify".into(),
                 kind: crate::circuit::model::CircuitNodeKind::DeterministicVerification {
                     command: "cargo test".into(),
+                    target_node_id: None,
+                    timeout_seconds: None,
                 },
             },
         ],

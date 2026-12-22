@@ -80,6 +80,7 @@ pub struct EvidenceWrite<'a> {
     pub reconciled_effects: &'a [ReconciledEffect],
     pub observations: &'a [crate::circuit::observation::RecordedObservation],
     pub classifications: &'a [crate::circuit::observation::RecordedClassification],
+    pub verifications: &'a [crate::circuit::verification_report::VerificationReport],
     pub expected: Option<&'a crate::circuit::stepper::TransitionFence>,
 }
 
@@ -264,6 +265,22 @@ pub(crate) fn commit_transition_locked(
                 detail: &detail,
                 source: Some(SOURCE_CLASSIFIER),
                 disposition: Some(DISPOSITION_INTERPRETED),
+            },
+        )?;
+    }
+    for report in evidence.verifications {
+        let detail = serde_json::to_string(report)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        append_history(
+            &tx,
+            HistoryEvent {
+                run_id,
+                node_id: Some(&report.step_id),
+                attempt: Some(report.attempt),
+                kind: VERIFICATION_KIND,
+                detail: &detail,
+                source: Some(SOURCE_CIRCUIT_WORKER),
+                disposition: Some(DISPOSITION_RECORDED),
             },
         )?;
     }

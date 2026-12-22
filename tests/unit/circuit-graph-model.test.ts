@@ -160,7 +160,7 @@ describe('config summaries', () => {
       configSummary({ type: 'inject_pty', prompt: 'wrap up', target_node_id: null })
     ).toContain('wrap up');
     expect(
-      configSummary({ type: 'deterministic_verification', command: 'cargo test' })
+      configSummary({ type: 'deterministic_verification', command: 'cargo test', target_node_id: null, timeout_seconds: null })
     ).toContain('cargo test');
     expect(configSummary({ type: 'retry_limit', max_retries: 3 })).toBe('max 3 retries');
     expect(configSummary({ type: 'collaborator_check', require_approval: true })).toContain(
@@ -536,7 +536,7 @@ describe('upstream reachability (issue #1359)', () => {
       nodes: [
         { id: 't', type: { type: 'manual' as const } },
         { id: 's', type: { type: 'spawn_agent_node' as const, prompt: 'go', name: null, provider: null, model: null, effort: null, extra_args: null } },
-        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'cargo test' } },
+        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'cargo test', target_node_id: null, timeout_seconds: null } },
         { id: 'r', type: { type: 'retry_limit' as const, max_retries: 3 } },
         { id: 'n', type: { type: 'notify' as const, message: '' } },
       ],
@@ -581,7 +581,7 @@ describe('upstream reachability (issue #1359)', () => {
       version: CIRCUIT_GRAPH_VERSION,
       nodes: [
         { id: 't', type: { type: 'manual' as const } },
-        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'x' } },
+        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'x', target_node_id: null, timeout_seconds: null } },
         { id: 'r', type: { type: 'retry_limit' as const, max_retries: 3 } },
         { id: 'l', type: { type: 'llm_turn_classifier' as const, target_node_id: null } },
         { id: 'c', type: { type: 'collaborator_check' as const, require_approval: true } },
@@ -612,7 +612,7 @@ describe('upstream reachability (issue #1359)', () => {
     const graph = {
       version: CIRCUIT_GRAPH_VERSION,
       nodes: [
-        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'x' } },
+        { id: 'v', type: { type: 'deterministic_verification' as const, command: 'x', target_node_id: null, timeout_seconds: null } },
       ],
       edges: [{ from: 'v', to: 'v', condition: 'always' as const }],
     };
@@ -713,7 +713,7 @@ describe('gate outcome ports', () => {
       'blocked',
       'working',
     ]);
-    expect(sourceOutcomes({ type: 'deterministic_verification', command: 'x' })).toEqual([
+    expect(sourceOutcomes({ type: 'deterministic_verification', command: 'x', target_node_id: null, timeout_seconds: null })).toEqual([
       'green',
       'red',
     ]);

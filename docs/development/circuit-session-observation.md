@@ -405,7 +405,7 @@ ordinary pending work without logging every poll.
 
 The circuit worker consumes results and retains transition ownership. Cancellation,
 attempt and evidence freshness are checked before a result can commit. Verification
-against the same worktree is exclusive. A slow model or verification command must
+in the same folder is exclusive; checks in different worktrees run at once. A slow model or verification command must
 not hold the scheduler, database connection or global process registry lock.
 Existing timeouts and subprocess cleanup still apply. Ambiguous effects retain
 their durable claims; moving work to a pool never authorizes replay.

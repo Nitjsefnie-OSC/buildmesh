@@ -687,6 +687,29 @@ impl RunView {
         resolve_target_agent(&self.graph, &self.steps, node_id)
     }
 
+    pub fn verification_target(&self, node_id: &str) -> Result<Option<i64>, String> {
+        let explicit = match self.graph.node(node_id).map(|node| &node.kind) {
+            Some(CircuitNodeKind::DeterministicVerification { target_node_id, .. }) => {
+                target_node_id.as_deref()
+            }
+            _ => None,
+        };
+        match explicit {
+            Some("$source") => self
+                .context
+                .source_agent_id()
+                .map(Some)
+                .ok_or_else(|| "this run was not started from an agent".to_string()),
+            Some(target) => resolve_explicit_spawn_agent(&self.graph, &self.steps, node_id, target)
+                .map(Some)
+                .ok_or_else(|| format!("step '{target}' has no agent that ran before this check")),
+            None => Ok(
+                resolve_upstream_spawn_agent(&self.graph, &self.steps, node_id)
+                    .or_else(|| self.context.source_agent_id()),
+            ),
+        }
+    }
+
     /// The agent a bounded continuation may be sent to. A spawn step owns the
     /// agent it started, so it is its own continuation target; every other
     /// step uses the lineage target.
@@ -921,22 +944,31 @@ pub fn resolve_target_agent(
         _ => return None,
     };
     if let Some(target) = explicit {
-        let is_spawn = matches!(
-            graph.node(target).map(|n| &n.kind),
-            Some(CircuitNodeKind::SpawnAgentNode { .. })
-        );
-        if !is_spawn {
-            return None;
-        }
-        if target != node_id && !graph.is_ancestor(node_id, target) {
-            return None;
-        }
-        return steps
-            .iter()
-            .find(|s| s.node_id == target)
-            .and_then(|s| s.agent_node_id);
+        return resolve_explicit_spawn_agent(graph, steps, node_id, target);
     }
     resolve_upstream_spawn_agent(graph, steps, node_id)
+}
+
+fn resolve_explicit_spawn_agent(
+    graph: &CircuitGraph,
+    steps: &[StepView],
+    node_id: &str,
+    target: &str,
+) -> Option<i64> {
+    let is_spawn = matches!(
+        graph.node(target).map(|n| &n.kind),
+        Some(CircuitNodeKind::SpawnAgentNode { .. })
+    );
+    if !is_spawn {
+        return None;
+    }
+    if target != node_id && !graph.is_ancestor(node_id, target) {
+        return None;
+    }
+    steps
+        .iter()
+        .find(|s| s.node_id == target)
+        .and_then(|s| s.agent_node_id)
 }
 
 /// Walk backward through incoming edges and return the nearest upstream
@@ -1253,7 +1285,7 @@ pub enum CircuitEvent {
     /// The seam ran the DeterministicVerification command.
     VerificationResult {
         node_id: String,
-        green: bool,
+        report: super::verification_report::VerificationReport,
     },
     /// The seam executed a GitHub action (e.g. OpenPr, AddLabel).
     GithubActionResult {
@@ -1531,6 +1563,7 @@ pub struct Transition {
     pub input_guard: Option<ObservationInputFence>,
     pub observations: Vec<super::observation::RecordedObservation>,
     pub classifications: Vec<super::observation::RecordedClassification>,
+    pub verifications: Vec<super::verification_report::VerificationReport>,
     pub expected: Option<TransitionFence>,
     pub step_writes: Vec<StepWrite>,
     pub effects: Vec<Effect>,
@@ -1566,18 +1599,6 @@ pub struct TransitionFence {
     pub state: RunState,
     pub steps: Vec<StepView>,
     pub revision: Option<i64>,
-}
-
-impl Transition {
-    #[cfg(test)]
-    fn is_empty(&self) -> bool {
-        self.step_writes.is_empty()
-            && self.observations.is_empty()
-            && self.classifications.is_empty()
-            && self.effects.is_empty()
-            && !self.run_state_changed
-            && !self.context_changed
-    }
 }
 
 // The stepper.
@@ -3072,29 +3093,42 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                 }
             }
         }
-        CircuitEvent::VerificationResult { node_id, green } => {
+        CircuitEvent::VerificationResult { node_id, report } => {
             let is_waiting_verification = matches!(
                 run.step(node_id),
-                Some(s) if s.status == StepStatus::Running
+                Some(s) if s.status == StepStatus::Running && s.attempt == report.attempt
             ) && matches!(
                 run.graph.node(node_id).map(|n| &n.kind),
                 Some(CircuitNodeKind::DeterministicVerification { .. })
             );
             if is_waiting_verification && run.state == RunState::Running {
-                let outcome = if *green {
-                    StepOutcome::Green
-                } else {
-                    StepOutcome::Red
-                };
-                if let Some(CircuitNodeKind::DeterministicVerification { command }) =
+                use super::verification_report::VerificationVerdict;
+                if let Some(CircuitNodeKind::DeterministicVerification { command, .. }) =
                     run.graph.node(node_id).map(|node| &node.kind)
                 {
                     run.context
                         .set("verification.command", run.context.resolve(command));
                 }
-                run.context.set("verification.outcome", outcome.as_db_str());
-                complete_with_outcome(run, &mut t, node_id, outcome);
-                cascade_after_completion(run, &mut t);
+                t.verifications.push(report.clone());
+                let outcome = match report.verdict {
+                    VerificationVerdict::Passed => Some(StepOutcome::Green),
+                    VerificationVerdict::Failed => Some(StepOutcome::Red),
+                    VerificationVerdict::CouldNotRun => None,
+                };
+                if let Some(outcome) = outcome {
+                    run.context.set("verification.outcome", outcome.as_db_str());
+                    complete_with_outcome(run, &mut t, node_id, outcome);
+                    cascade_after_completion(run, &mut t);
+                } else {
+                    run.context.set("verification.outcome", "could_not_run");
+                    let reason = report.reason.as_deref().unwrap_or("no reason was recorded");
+                    fail_step_and_run(
+                        run,
+                        &mut t,
+                        node_id,
+                        format!("The check could not run: {reason}"),
+                    );
+                }
                 finish_run_if_done(run, &mut t);
             }
         }
@@ -3992,7 +4026,18 @@ fn visit_feedback_schedule(
             run.context = context.clone();
             run.state = state;
             let mut transition = Transition::default();
-            if *outcome == StepOutcome::Failed && !routed_failure {
+            let verification = matches!(
+                run.graph.node(node_id).map(|node| &node.kind),
+                Some(CircuitNodeKind::DeterministicVerification { .. })
+            );
+            if *outcome == StepOutcome::Failed && verification {
+                fail_step_and_run(
+                    run,
+                    &mut transition,
+                    node_id,
+                    "Hypothetical check that could not run".into(),
+                );
+            } else if *outcome == StepOutcome::Failed && !routed_failure {
                 fail_step(
                     run,
                     &mut transition,
@@ -4074,34 +4119,17 @@ fn operator_feedback_possible_outcomes(kind: &CircuitNodeKind) -> &'static [Step
     }
 }
 
-fn fail_step(run: &mut RunView, t: &mut Transition, node_id: &str, error: String) {
-    if let Some(step) = run.step_mut(node_id) {
-        if step.status.is_terminal() {
-            return;
-        }
-        step.status = StepStatus::Failed;
-        step.outcome = Some(StepOutcome::Failed);
-        step.error = Some(error.clone());
-    } else {
-        let mut step = StepView::new(node_id, StepStatus::Failed);
-        step.outcome = Some(StepOutcome::Failed);
-        step.error = Some(error.clone());
-        run.steps.push(step);
+fn fail_step_and_run(run: &mut RunView, t: &mut Transition, node_id: &str, error: String) {
+    if mark_step_failed(run, t, node_id, error) {
+        run.state = RunState::Failed;
+        t.run_state_changed = true;
     }
-    run.context.set(
-        &format!("node.{node_id}.status"),
-        StepOutcome::Failed.as_db_str(),
-    );
-    let attempt = run.step(node_id).map(|s| s.attempt).unwrap_or(1);
-    t.step_writes.push(StepWrite {
-        node_id: node_id.to_string(),
-        status: StepStatus::Failed,
-        outcome: Some(Some(StepOutcome::Failed)),
-        error: Some(Some(error)),
-        agent_node_id: None,
-        attempt,
-        fresh_attempt: false,
-    });
+}
+
+fn fail_step(run: &mut RunView, t: &mut Transition, node_id: &str, error: String) {
+    if !mark_step_failed(run, t, node_id, error) {
+        return;
+    }
     // Fail-fast — UNLESS the author wired this failure to a RetryLimit
     // gate (#1207). Then the gate owns the failure: the run stays
     // Running so the gate can decide retry vs exhaustion.
@@ -4152,6 +4180,37 @@ fn fail_step(run: &mut RunView, t: &mut Transition, node_id: &str, error: String
             });
         }
     }
+}
+
+fn mark_step_failed(run: &mut RunView, t: &mut Transition, node_id: &str, error: String) -> bool {
+    if let Some(step) = run.step_mut(node_id) {
+        if step.status.is_terminal() {
+            return false;
+        }
+        step.status = StepStatus::Failed;
+        step.outcome = Some(StepOutcome::Failed);
+        step.error = Some(error.clone());
+    } else {
+        let mut step = StepView::new(node_id, StepStatus::Failed);
+        step.outcome = Some(StepOutcome::Failed);
+        step.error = Some(error.clone());
+        run.steps.push(step);
+    }
+    run.context.set(
+        &format!("node.{node_id}.status"),
+        StepOutcome::Failed.as_db_str(),
+    );
+    let attempt = run.step(node_id).map(|s| s.attempt).unwrap_or(1);
+    t.step_writes.push(StepWrite {
+        node_id: node_id.to_string(),
+        status: StepStatus::Failed,
+        outcome: Some(Some(StepOutcome::Failed)),
+        error: Some(Some(error)),
+        agent_node_id: None,
+        attempt,
+        fresh_attempt: false,
+    });
+    true
 }
 
 /// Does `node_id` wire its failure into a downstream RetryLimit gate?
