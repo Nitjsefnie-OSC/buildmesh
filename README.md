@@ -390,9 +390,14 @@ Probe tab and the lazy App surfaces are still split into their own lazy
 chunks, so re-importing one eagerly fails the build instead of quietly
 re-growing the initial JS under a raised budget. It reads the same
 `dist/` and fails with the offending import and the file that pulled it in.
+It also exits 1 when chunks of the desktop or mobile bundle statically import
+each other, because the one that runs first can call a helper the other has not
+defined yet and throw when its surface opens. Libraries with a single lazy
+consumer, such as React Flow and qrcode, therefore stay in that consumer's chunk
+instead of getting a vendor group in `vite.config.ts`.
 
 ```bash
-npm run check:bundle-composition   # reads dist/ and fails if a lazy chunk was inlined
+npm run check:bundle-composition   # reads dist/ and fails if a lazy chunk was inlined or chunks form a cycle
 ```
 
 `scripts/check.ps1 all-ts` (and `all`) runs both checks as part of the green
