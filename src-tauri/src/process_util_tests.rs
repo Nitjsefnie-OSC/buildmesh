@@ -169,3 +169,70 @@ fn prefers_the_native_git_over_the_msys_shim() {
     let plain_git = std::path::PathBuf::from("/opt/git/bin/git");
     assert_eq!(prefer_native_git(plain_git.clone(), &|_| true), plain_git);
 }
+
+#[test]
+fn skips_an_msys_git_that_has_no_native_sibling() {
+    use std::path::PathBuf;
+    let select = |alternatives: &[&str], present: &[&str]| {
+        select_windows_git(
+            PathBuf::from("/devkitPro/msys2/usr/bin/git.EXE"),
+            alternatives.iter().map(PathBuf::from),
+            &|path| present.iter().any(|p| path == std::path::Path::new(p)),
+        )
+    };
+    let msys = "/devkitPro/msys2/usr/bin/git.exe";
+    let native = "/Program Files/Git/cmd/git.exe";
+    let other_msys = "/msys64/usr/bin/git.exe";
+    let native_shim = "/Program Files/Git/usr/bin/git.exe";
+
+    assert_eq!(
+        select(&[msys, other_msys, native], &[msys, other_msys, native]),
+        PathBuf::from(native),
+        "a later native Git must win over the MSYS copies"
+    );
+    assert_eq!(
+        select(&[msys, native_shim], &[msys, native_shim, native]),
+        PathBuf::from(native),
+        "a Git for Windows shim must map to its native sibling"
+    );
+    assert_eq!(
+        select(&[msys, native], &[msys]),
+        PathBuf::from("/devkitPro/msys2/usr/bin/git.EXE"),
+        "with no native Git installed the resolved one is kept"
+    );
+}
+
+#[test]
+fn keeps_a_native_git_without_looking_for_alternatives() {
+    let native = std::path::PathBuf::from("/Program Files/Git/cmd/git.exe");
+    let alternatives = std::iter::once_with(|| panic!("alternatives must stay lazy"));
+    assert_eq!(
+        select_windows_git(native.clone(), alternatives, &|_| true),
+        native
+    );
+}
+
+#[test]
+fn looks_for_git_on_the_search_path_then_in_the_standard_install_locations() {
+    let root = std::env::temp_dir();
+    let candidates = windows_git_candidates(
+        vec![root.join("on-path"), std::path::PathBuf::new()],
+        &|name| match name {
+            "ProgramFiles" => Some(root.join("pf").into_os_string()),
+            "LOCALAPPDATA" => Some(root.join("local").into_os_string()),
+            _ => None,
+        },
+    );
+    assert_eq!(
+        candidates,
+        [
+            root.join("on-path").join("git.exe"),
+            root.join("pf").join("Git").join("cmd").join("git.exe"),
+            root.join("local")
+                .join("Programs")
+                .join("Git")
+                .join("cmd")
+                .join("git.exe"),
+        ]
+    );
+}

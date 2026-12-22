@@ -79,29 +79,76 @@ pub fn git_command() -> Command {
 fn git_program() -> std::ffi::OsString {
     if cfg!(windows) {
         if let Some(resolved) = crate::agent::detection::resolve_spawn_binary("git") {
-            return prefer_native_git(resolved, &|path| path.is_file()).into_os_string();
+            let alternatives = std::iter::once_with(|| {
+                windows_git_candidates(crate::agent::detection::enriched_search_dirs(), &|name| {
+                    std::env::var_os(name)
+                })
+            })
+            .flatten();
+            return select_windows_git(resolved, alternatives, &|path| path.is_file())
+                .into_os_string();
         }
     }
     std::ffi::OsString::from("git")
+}
+
+fn windows_git_candidates(
+    search_dirs: Vec<std::path::PathBuf>,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<std::path::PathBuf> {
+    let install_parents = [
+        env("ProgramW6432").map(std::path::PathBuf::from),
+        env("ProgramFiles").map(std::path::PathBuf::from),
+        env("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("Programs")),
+        env("ProgramFiles(x86)").map(std::path::PathBuf::from),
+    ];
+    search_dirs
+        .into_iter()
+        .chain(
+            install_parents
+                .into_iter()
+                .flatten()
+                .map(|parent| parent.join("Git").join("cmd")),
+        )
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("git.exe"))
+        .collect()
+}
+
+fn select_windows_git(
+    resolved: std::path::PathBuf,
+    alternatives: impl IntoIterator<Item = std::path::PathBuf>,
+    is_file: &dyn Fn(&std::path::Path) -> bool,
+) -> std::path::PathBuf {
+    let preferred = prefer_native_git(resolved, is_file);
+    if !is_in_bin_of(&preferred, "usr") {
+        return preferred;
+    }
+    alternatives
+        .into_iter()
+        .filter(|git| is_file(git))
+        .map(|git| prefer_native_git(git, is_file))
+        .find(|git| !is_in_bin_of(git, "usr"))
+        .unwrap_or(preferred)
+}
+
+fn is_in_bin_of(git: &std::path::Path, prefix: &str) -> bool {
+    let mut dirs = git
+        .ancestors()
+        .skip(1)
+        .filter_map(std::path::Path::file_name);
+    let mut next_is = |expected: &str| {
+        dirs.next()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(expected))
+    };
+    next_is("bin") && next_is(prefix)
 }
 
 fn prefer_native_git(
     git: std::path::PathBuf,
     is_file: &dyn Fn(&std::path::Path) -> bool,
 ) -> std::path::PathBuf {
-    let in_msys_bin = git
-        .parent()
-        .and_then(std::path::Path::file_name)
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("bin"))
-        && git
-            .ancestors()
-            .nth(2)
-            .and_then(std::path::Path::file_name)
-            .is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.eq_ignore_ascii_case("usr") || name.eq_ignore_ascii_case("mingw64")
-            });
-    if !in_msys_bin {
+    if !is_in_bin_of(&git, "usr") && !is_in_bin_of(&git, "mingw64") {
         return git;
     }
     let Some(root) = git.ancestors().nth(3) else {

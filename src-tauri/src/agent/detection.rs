@@ -426,7 +426,7 @@ fn nvm_version_key(bin: &Path) -> (u64, u64, u64) {
 /// location detection probes. Shared by [`detect_installed_profiles`] and
 /// [`resolve_spawn_binary`] so discovery and spawning resolve the same stem
 /// to the same absolute path.
-fn enriched_search_dirs() -> Vec<PathBuf> {
+pub(crate) fn enriched_search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
