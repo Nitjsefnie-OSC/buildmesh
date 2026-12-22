@@ -691,8 +691,11 @@ anything, so keeping it open uses no tokens.
 
 ### The timeline
 
-Each row has a time, an icon, the Mesh and node it came from, and what happened.
-The icon says what kind of event it is:
+Each row has a time, the node it came from with its Mesh below (beside it in a
+narrow window), an icon, and what happened. The bar beside the name has the Mesh's colour. When one node
+reports several times in a row, its name is on the first row and the bar carries
+on down. The name appears again after ten minutes, on a new day, and on
+a question or a failure. The icon says what kind of event it is:
 
 | Icon | Event |
 |---|---|
@@ -701,7 +704,7 @@ The icon says what kind of event it is:
 | Red cross | A node or a Circuit Run failed |
 | Green branch | A pull request was merged |
 | Two arrows | A Circuit Run finished or was cancelled |
-| Lines of text | An update: what an agent found, decided or finished |
+| Small dot | An update: what an agent found, decided or finished |
 | Arrow | A message from you |
 | Star | Companion |
 
@@ -1750,8 +1753,8 @@ Open **Prompts** from the tool picker or search for **Open Prompts**. The
 with that Mesh selected. The canvas spawn dialog offers the same shortcut.
 You can also choose **Prompts** from a Mesh's right-click menu.
 
-Search by title or prompt text. Expand a row to read and copy the complete
-prompt, or use its spawn button immediately. The button shows the target
+Search by title or prompt text. Expand a row to read the complete prompt, or
+use its spawn button immediately. The button shows the target
 Mesh's default agent icon and starts that agent; hover or focus it to reveal
 the agent's name. The adjacent arrow offers the usual agent,
 Launch Configuration and login choices. Every launch creates a fresh agent using the
@@ -1762,8 +1765,8 @@ Plain Terminal cannot receive an initial prompt. If it is your default, choose
 an agent from the arrow menu.
 
 Choose **New prompt**, enter a title and prompt, then **Save prompt**. The row's
-**Actions** menu offers **Duplicate** and, for your saved prompts, **Edit saved
-prompt** and **Delete prompt** with confirmation. Built-ins remain unchanged.
+**Actions** menu offers **Copy prompt**, **Duplicate** and, for your saved
+prompts, **Edit saved prompt** and **Delete prompt** with confirmation. Built-ins remain unchanged.
 Saved prompts are shared across Meshes in this Buildmesh profile and survive
 restarts. You can browse and create prompts without a selected Mesh. With one
 Mesh, it becomes the launch target automatically; with several, Prompts reuses
