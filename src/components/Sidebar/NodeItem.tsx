@@ -106,7 +106,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
   // re-renders only the rows whose bit actually changed; every other row's
   // selector result is identical and zustand skips the render.
   const isActive = useAgentNodeStore((s) => s.activeNodeId === node.id);
-  const showsOnlyPage = useBrowserStore((s) => isPageNode(node, s));
+  const showsOnlyPage = useBrowserStore((s) => isPageNode(node.id, s));
   const circuitOwnership = useAgentNodeStore((s) => s.circuitOwnerships[node.id]);
   const circuitPresentation = getCircuitNodePresentation(node, circuitOwnership);
   const isCircuitManaged = hasActiveCircuitOwnership(circuitOwnership);

@@ -98,10 +98,10 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
     const label = browserLabels[index];
     return label === undefined ? [] : [[id, label] as const];
   })), [stableMemberIds, browserLabels]);
-  const pageNodeIdKey = useBrowserStore(s => members.filter(n => isPageNode(n, s)).map(n => n.id).join(','));
+  const pageMembers = useBrowserStore(useShallow(s => stableMemberIds.map(id => isPageNode(id, s))));
   const pageNodeIds = useMemo(
-    () => new Set(pageNodeIdKey === '' ? [] : pageNodeIdKey.split(',').map(Number)),
-    [pageNodeIdKey],
+    () => new Set(stableMemberIds.filter((_, index) => pageMembers[index])),
+    [stableMemberIds, pageMembers],
   );
   const showBrowser = useNodeActivityStore(s => s.showBrowser);
   const closeUtility = useNodeActivityStore(s => s.closeUtility);

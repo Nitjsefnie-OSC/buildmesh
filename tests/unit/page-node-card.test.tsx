@@ -11,6 +11,7 @@ vi.mock('../../src/components/Terminal/BuildRunTerminal', () => ({ BuildRunTermi
 vi.mock('../../src/components/Browser/BrowserPane', () => ({ BrowserPane: () => <div data-testid="browser-pane" /> }));
 vi.mock('../../src/components/AgentNodeView/GridNodeHeader', () => ({ GridNodeHeader: () => null }));
 vi.mock('../../src/components/AgentNodeView/nodeDrag', () => ({ NodeDropCue: () => null }));
+vi.mock('../../src/stores/meshSetupProposalStore', () => ({ usePendingMeshSetupChanges: () => 0 }));
 
 import { NodeCard } from '../../src/components/AgentNodeView/NodeCard';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
@@ -21,8 +22,7 @@ function show(patch: Partial<AgentNode>, page: boolean) {
   const node = { id: 5, mesh_id: 1, name: 'Docs', path: '/a', branch: 'main', env: 'windows', provider: 'terminal',
     status: 'idle', created_at: '', use_worktree: false, position: 0, ...patch } as AgentNode;
   useAgentNodeStore.setState({ nodesById: { 5: node }, nodeIds: [5], activeNodeId: 5 });
-  useBrowserStore.getState().put(5, 'https://example.com/');
-  if (page) useBrowserStore.getState().addPageNode(5);
+  useBrowserStore.getState().put(5, 'https://example.com/', page);
   render(<NodeCard nodeId={5} isActive onActivate={vi.fn()} />);
 }
 
@@ -58,7 +58,8 @@ describe('page node card', () => {
   });
 
   it('shows the terminal again once a shell is running', () => {
-    show({ status: 'running' }, true);
+    show({}, true);
+    act(() => useBrowserStore.getState().clearPageNodes([5]));
     expect(screen.getByTestId('agent-terminal')).toBeTruthy();
     expect(screen.getAllByRole('tab')).toHaveLength(2);
   });

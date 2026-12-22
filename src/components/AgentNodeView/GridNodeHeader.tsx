@@ -109,7 +109,7 @@ export const HEADER_TIER_BREAKPOINTS = {
 
 export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attentionOutcome, onReveal, onBuildRun, onOpenBrowser, dragHandleProps }: GridNodeHeaderProps) {
   const node = useAgentNodeStore(s => s.nodesById[nodeId]);
-  const showsOnlyPage = useBrowserStore(s => isPageNode(node, s));
+  const showsOnlyPage = useBrowserStore(s => isPageNode(nodeId, s));
   const titleNode = useAgentNodeStore(s => s.nodesById[titleNodeId]);
   const renameAgentNode = useAgentNodeStore(s => s.renameAgentNode);
   const deleteAgentNode = useAgentNodeStore(s => s.deleteAgentNode);

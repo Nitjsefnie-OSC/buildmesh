@@ -299,8 +299,8 @@ describe('URL mesh commands', () => {
     useAgentNodeStore.setState(s => ({ nodesById: { ...s.nodesById, 2: node(2, { name: 'Docs', provider: 'terminal' }) } }));
     openBrowserTab(2, 'https://example.com/other');
     const unmarked: unknown[] = [];
-    const stop = useAgentNodeStore.subscribe(s => {
-      if (s.nodesById[7] && !useBrowserStore.getState().pageNodeIds.includes(7)) unmarked.push(s.nodesById[7]);
+    const stop = useAgentNodeStore.subscribe(state => {
+      if (state.nodesById[7] && !isPageNode(7, useBrowserStore.getState())) unmarked.push(state.nodesById[7]);
     });
     await launchMeshRootAction(mesh, action);
     stop();
@@ -309,7 +309,7 @@ describe('URL mesh commands', () => {
     expect(createAgentNode.mock.calls).toEqual([
       [1, 'Mesh', '/repo', 'main', 'terminal', false, undefined, undefined, undefined, 'Docs'],
     ]);
-    expect(isPageNode(useAgentNodeStore.getState().nodesById[7], useBrowserStore.getState())).toBe(true);
+    expect(isPageNode(7, useBrowserStore.getState())).toBe(true);
     expect(JSON.parse(localStorage.getItem('buildmesh.page-nodes')!)).toEqual([7]);
     expect(useAgentNodeStore.getState().activeNodeId).toBe(7);
     await launchMeshRootAction(mesh, action);
