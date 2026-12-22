@@ -23,10 +23,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { BRAND_REGISTRY } from '../../src/lib/brandRegistry';
-import { normalisePath, staleProviderMarks } from '../../scripts/generate-android-provider-marks.mjs';
+import { normalisePath, staleProviderMarks, vectorDrawable, writeProviderMarks } from '../../scripts/generate-android-provider-marks.mjs';
 import { androidStatusTable, statusRows } from '../../scripts/generate-android-status-table.mjs';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
@@ -642,6 +643,32 @@ describe('the Android provider marks (#3324)', () => {
     const table = read('android/app/src/main/java/dev/buildmesh/remote/ProviderMarkTable.kt');
     const ids = [...table.matchAll(/listOf\(("[^)]*)\), 0x/g)].flatMap(match => [...match[1].matchAll(/"([^"]+)"/g)].map(id => id[1]));
     expect(ids.sort()).toEqual([...BRAND_REGISTRY.keys()].sort());
+  });
+
+  it('regenerating removes a drawable whose brand is gone, and only that', () => {
+    const target = mkdtempSync(resolve(tmpdir(), 'provider-marks-'));
+    try {
+      writeProviderMarks(target);
+      const drawables = resolve(target, 'android/app/src/main/res/drawable');
+      writeFileSync(resolve(drawables, 'provider_retired.xml'), '<vector />');
+      writeFileSync(resolve(drawables, 'ic_launcher.xml'), '<vector />');
+      expect(staleProviderMarks(target)).toEqual(['provider_retired.xml']);
+
+      writeProviderMarks(target);
+
+      expect(staleProviderMarks(target)).toEqual([]);
+      expect(readFileSync(resolve(drawables, 'ic_launcher.xml'), 'utf8')).toBe('<vector />');
+    } finally {
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a gradient it would draw wrongly, and strokes at the SVG default width', () => {
+    const mark = (gradient: string) => `<svg viewBox="0 0 24 24"><linearGradient id="g" ${gradient}><stop offset="0%" stop-color="#111111"></stop>`
+      + '<stop offset="100%" stop-color="#222222"></stop></linearGradient><path fill="url(#g)" d="M1 2h3"></path></svg>';
+    expect(vectorDrawable(mark('x1="0%" x2="100%" y1="50%" y2="50%"'))).toContain('android:startColor="#111111"');
+    expect(() => vectorDrawable(mark('x1="0%" x2="0%" y1="0%" y2="100%"'))).toThrow('unsupported gradient g');
+    expect(vectorDrawable('<svg viewBox="0 0 24 24"><path fill="none" stroke="white" d="M1 2h3"></path></svg>')).toContain('android:strokeWidth="1"');
   });
 
   it('separates packed arc flags and repeated commands the way SVG reads them', () => {

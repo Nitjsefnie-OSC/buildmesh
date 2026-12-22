@@ -325,7 +325,7 @@ fun StaleWorkspaceLine(lastReadAt: Long) {
     var brief by remember(lastReadAt, fontScale) { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(lastReadAt) {
-        while (true) {
+        while (lastReadAt > 0L) {
             now = System.currentTimeMillis()
             delay(1_000)
         }

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,8 +8,6 @@ import ts from 'typescript';
 
 const root = resolve(import.meta.dirname, '..');
 const registry = resolve(root, 'src/lib/brandRegistry.tsx');
-const resources = resolve(root, 'android/app/src/main/res');
-const table = resolve(root, 'android/app/src/main/java/dev/buildmesh/remote/ProviderMarkTable.kt');
 const markSize = 16;
 const argumentCounts = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
 
@@ -50,7 +48,7 @@ export function normalisePath(data) {
       for (let index = 0; index < count; index += 1) {
         values.push(read(command.toLowerCase() === 'a' && (index === 3 || index === 4) ? flag : number));
       }
-    } while (count > 0 && /^[\s,]*[+-.\d]/.test(data.slice(offset)));
+    } while (count > 0 && /^[\s,]*[+\-.\d]/.test(data.slice(offset)));
     output.push(command + values.join(','));
   }
   return output.join('');
@@ -71,6 +69,15 @@ function shapePath(tag, shape) {
     `h${2 * radius - width}${corner(-radius, -radius)}v${2 * radius - height}${corner(radius, -radius)}z`;
 }
 
+function horizontalStops(line, stops) {
+  const percent = (value, fallback) => Math.round(value === undefined ? fallback : value.endsWith('%') ? parseFloat(value) : Number(value) * 100);
+  const spans = percent(line.x1, 0) === 0 && percent(line.x2, 100) === 100 && percent(line.y1, 0) === percent(line.y2, 0);
+  const plain = !line.gradientUnits && !line.gradientTransform && stops.length === 2
+    && percent(stops[0].offset, 0) === 0 && percent(stops[1].offset, 0) === 100;
+  if (!spans || !plain) throw new Error(`The provider mark uses an unsupported gradient ${line.id}`);
+  return stops.map(stop => stop['stop-color']);
+}
+
 export function vectorDrawable(svg) {
   const header = attributes(/<svg\b([^>]*)>/.exec(svg)[1]);
   const [left, top, width, height] = header.viewBox.split(/\s+/).map(Number);
@@ -78,7 +85,7 @@ export function vectorDrawable(svg) {
     .find(tag => !['svg', 'title', 'desc', 'defs', 'linearGradient', 'stop', 'path', 'line', 'polyline', 'rect'].includes(tag));
   if (unsupported || /\stransform=/.test(svg)) throw new Error(`The provider mark uses an unsupported ${unsupported ? `<${unsupported}>` : 'transform'}`);
   const gradients = new Map([...svg.matchAll(/<linearGradient\b([^>]*)>([\s\S]*?)<\/linearGradient>/g)].map(match => [
-    attributes(match[1]).id, [...match[2].matchAll(/<stop\b([^>]*)>/g)].map(stop => attributes(stop[1])['stop-color']),
+    attributes(match[1]).id, horizontalStops(attributes(match[1]), [...match[2].matchAll(/<stop\b([^>]*)>/g)].map(stop => attributes(stop[1]))),
   ]));
   const colour = value => value === 'currentColor' || value === 'white' || /^#fff$/i.test(value) ? '#FFFFFF' : value.toUpperCase();
   const paths = [...svg.matchAll(/<(path|line|polyline|rect)\b([^>]*?)\/?>/g)].map(([, tag, text]) => {
@@ -92,7 +99,7 @@ export function vectorDrawable(svg) {
     if (shape['fill-opacity']) lines.push(`android:fillAlpha="${shape['fill-opacity']}"`);
     if (shape['fill-rule'] === 'evenodd') lines.push('android:fillType="evenOdd"');
     if (shape.stroke) {
-      lines.push(`android:strokeColor="${colour(shape.stroke)}"`, `android:strokeWidth="${shape['stroke-width']}"`);
+      lines.push(`android:strokeColor="${colour(shape.stroke)}"`, `android:strokeWidth="${shape['stroke-width'] ?? 1}"`);
       if (shape['stroke-linecap']) lines.push(`android:strokeLineCap="${shape['stroke-linecap']}"`);
       if (shape['stroke-linejoin']) lines.push(`android:strokeLineJoin="${shape['stroke-linejoin']}"`);
     }
@@ -113,7 +120,8 @@ ${body}
 `;
 }
 
-export function androidProviderMarks() {
+export function androidProviderMarks(target = root) {
+  const resources = resolve(target, 'android/app/src/main/res');
   const files = new Map();
   const images = new Map();
   const drawables = new Map();
@@ -131,7 +139,7 @@ export function androidProviderMarks() {
     const ids = brand.ids.map(id => `"${id}"`).join(', ');
     return `        ProviderMark(listOf(${ids}), 0xff${brand.chipHex.slice(1).toLowerCase()}L, R.drawable.${drawables.get(key)}),`;
   });
-  files.set(table, `package dev.buildmesh.remote
+  files.set(resolve(target, 'android/app/src/main/java/dev/buildmesh/remote/ProviderMarkTable.kt'), `package dev.buildmesh.remote
 
 import androidx.annotation.DrawableRes
 
@@ -146,17 +154,30 @@ ${rows.join('\n')}
   return { files, images };
 }
 
-export function staleProviderMarks() {
-  const { files, images } = androidProviderMarks();
+function orphanDrawables(target, { files, images }) {
   const expected = new Set([...files.keys(), ...images.keys()]);
-  const orphans = ['drawable', 'drawable-nodpi'].map(name => resolve(resources, name)).filter(existsSync)
+  return ['drawable', 'drawable-nodpi'].map(name => resolve(target, 'android/app/src/main/res', name)).filter(existsSync)
     .flatMap(folder => readdirSync(folder).filter(name => name.startsWith('provider_')).map(name => resolve(folder, name)))
     .filter(path => !expected.has(path));
+}
+
+export function staleProviderMarks(target = root) {
+  const marks = androidProviderMarks(target);
+  const { files, images } = marks;
   return [
     ...[...files].filter(([path, content]) => !existsSync(path) || readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== content).map(([path]) => path),
     ...[...images].filter(([path, source]) => !existsSync(path) || !readFileSync(path).equals(readFileSync(source))).map(([path]) => path),
-    ...orphans,
+    ...orphanDrawables(target, marks),
   ].map(path => basename(path));
+}
+
+export function writeProviderMarks(target = root) {
+  const marks = androidProviderMarks(target);
+  const { files, images } = marks;
+  for (const path of [...files.keys(), ...images.keys()]) mkdirSync(dirname(path), { recursive: true });
+  for (const [path, content] of files) writeFileSync(path, content);
+  for (const [path, source] of images) copyFileSync(source, path);
+  for (const path of orphanDrawables(target, marks)) rmSync(path);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -167,9 +188,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = 1;
     }
   } else {
-    const { files, images } = androidProviderMarks();
-    for (const path of [...files.keys(), ...images.keys()]) mkdirSync(dirname(path), { recursive: true });
-    for (const [path, content] of files) writeFileSync(path, content);
-    for (const [path, source] of images) copyFileSync(source, path);
+    writeProviderMarks();
   }
 }
