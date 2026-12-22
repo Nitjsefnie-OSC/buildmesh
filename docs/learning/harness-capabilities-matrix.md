@@ -143,7 +143,7 @@ the node being named still needs a turn signal to trigger naming.
 
 | Harness | Prompt input | Final answer | Provider routing |
 |---|---|---|---|
-| Claude Code | stdin (`--print`) | text stdout | Native or configured route |
+| Claude Code | stdin (`--print`) | JSON result event | Native or configured route |
 | Codex | stdin (`exec -`) | `--output-last-message` file | Native only |
 | OpenCode | stdin (`run --standalone --format json`) | final text event | Native only; project deny rules |
 | Kimi Code | `--prompt` argument | final assistant JSON message | Native only |

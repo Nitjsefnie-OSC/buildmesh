@@ -10,6 +10,15 @@ use super::provider::{Platform, SpawnRecipe};
 use crate::models::{EnvType, Provider};
 use crate::preferences::{launch_configurations::ResolvedLaunchPlan, AppPreferences};
 
+pub(crate) mod usage;
+
+pub(crate) const MAX_RAW_OUTPUT: usize = 8 * 1024 * 1024;
+
+pub struct ConversationRecipe {
+    pub args: Vec<String>,
+    pub system_prompt_file_flag: &'static str,
+}
+
 /// A recipe advertises its capability together with the invocation that fulfills it.
 pub struct BackgroundRecipe {
     pub spawn: SpawnRecipe,
@@ -18,6 +27,7 @@ pub struct BackgroundRecipe {
     pub env_remove: Vec<String>,
     /// Adapter-owned files in this invocation's private scratch directory.
     pub project_files: Vec<(PathBuf, String)>,
+    pub conversation: Option<ConversationRecipe>,
 }
 
 impl BackgroundRecipe {
@@ -39,6 +49,7 @@ impl BackgroundRecipe {
             env: Vec::new(),
             env_remove: Vec::new(),
             project_files: Vec::new(),
+            conversation: None,
         }
     }
 }
@@ -198,10 +209,6 @@ impl BackgroundLaunch {
                 _ => format!("Background prompt exceeds this harness's input limit of {limit} bytes"),
             });
         }
-        for (path, content) in &self.recipe.project_files {
-            crate::agent::managed_config::atomic_write(&directory.join(path), content)
-                .map_err(|e| format!("failed to write background harness config: {e}"))?;
-        }
         let mut recipe = self.recipe.spawn.clone();
         recipe.base_args.extend(self.args.clone());
         if self.recipe.capability.result_output == BackgroundResultOutput::LastMessageFile {
@@ -224,6 +231,47 @@ impl BackgroundLaunch {
                     .extend([flag.clone(), input.to_string_lossy().into_owned()]);
             }
         }
+        self.prepared_command(directory, &recipe, claude)
+    }
+
+    pub(crate) fn conversation_command(
+        &self,
+        directory: &Path,
+        system_prompt: Option<&str>,
+    ) -> Result<Option<std::process::Command>, String> {
+        let Some(conversation) = &self.recipe.conversation else {
+            return Ok(None);
+        };
+        let mut recipe = self.recipe.spawn.clone();
+        recipe.base_args = conversation.args.clone();
+        recipe.base_args.extend(self.args.clone());
+        if let Some(text) = system_prompt {
+            let path = directory.join("system-prompt.txt");
+            std::fs::write(&path, text)
+                .map_err(|e| format!("failed to write background system prompt: {e}"))?;
+            recipe.base_args.extend([
+                conversation.system_prompt_file_flag.into(),
+                path.to_string_lossy().into_owned(),
+            ]);
+        }
+        self.prepared_command(
+            directory,
+            &recipe,
+            &crate::session_naming::ClaudeSearch::from_process_env(),
+        )
+        .map(Some)
+    }
+
+    fn prepared_command(
+        &self,
+        directory: &Path,
+        recipe: &SpawnRecipe,
+        claude: &crate::session_naming::ClaudeSearch,
+    ) -> Result<std::process::Command, String> {
+        for (path, content) in &self.recipe.project_files {
+            crate::agent::managed_config::atomic_write(&directory.join(path), content)
+                .map_err(|e| format!("failed to write background harness config: {e}"))?;
+        }
         let executable = match &self.executable {
             Some(path) => path.clone(),
             None if matches!(recipe.binary, "claude" | "claude.exe") => crate::session_naming::resolve_claude_binary_in(claude)?,
@@ -232,7 +280,7 @@ impl BackgroundLaunch {
                 .ok_or_else(|| format!("{} binary not found; install the selected harness or set its executable in Settings", recipe.binary))?,
         };
         self.adapter.validate_executable(&executable)?;
-        let mut cmd = super::spawn_environment::background_command(&recipe, Some(&executable))?;
+        let mut cmd = super::spawn_environment::background_command(recipe, Some(&executable))?;
         cmd.current_dir(directory);
         // Background inference must not signal turns on the calling agent node.
         for key in [
@@ -263,17 +311,26 @@ impl BackgroundLaunch {
         }
     }
 
-    pub(crate) fn final_output(&self, stdout: String, result: &Path) -> Result<String, String> {
-        self.final_output_bounded(stdout, result, 4096)
+    pub(crate) fn final_output(
+        &self,
+        purpose: &str,
+        stdout: String,
+        result: &Path,
+    ) -> Result<String, String> {
+        self.final_output_bounded(purpose, stdout, result, 4096)
     }
 
     pub(crate) fn final_output_bounded(
         &self,
+        purpose: &str,
         stdout: String,
         result: &Path,
         limit: usize,
     ) -> Result<String, String> {
         use std::io::Read;
+        if let Some(usage) = usage::BackgroundUsage::from_stdout(&stdout) {
+            usage.log(purpose);
+        }
         let output = match self.recipe.capability.result_output {
             BackgroundResultOutput::Stdout => stdout,
             BackgroundResultOutput::LastMessageFile => {
@@ -297,11 +354,22 @@ impl BackgroundLaunch {
     }
 }
 
+fn output_events(
+    stdout: &str,
+) -> impl Iterator<Item = Result<serde_json::Value, serde_json::Error>> + '_ {
+    stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .flat_map(|line| match serde_json::from_str(line) {
+            Ok(serde_json::Value::Array(events)) => events.into_iter().map(Ok).collect(),
+            event => vec![event],
+        })
+}
+
 fn decode_json_lines(stdout: &str, format: BackgroundResultOutput) -> Result<String, String> {
     let mut answer = None;
-    for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
-        let event: serde_json::Value = serde_json::from_str(line)
-            .map_err(|_| "Background inference returned malformed JSON output")?;
+    for event in output_events(stdout) {
+        let event = event.map_err(|_| "Background inference returned malformed JSON output")?;
         if event.get("type").and_then(|v| v.as_str()) == Some("error")
             || event.get("is_error").and_then(|v| v.as_bool()) == Some(true)
         {
@@ -783,18 +851,24 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let result = directory.path().join("result.txt");
         let launch = resolve_plan(plan("codex"), &AppPreferences::default()).unwrap();
-        assert!(launch.final_output("wrong-answer".into(), &result).is_err());
+        assert!(launch
+            .final_output("test", "wrong-answer".into(), &result)
+            .is_err());
         std::fs::write(&result, "fix-background-naming").unwrap();
         assert_eq!(
-            launch.final_output("wrong-answer".into(), &result).unwrap(),
+            launch
+                .final_output("test", "wrong-answer".into(), &result)
+                .unwrap(),
             "fix-background-naming"
         );
         std::fs::write(&result, "x".repeat(4097)).unwrap();
         assert!(launch
-            .final_output("wrong-answer".into(), &result)
+            .final_output("test", "wrong-answer".into(), &result)
             .unwrap_err()
             .contains("4096"));
         std::fs::write(&result, " \n").unwrap();
-        assert!(launch.final_output("wrong-answer".into(), &result).is_err());
+        assert!(launch
+            .final_output("test", "wrong-answer".into(), &result)
+            .is_err());
     }
 }

@@ -143,7 +143,7 @@ export const HARNESS_CATALOG = {
         "prompt_input": {
           "kind": "stdin"
         },
-        "result_output": "stdout",
+        "result_output": "result_json_lines",
         "supports_provider_routing": true
       },
       "default_display_mode": "fullscreen",

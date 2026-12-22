@@ -52,6 +52,26 @@ what a result confirms. `get_room_report` computes pull request, question
 and Circuit Run counts from the room's stored messages with the same rules
 as the chat recap; one fixture is asserted by both implementations.
 
+Amended 2026-12-22: when the adapter declares a conversation recipe (Claude
+Code), a task keeps one CLI process for all its steps. The first message holds
+the full prompt and each later message holds only the new tool result, so the
+provider's prompt cache and the model's own reasoning carry over. Before this,
+each step started a process and sent the whole history as one content block,
+which the cache could not match. The process still has no tools, runs in the
+task's temporary directory and ends with the task. If it exits or reports an
+error, the task resends the full prompt to a one-shot launch and stays on that
+path. The retry cannot repeat a fleet action, because Buildmesh runs a tool only
+after it has accepted an answer. It is not free of side effects: it is a second
+billed call, and Claude Code runs the user's own hooks, such as
+`UserPromptSubmit` and `Stop`, again unless the `isolated-background`
+experiment is on. A cancelled or timed-out turn is not retried. The
+conversation contract covers Claude Code only: `companion/dialogue.rs` reads and
+writes its stream-json events directly, so a second harness needs a protocol
+field on `ConversationRecipe` first. When the conversation would exceed the input
+limit, a new process starts from the trimmed history. Harnesses without the
+recipe keep the one-shot path. Measurements are in
+[token efficiency](../development/token-efficiency.md).
+
 The Rust task outlives its Omnibar sheet. Cancellation kills the inference
 process tree, rejects a pending confirmation, and stops subsequent actions.
 An already-started provisioning operation settles and reports its result before
