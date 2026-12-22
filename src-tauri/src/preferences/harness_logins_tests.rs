@@ -78,9 +78,9 @@ fn seeding_copies_settings_once_and_never_overwrites() {
     std::fs::write(default_home.join("AGENTS.md"), "be terse\n").unwrap();
     std::fs::write(default_home.join("auth.json"), "{\"secret\":true}").unwrap();
 
-    let home = managed_home_for(root.path(), "work");
+    let home = managed_home_for(&CODEX, root.path(), "work");
     assert_eq!(home, root.path().join(".codex-accounts").join("work"));
-    seed_home(&home, Some(&default_home)).unwrap();
+    seed_home(&CODEX, &home, Some(&default_home)).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join("config.toml")).unwrap(),
         "model = \"gpt\"\n"
@@ -92,7 +92,7 @@ fn seeding_copies_settings_once_and_never_overwrites() {
     );
 
     std::fs::write(home.join("config.toml"), "model = \"mine\"\n").unwrap();
-    seed_home(&home, Some(&default_home)).unwrap();
+    seed_home(&CODEX, &home, Some(&default_home)).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join("config.toml")).unwrap(),
         "model = \"mine\"\n",
@@ -232,5 +232,41 @@ fn additional_homes_lists_only_this_harness() {
     assert_eq!(
         homes,
         vec![std::path::PathBuf::from(&login("work", "Work").home)]
+    );
+}
+
+#[test]
+fn a_minimax_launch_picks_only_minimax_logins() {
+    let mut team = login("team", "Team");
+    team.harness_id = "mcode".into();
+    team.home = r"C:\Users\u\.minimax-accounts\team".into();
+    let prefs = prefs_with(vec![login("work", "Work"), team.clone()]);
+    let snapshot = spawn_configurations::with_login_pick(&prefs, "mcode", None, Some("team"))
+        .unwrap()
+        .unwrap();
+    let frozen = snapshot.resolved.unwrap().harness_login.unwrap();
+    assert_eq!(frozen, HarnessLoginRef::from(&team));
+    let error =
+        spawn_configurations::with_login_pick(&prefs, "mcode", None, Some("work")).unwrap_err();
+    assert!(
+        error.contains("MiniMax Code login 'work' no longer exists"),
+        "{error}"
+    );
+    assert!(spawn_configurations::with_login_pick(&prefs, "codex", None, Some("team")).is_err());
+}
+
+#[test]
+fn session_homes_keep_a_removed_logins_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let (kept, removed) = (root.path().join("work"), root.path().join("old"));
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::create_dir_all(&removed).unwrap();
+    assert_eq!(
+        session_homes(vec![kept.clone()], root.path()),
+        [kept.clone(), removed]
+    );
+    assert_eq!(
+        session_homes(vec![kept.clone()], &root.path().join("absent")),
+        [kept]
     );
 }

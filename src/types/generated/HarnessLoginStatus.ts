@@ -8,11 +8,7 @@ export type HarnessLoginStatus = { id: string, harness_id: string, label: string
 /**
  * The implicit login that uses the runtime's ordinary home.
  */
-is_default: boolean, signed_in: boolean, email: string | null, plan: string | null, 
-/**
- * Label of another login that is signed in to the same ChatGPT account.
- */
-same_account_as: string | null, 
+is_default: boolean, signed_in: boolean, email: string | null, plan: string | null, same_account_as: string | null, 
 /**
  * The sign-in in progress (or just finished) for this login.
  */

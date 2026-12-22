@@ -447,7 +447,9 @@ the plugin manifest, this key is shared with the user's own standalone `mcode`
 sessions, which will also run in Full Access until the key is edited back. It
 is the only scope the CLI allows: scoping per node would need
 `MINIMAX_DATA_DIR` redirected at a Buildmesh-owned dir, which relocates auth
-and sessions too and breaks the transcript reader.
+and sessions too. An additional
+[Harness Login](../development/providers.md#minimax-code-logins) does exactly
+that, so its pin affects that login only.
 
 `MissingAttentionHook` no longer fires for mcode, so
 `circuit::compatibility::evaluate` allows it (with worktrees on); pinned by

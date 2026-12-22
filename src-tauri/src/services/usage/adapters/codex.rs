@@ -6,6 +6,7 @@
 //! `credits`, `spend_control`, and top-level `additional_rate_limits`.
 
 use crate::preferences::ProviderAccount;
+use crate::services::harness_logins::LoginIdentity;
 use crate::services::usage::adapter::{shared_client, UsageAdapter};
 use crate::services::usage::outcome::UsageOutcome;
 use crate::services::usage::types::UsagePage;
@@ -252,21 +253,6 @@ pub(crate) fn codex_usage_for_home(home: &Path) -> UsageOutcome {
     codex_usage_with_paths(&[home.join("auth.json")], &usage_endpoint())
 }
 
-/// Who a Codex home is signed in as, read from its `auth.json` without any
-/// network call. Every field is display metadata; none of it is a secret.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct CodexLoginIdentity {
-    /// `auth.json` holds a usable access token.
-    pub signed_in: bool,
-    pub email: Option<String>,
-    /// ChatGPT plan label as the provider reports it (e.g. `pro`).
-    pub plan: Option<String>,
-    /// The person and the ChatGPT workspace they signed in to, used to spot
-    /// two logins on the same subscription. The same person in another
-    /// workspace (personal Pro and a Team seat) is a different subscription.
-    pub subscription: Option<String>,
-}
-
 #[derive(Deserialize, Default)]
 struct IdTokenAuthClaims {
     #[serde(default)]
@@ -300,17 +286,17 @@ struct IdTokenHolder {
 }
 
 /// Read the sign-in state of the Codex home at `home`.
-pub(crate) fn read_login_identity(home: &Path) -> CodexLoginIdentity {
+pub(crate) fn read_login_identity(home: &Path) -> LoginIdentity {
     let path = home.join("auth.json");
     let Ok(content) = fs::read_to_string(&path) else {
-        return CodexLoginIdentity::default();
+        return LoginIdentity::default();
     };
     login_identity_from_auth(&content)
 }
 
 /// Pure half of [`read_login_identity`]. The id token's payload is decoded but
 /// not verified: it only labels the login on screen, it authorises nothing.
-pub(crate) fn login_identity_from_auth(content: &str) -> CodexLoginIdentity {
+pub(crate) fn login_identity_from_auth(content: &str) -> LoginIdentity {
     let signed_in = serde_json::from_str::<CodexAuthFile>(content)
         .ok()
         .and_then(|file| file.extract_credentials())
@@ -323,7 +309,7 @@ pub(crate) fn login_identity_from_auth(content: &str) -> CodexLoginIdentity {
         .unwrap_or_default();
     let non_empty = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
     let auth = claims.auth.unwrap_or_default();
-    CodexLoginIdentity {
+    LoginIdentity {
         signed_in,
         email: non_empty(claims.email),
         plan: non_empty(auth.chatgpt_plan_type),

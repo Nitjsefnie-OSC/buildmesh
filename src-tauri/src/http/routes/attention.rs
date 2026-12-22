@@ -204,7 +204,8 @@ pub async fn handle_post(req: &ParsedRequest) -> Response {
             let normalized = normalizers::normalize(raw_payload.as_ref(), &normalize_provider,
                 |path| if normalize_provider == "mcode" {
                     crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn(
-                        &normalize_session, &normalize_path, crate::env::minimax_data_dir())
+                        &normalize_session,
+                        &crate::services::transcript_reader::adapters::mcode::session_data_dirs(&normalize_path))
                 } else {
                     crate::services::transcript_reader::adapters::claude_code::count_pending_background_tasks(path)
                 });

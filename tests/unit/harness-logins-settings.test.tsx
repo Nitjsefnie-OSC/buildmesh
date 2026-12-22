@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CodexLoginsSection, SIGN_IN_POLL_MS, type CodexLoginsApi } from '../../src/components/AppSettings/CodexLoginsSection';
+import { HarnessLoginsSection, SIGN_IN_POLL_MS, type HarnessLoginsApi } from '../../src/components/AppSettings/HarnessLoginsSection';
 import { LaunchConfigurationEditor } from '../../src/components/Providers/LaunchConfigurationEditor';
 import { UsagePanel } from '../../src/components/AppSettings/UsageRender';
 import { usageCountLabel } from '../../src/components/Probe/UsageTab';
@@ -24,7 +24,7 @@ const WORK = login('work', 'Work', { email: 'me@work.example', plan: 'pro' });
 beforeEach(() => __resetHarnessLoginsForTests());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-function fakeApi(list: HarnessLoginStatus[][]): CodexLoginsApi & { [K in keyof CodexLoginsApi]: ReturnType<typeof vi.fn> } {
+function fakeApi(list: HarnessLoginStatus[][]): HarnessLoginsApi & { [K in keyof HarnessLoginsApi]: ReturnType<typeof vi.fn> } {
   let call = 0;
   return {
     list: vi.fn(async () => list[Math.min(call++, list.length - 1)]),
@@ -38,7 +38,7 @@ function fakeApi(list: HarnessLoginStatus[][]): CodexLoginsApi & { [K in keyof C
 
 describe('Settings › Launch Configurations › Codex logins', () => {
   it('lists each login with its account, plan and folder', async () => {
-    render(<CodexLoginsSection api={fakeApi([[DEFAULT, WORK, login('spare', 'Spare', { signed_in: false })]])} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={fakeApi([[DEFAULT, WORK, login('spare', 'Spare', { signed_in: false })]])} />);
     const list = await screen.findByRole('list', { name: 'Codex logins' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows[0].textContent).toContain('me@home.example · pro');
@@ -51,24 +51,24 @@ describe('Settings › Launch Configurations › Codex logins', () => {
   });
 
   it('loads the list under StrictMode, which remounts effects in development', async () => {
-    render(<StrictMode><CodexLoginsSection api={fakeApi([[DEFAULT, WORK]])} /></StrictMode>);
+    render(<StrictMode><HarnessLoginsSection harnessIds={['codex']} api={fakeApi([[DEFAULT, WORK]])} /></StrictMode>);
     expect(await screen.findByRole('list', { name: 'Codex logins' })).toBeTruthy();
   });
 
   it('adds a named login and re-reads the list', async () => {
     const api = fakeApi([[DEFAULT], [DEFAULT, WORK]]);
-    render(<CodexLoginsSection api={api} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={api} />);
     await screen.findByRole('list', { name: 'Codex logins' });
-    await userEvent.type(screen.getByLabelText('New login name'), 'Work');
+    await userEvent.type(screen.getByLabelText('New Codex login name'), 'Work');
     await userEvent.click(screen.getByRole('button', { name: 'Add login' }));
-    expect(api.add).toHaveBeenCalledWith('Work');
+    expect(api.add).toHaveBeenCalledWith('codex', 'Work');
     await screen.findByText('me@work.example · pro');
-    expect((screen.getByLabelText('New login name') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('New Codex login name') as HTMLInputElement).value).toBe('');
   });
 
   it('renames and removes an additional login after confirmation', async () => {
     const api = fakeApi([[DEFAULT, WORK]]);
-    render(<CodexLoginsSection api={api} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={api} />);
     const list = await screen.findByRole('list', { name: 'Codex logins' });
     const work = within(list).getAllByRole('listitem')[1];
     await userEvent.click(within(work).getByRole('button', { name: 'Rename' }));
@@ -90,7 +90,7 @@ describe('Settings › Launch Configurations › Codex logins', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const waiting = { ...WORK, signed_in: false, email: null, sign_in: { running: true, url: 'https://auth.openai.com/oauth/authorize?x=1', error: null } };
     const api = fakeApi([[DEFAULT, waiting], [DEFAULT, waiting], [DEFAULT, WORK]]);
-    render(<CodexLoginsSection api={api} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={api} />);
     const status = await screen.findByRole('status');
     expect(status.textContent).toContain('private window');
     expect(within(status).getByText('https://auth.openai.com/oauth/authorize?x=1')).toBeTruthy();
@@ -105,28 +105,76 @@ describe('Settings › Launch Configurations › Codex logins', () => {
   });
 
   it('warns when two logins are signed in to the same ChatGPT account', async () => {
-    render(<CodexLoginsSection api={fakeApi([[DEFAULT, { ...WORK, same_account_as: 'Default' }]])} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={fakeApi([[DEFAULT, { ...WORK, same_account_as: 'Default' }]])} />);
     expect((await screen.findByRole('note')).textContent).toContain('same ChatGPT account as Default');
   });
 
   it('dismisses a finished sign-in error so it does not stay on the login', async () => {
     const failed = { ...WORK, signed_in: false, sign_in: { running: false, url: null, error: 'codex login exited without signing in' } };
     const api = fakeApi([[DEFAULT, failed], [DEFAULT, { ...failed, sign_in: null }]]);
-    render(<CodexLoginsSection api={api} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={api} />);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('exited without signing in');
     await userEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }));
-    expect(api.cancelSignIn).toHaveBeenCalledWith('work');
+    expect(api.cancelSignIn).toHaveBeenCalledWith('codex', 'work');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('reports a failed sign-in start', async () => {
     const api = fakeApi([[DEFAULT, WORK]]);
     api.startSignIn.mockRejectedValueOnce('Codex is not installed or not on PATH');
-    render(<CodexLoginsSection api={api} />);
+    render(<HarnessLoginsSection harnessIds={['codex']} api={api} />);
     const list = await screen.findByRole('list', { name: 'Codex logins' });
     await userEvent.click(within(within(list).getAllByRole('listitem')[1]).getByRole('button', { name: 'Sign in again' }));
     expect((await screen.findByRole('alert')).textContent).toContain('not on PATH');
+  });
+});
+
+describe('Settings › Launch Configurations › MiniMax Code logins', () => {
+  const minimax = (id: string, label: string, extra: Partial<HarnessLoginStatus> = {}) => login(id, label, {
+    harness_id: 'mcode', home: id === 'default' ? 'C:/u/.minimax' : `C:/u/.minimax-accounts/${id}`, ...extra,
+  });
+  const MM_DEFAULT = minimax('default', 'Default');
+  const MM_TEAM = minimax('team', 'Team', { signed_in: false });
+
+  it('lists each harness separately and adds to the one whose form was used', async () => {
+    const api = fakeApi([[DEFAULT, WORK, MM_DEFAULT, MM_TEAM]]);
+    render(<HarnessLoginsSection harnessIds={['mcode', 'codex']} api={api} />);
+    const list = await screen.findByRole('list', { name: 'MiniMax Code logins' });
+    expect(within(list).getAllByRole('listitem').map((row) => row.getAttribute('data-login-id'))).toEqual(['default', 'team']);
+    expect(within(screen.getByRole('list', { name: 'Codex logins' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(api.list).toHaveBeenCalledTimes(1);
+    await userEvent.type(screen.getByLabelText('New MiniMax Code login name'), 'Client{Enter}');
+    expect(api.add).toHaveBeenCalledWith('mcode', 'Client');
+  });
+
+  it('signs in to a new login at once, and warns before replacing an account', async () => {
+    const api = fakeApi([[MM_DEFAULT, MM_TEAM]]);
+    render(<HarnessLoginsSection harnessIds={['mcode']} api={api} />);
+    const rows = within(await screen.findByRole('list', { name: 'MiniMax Code logins' })).getAllByRole('listitem');
+    await userEvent.click(within(rows[1]).getByRole('button', { name: 'Sign in' }));
+    expect(api.startSignIn).toHaveBeenCalledExactlyOnceWith('mcode', 'team');
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Sign in again' }));
+    expect(api.startSignIn).toHaveBeenCalledTimes(1);
+    const confirm = within(rows[0]).getByRole('group', { name: 'Sign in to Default again' });
+    expect(confirm.textContent).toContain('Agents running on this login lose access');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Sign out and continue' }));
+    expect(api.startSignIn).toHaveBeenLastCalledWith('mcode', 'default');
+  });
+
+  it('holds back every sign-in while another harness waits for the browser', async () => {
+    const waiting = { ...WORK, signed_in: false, sign_in: { running: true, url: null, error: null } };
+    render(<HarnessLoginsSection harnessIds={['codex', 'mcode']} api={fakeApi([[DEFAULT, waiting, MM_DEFAULT, MM_TEAM]])} />);
+    const list = await screen.findByRole('list', { name: 'MiniMax Code logins' });
+    expect(within(list).getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(true);
+    expect(within(list).queryByRole('status')).toBeNull();
+  });
+
+  it('reads nothing when no login harness is installed', () => {
+    const api = fakeApi([[]]);
+    const { container } = render(<HarnessLoginsSection harnessIds={['claude']} api={api} />);
+    expect(container.innerHTML).toBe('');
+    expect(api.list).not.toHaveBeenCalled();
   });
 });
 

@@ -32,10 +32,7 @@ fn minimax_fresh_stop_marks_after_registry_failure_even_when_wake_stays_silent()
             serde_json::json!({"hook_event_name":"Stop","session_id":"mvs_owned","cwd":"repo"});
         let normalize = || {
             normalizers::normalize(Some(&stop), "mcode", |_| {
-                crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks(
-                    "mvs_owned",
-                    dir.path(),
-                )
+                crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()])
             })
             .classified
         };
@@ -75,7 +72,6 @@ fn minimax_stop_reconciles_failed_tasks_from_native_sqlite() {
     // MiniMax wrote no summary.txt or later terminal transcript receipt,
     // but its native task registry retained the terminal status.
     let dir = tempfile::tempdir().unwrap();
-    let worktree = tempfile::tempdir().unwrap();
     let transcript = mcode_transcript(dir.path(), "mvs_owned");
     std::fs::write(&transcript, concat!(
         "{\"message\":{\"role\":\"toolResult\",\"timestamp\":100,\"details\":{\"status\":\"auto_promoted\",\"task_id\":\"bg_failed\"},\"content\":[]}}\n",
@@ -97,8 +93,7 @@ fn minimax_stop_reconciles_failed_tasks_from_native_sqlite() {
         normalizers::normalize(Some(&stop), "mcode", |_| {
             crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn(
                 "mvs_owned",
-                worktree.path().to_str().unwrap(),
-                dir.path().to_path_buf(),
+                &[dir.path().to_path_buf()],
             )
         })
         .classified
@@ -153,10 +148,7 @@ fn minimax_stop_uses_canonical_background_receipts() {
         }
         let normalize = || {
             normalizers::normalize(Some(&stop), "mcode", |_| {
-                crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks(
-                    "mvs_owned",
-                    dir.path(),
-                )
+                crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()])
             })
             .classified
             .decision
@@ -196,10 +188,7 @@ fn minimax_stop_with_unanswered_ask_user_requests_an_answer() {
         "session_id":"mvs_0123456789abcdef0123456789abcdef", "cwd":"repo"});
     let observe = |state: &mut crate::agent::hook_state::HookState| {
         let normalized = normalizers::normalize(Some(&stop), "mcode", |_| {
-            crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks(
-                "mvs_0123456789abcdef0123456789abcdef",
-                dir.path(),
-            )
+            crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn("mvs_0123456789abcdef0123456789abcdef", &[dir.path().to_path_buf()])
         });
         let normalized = normalizers::reconcile_waiting_question(normalized, || {
             crate::services::transcript_reader::adapters::mcode::waiting_user_question(
@@ -242,10 +231,7 @@ fn minimax_stop_waits_for_pending_foreground_call() {
         "session_id":"mvs_0123456789abcdef0123456789abcdef", "cwd":"repo"});
     let normalize = || {
         normalizers::normalize(Some(&stop), "mcode", |_| {
-            crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks(
-                "mvs_0123456789abcdef0123456789abcdef",
-                dir.path(),
-            )
+            crate::services::transcript_reader::adapters::mcode::count_pending_background_tasks_for_spawn("mvs_0123456789abcdef0123456789abcdef", &[dir.path().to_path_buf()])
         })
         .classified
     };
