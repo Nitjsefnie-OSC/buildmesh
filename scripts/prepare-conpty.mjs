@@ -1,7 +1,7 @@
 // Keep the DLL and console host from one verified Microsoft package. The Windows
 // inbox host can flush synchronized-update markers before its rendered output.
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -54,6 +54,14 @@ export async function stageRuntime(extracted, rustArch, destinations) {
   }
 }
 
+export async function restorePackageTimes(folder) {
+  const { atime, mtime } = await stat(join(folder, 'conpty.dll'));
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (entry.isDirectory()) await utimes(join(folder, entry.name), atime, mtime);
+  }
+  await utimes(folder, atime, mtime);
+}
+
 async function prepare(rustArch, profileDir) {
   packageFiles(rustArch);
   const cache = join(root, 'src-tauri/target/conpty', VERSION);
@@ -87,6 +95,7 @@ async function prepare(rustArch, profileDir) {
     });
     const resources = join(root, 'src-tauri/conpty/runtime');
     await stageRuntime(extracted, rustArch, [resources, profileDir, join(profileDir, 'deps')]);
+    await restorePackageTimes(resources);
     const arch = { x86_64: 'x64', aarch64: 'arm64', x86: 'x86' }[rustArch];
     await copyChanged(join(extracted, `runtimes/win-${arch}/lib/uap10.0/conpty.lib`), join(profileDir, 'conpty.lib'));
   } finally {

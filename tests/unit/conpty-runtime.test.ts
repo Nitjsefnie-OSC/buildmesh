@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { packageFiles, stageRuntime, verifyPackage } from '../../scripts/prepare-conpty.mjs';
+import { packageFiles, restorePackageTimes, stageRuntime, verifyPackage } from '../../scripts/prepare-conpty.mjs';
 
 const scratch: string[] = [];
 afterEach(async () => {
@@ -51,6 +51,21 @@ describe('Windows ConPTY distribution', () => {
     await writeFile(join(extracted, `runtimes/win-${dllArch}/native/conpty.dll`), 'incomplete update');
     await expect(stageRuntime(extracted, rustArch, destinations)).rejects.toThrow();
     expect(await readFile(dll, 'utf8')).toBe(`dll-${dllArch}`);
+  });
+
+  it('leaves nothing in the bundle folder newer than the package, so Cargo does not recompile the crate', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'buildmesh-conpty-'));
+    scratch.push(dir);
+    const packaged = new Date('2024-01-02T03:04:06Z');
+    for (const arch of ['x86', 'x64', 'arm64']) await mkdir(join(dir, arch));
+    for (const file of ['conpty.dll', 'x64/OpenConsole.exe']) {
+      await writeFile(join(dir, file), file);
+      await utimes(join(dir, file), packaged, packaged);
+    }
+    await restorePackageTimes(dir);
+    for (const path of ['', ...await readdir(dir, { recursive: true })]) {
+      expect((await stat(join(dir, path))).mtimeMs, path || 'the folder itself').toBe(packaged.getTime());
+    }
   });
 
   it('packages the runtime beside the executable on Windows only', async () => {
