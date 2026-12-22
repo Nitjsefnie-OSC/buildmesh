@@ -35,7 +35,7 @@ launch whose final event has no usage writes no line.
 
 `companion-eval.mjs` runs six short requests against a simulated fleet through
 your Claude Code login, and the calls count against your account. One repetition
-of one variant cost between $0.21 and $0.75 at the prices above. It reads the
+of one variant cost between $0.19 and $0.75 at the prices above. It reads the
 tool catalog and the Relay brief from the Rust source, but the message layout is
 a copy of `companion/dialogue.rs`: change both together. Each run carries a
 random value, because a repeated prompt would hit the cache of the earlier run
@@ -55,16 +55,16 @@ restart.
 
 ## Companion results
 
-Six tasks, four runs of each per variant, 22 December 2026, Claude Code 2.1.355
-with its default model. The first three runs used a prototype of the script with a
-shorter Relay brief. Every run passed its check.
+Six tasks, two runs of each per variant, 22 December 2026, Claude Code 2.1.355
+with its default model. The script removed the same environment variables as a
+Buildmesh launch. All 48 runs passed their checks.
 
 | Variant | Passed | Cost per task | Steps | Change |
 |---|---|---|---|---|
-| One process per step (before) | 24/24 | $0.114 | 3.25 | |
-| One process per task (now) | 24/24 | $0.057 | 3.75 | −50% |
-| with `companion-system-prompt` | 24/24 | $0.040 | 3.63 | −65% |
-| with both Companion experiments | 24/24 | $0.035 | 3.75 | −69% |
+| One process per step (before) | 12/12 | $0.119 | 3.17 | |
+| One process per task (now) | 12/12 | $0.063 | 3.50 | −47% |
+| with `companion-system-prompt` | 12/12 | $0.038 | 3.67 | −68% |
+| with both Companion experiments | 12/12 | $0.031 | 3.58 | −74% |
 
 The checks are easy enough that every variant passes, so they show no large
 regression and cannot show a small one. The extra steps in the new layout are

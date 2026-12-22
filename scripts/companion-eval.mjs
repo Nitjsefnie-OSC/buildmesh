@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const USAGE = `Usage: node scripts/companion-eval.mjs [options]
@@ -13,6 +14,8 @@ login. Every task makes several model calls that count against your account.
                     live+system+compact (default oneshot,live)
   --reps N          Runs of each task per variant (default 1)
   --model NAME      Model passed to Claude Code (default: its own default)
+  --claude PATH     Claude Code executable (default: claude on PATH; on Windows
+                    this must be claude.exe, not the claude.cmd script)
   --json            Print every run as JSON
 `;
 const source = name => readFileSync(new URL(`../src-tauri/src/companion/${name}`, import.meta.url), 'utf8');
@@ -81,32 +84,73 @@ const tasks = {
   dig: ['what has csv-export actually done so far, and does alpha have any open prs?', (acted, answer) => /58/.test(answer) && /88/.test(answer)],
 };
 
-const common = ['--print', '--no-session-persistence', '--tools=', '--disallowedTools=mcp__*', '--verbose', '--output-format', 'stream-json'];
-class Claude {
-  constructor(directory, args) {
-    const { CLAUDE_CODE_REMOTE: _, ...env } = process.env;
-    this.child = spawn('claude', [...common, ...args], { cwd: directory, env, stdio: ['pipe', 'pipe', 'ignore'], shell: process.platform === 'win32' });
+const constants = (text, pattern, what) => [...extract(text, pattern, what).matchAll(/"([A-Z_]+)"/g)].map(match => match[1]);
+const removedEnv = [
+  'CLAUDE_CODE_REMOTE',
+  ...constants(source('../agent/provider/mod.rs'), /pub const CLAUDE_BACKEND_ENV_VARS: &\[&str\] = &\[([\s\S]*?)\];/, 'the backend variables'),
+  ...constants(source('../agent/spawn_environment.rs'), /pub const CLAUDE_SESSION_MARKER_ENV_VARS: &\[&str\] = &\[([\s\S]*?)\];/, 'the session markers'),
+  ...constants(source('../agent/background.rs'), /for key in \[([\s\S]*?)\] \{\s*cmd\.env_remove/, 'the node variables'),
+];
+const common = ['--print', '--no-session-persistence', '--tools=', '--disallowedTools=mcp__*'];
+const LIVE = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+const ONESHOT = ['--output-format', 'json'];
+
+export class Claude {
+  constructor(directory, args, { command = ['claude'], timeout = 180_000, grace = 5_000 } = {}) {
+    const removed = new Set(removedEnv);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !removed.has(key.toUpperCase())));
+    this.child = spawn(command[0], [...command.slice(1), ...common, ...args], { cwd: directory, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32' });
+    this.failure = null;
+    this.closed = new Promise(resolve => {
+      this.child.once('close', resolve);
+      this.child.once('error', error => { this.failure = new Error(`Cannot start ${command[0]}: ${error.message}. Pass the path of the Claude Code executable with --claude`); resolve(); });
+    });
+    this.child.stdin.on('error', () => {});
     this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
+    this.timeout = timeout;
+    this.grace = grace;
     this.cost = 0;
   }
   async ask(text) {
     this.child.stdin.write(text);
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`No answer within ${this.timeout / 1000} seconds`)), this.timeout); });
+    try { return await Promise.race([this.answer(), late]); } finally { clearTimeout(timer); }
+  }
+  async answer() {
     for (;;) {
       const { value, done } = await this.lines.next();
-      if (done) throw new Error('Claude Code exited without a result');
-      let event;
-      try { event = JSON.parse(value); } catch { continue; }
-      if (event.type !== 'result') continue;
+      if (done) { await this.closed; throw this.failure ?? new Error('Claude Code exited without a result'); }
+      let output;
+      try { output = JSON.parse(value); } catch { continue; }
+      const event = [output].flat().find(entry => entry?.type === 'result');
+      if (!event) continue;
       if (event.is_error) throw new Error(event.result ?? 'Claude Code reported an error');
       const cost = event.total_cost_usd - this.cost;
       this.cost = event.total_cost_usd;
       return { text: event.result, usage: event.usage, cost };
     }
   }
-  end() { this.child.stdin.end(); }
+  async stop() {
+    this.child.stdin.end();
+    if (await this.closedWithin(this.grace)) return;
+    this.killTree();
+    await this.closedWithin(this.grace);
+    this.child.stdout.destroy();
+  }
+  async closedWithin(limit) {
+    let timer;
+    const late = new Promise(resolve => { timer = setTimeout(() => resolve(false), limit); });
+    try { return await Promise.race([this.closed.then(() => true), late]); } finally { clearTimeout(timer); }
+  }
+  killTree() {
+    if (!this.child.pid) return;
+    if (process.platform === 'win32') { spawnSync('taskkill.exe', ['/PID', String(this.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10_000 }); return; }
+    try { process.kill(-this.child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+  }
 }
 
-async function run(task, variant, model) {
+export async function run(task, variant, model, options) {
   const [question, passes] = tasks[task];
   const live = variant.startsWith('live');
   const system = variant.includes('system');
@@ -118,18 +162,24 @@ async function run(task, variant, model) {
   const acted = [];
   const totals = { steps: 0, usd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   const began = Date.now();
-  let process_;
+  let claude;
   let answer = '';
   let failure = null;
   try {
     if (live) {
       if (system) { writeFileSync(join(directory, 'system.txt'), role + catalog); args.push('--system-prompt-file', join(directory, 'system.txt')); }
-      process_ = new Claude(directory, ['--input-format', 'stream-json', ...args]);
+      claude = new Claude(directory, [...LIVE, ...args], options);
     }
     for (let step = 0; step < 24; step += 1) {
       let reply;
-      if (live) reply = await process_.ask(event(step ? JSON.stringify(history.at(-1)) : opening()));
-      else { const once = new Claude(directory, args); const prompt = opening(); const pending = once.ask(prompt); once.end(); reply = await pending; }
+      if (live) reply = await claude.ask(event(step ? JSON.stringify(history.at(-1)) : opening()));
+      else {
+        claude = new Claude(directory, [...ONESHOT, ...args], options);
+        const pending = claude.ask(opening());
+        claude.child.stdin.end();
+        reply = await pending;
+        await claude.stop();
+      }
       totals.steps += 1;
       totals.usd += reply.cost;
       totals.input += reply.usage.input_tokens;
@@ -142,19 +192,19 @@ async function run(task, variant, model) {
       history.push({ role: 'assistant', content: reply.text }, { role: 'tool', content: variant.includes('compact') ? compact(result) : result });
     }
   } catch (error) { failure = error.message; } finally {
-    process_?.end();
-    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await claude?.stop();
+    try { rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (error) { console.error(`Could not remove ${directory}: ${error.message}`); }
   }
   return { task, variant, passed: !failure && Boolean(passes(acted, answer)), failure, seconds: (Date.now() - began) / 1000, ...totals, acted, answer };
 }
 
-const { values } = parseArgs({ options: { variants: { type: 'string', default: 'oneshot,live' }, reps: { type: 'string', default: '1' }, model: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } });
-if (values.help) console.log(USAGE);
-else {
+async function main() {
+  const { values } = parseArgs({ options: { variants: { type: 'string', default: 'oneshot,live' }, reps: { type: 'string', default: '1' }, model: { type: 'string' }, claude: { type: 'string', default: 'claude' }, json: { type: 'boolean' }, help: { type: 'boolean' } } });
+  if (values.help) { console.log(USAGE); return; }
   const variants = values.variants.split(',');
   const queue = variants.flatMap(variant => Array.from({ length: Number(values.reps) }, () => Object.keys(tasks).map(task => [task, variant])).flat());
   const runs = [];
-  await Promise.all(Array.from({ length: 6 }, async () => { for (let job = queue.shift(); job; job = queue.shift()) runs.push(await run(...job, values.model)); }));
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let job = queue.shift(); job; job = queue.shift()) runs.push(await run(...job, values.model, { command: [values.claude] })); }));
   if (values.json) console.log(JSON.stringify(runs, null, 2));
   else {
     console.log('| Variant | Passed | $/task | Steps | Cache write | Cache read | Output | Seconds |\n|---|---|---|---|---|---|---|---|');
@@ -166,3 +216,5 @@ else {
     for (const row of runs.filter(row => !row.passed)) console.log(`FAILED ${row.variant} ${row.task}: ${row.failure ?? row.answer.slice(0, 200)}`);
   }
 }
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

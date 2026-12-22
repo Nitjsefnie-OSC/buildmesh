@@ -67,7 +67,7 @@ const AGENT_TEST_IGNORES = [
   '^docs/(?!agents/self-review\\.md$)',
   '^src/',
   '^android/',
-  '^src-tauri/(?!Cargo\\.(?:toml|lock)$|tauri\\.conf\\.json$|build(?:_support)?\\.rs$|dev-app\\.cargo\\.toml$|\\.cargo/|proc-macros/)',
+  '^src-tauri/(?!Cargo\\.(?:toml|lock)$|tauri\\.conf\\.json$|build(?:_support)?\\.rs$|dev-app\\.cargo\\.toml$|\\.cargo/|proc-macros/|src/(?:companion/(?:runner|tools)|agent/(?:background|spawn_environment|provider/mod)|commands/circuit)\\.rs$)',
   '^(?:README|CONTEXT|CLAUDE|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)\\.md$',
   '^eslint\\.config\\.js$',
   '^tsconfig[^/]*\\.json$',

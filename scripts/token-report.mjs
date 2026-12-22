@@ -125,6 +125,12 @@ export function attribute(requests, weights, counted = new Set()) {
   return cost;
 }
 
+export function parseWeights(text) {
+  const weights = { ...DEFAULT_WEIGHTS, ...JSON.parse(text ?? '{}') };
+  if (Object.keys(weights).length !== Object.keys(DEFAULT_WEIGHTS).length || Object.values(weights).some(weight => !Number.isFinite(weight) || weight < 0)) throw new Error(`--weights accepts nonnegative numbers for ${Object.keys(DEFAULT_WEIGHTS).join(', ')}`);
+  return weights;
+}
+
 function transcripts(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -186,8 +192,7 @@ function main() {
   if (values.help) { console.log(USAGE); return; }
   const days = Number(values.since);
   if (!Number.isFinite(days) || days <= 0) throw new Error('--since must be a positive number of days');
-  const weights = { ...DEFAULT_WEIGHTS, ...JSON.parse(values.weights ?? '{}') };
-  if (Object.keys(weights).length !== Object.keys(DEFAULT_WEIGHTS).length || Object.values(weights).some(weight => !(weight >= 0))) throw new Error(`--weights accepts nonnegative numbers for ${Object.keys(DEFAULT_WEIGHTS).join(', ')}`);
+  const weights = parseWeights(values.weights);
   const cutoff = Date.now() - days * 86_400_000;
   const sessions = transcripts(values.dir).flatMap(path => {
     const session = { ...readSession(readFileSync(path, 'utf8')), subagent: /[\\/]subagents[\\/]/.test(path) || basename(path).startsWith('agent-') };

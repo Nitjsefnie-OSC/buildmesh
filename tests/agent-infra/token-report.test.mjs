@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { attribute, DEFAULT_WEIGHTS, readSession, report } from '../../scripts/token-report.mjs';
+import { attribute, DEFAULT_WEIGHTS, parseWeights, readSession, report } from '../../scripts/token-report.mjs';
 
 const usage = (read, written, output) => ({ input_tokens: 2, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: written, cache_creation: { ephemeral_1h_input_tokens: written } });
 const assistant = (id, counts, content) => ({ type: 'assistant', timestamp: new Date().toISOString(), message: { id, model: 'claude-x', usage: counts, content } });
@@ -64,6 +64,13 @@ test('a request copied into a forked session is counted once', () => {
   const forked = report([session(), session()]);
   assert.deepEqual(forked.tokens, one.tokens);
   assert.equal(forked.weightedTokens, one.weightedTokens);
+});
+
+test('weights must be nonnegative numbers for known billing types', () => {
+  assert.deepEqual(parseWeights(), DEFAULT_WEIGHTS);
+  assert.equal(parseWeights('{"output":4}').output, 4);
+  for (const value of ['null', 'true', '"1"', '[1]', '-1', '1e999']) assert.throws(() => parseWeights(`{"input":${value}}`), /nonnegative numbers/, value);
+  assert.throws(() => parseWeights('{"other":1}'), /nonnegative numbers/);
 });
 
 test('empty input has no division errors', () => {
