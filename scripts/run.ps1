@@ -30,26 +30,28 @@ $PanicEarlyLogPath = "$env:APPDATA\com.alond.buildmesh\logs\panic_early.log"
 
 function Get-RunningHub { @(Get-Process -Name 'buildmesh' -ErrorAction SilentlyContinue) }
 
+function Test-HubReplaceable {
+    return ((Get-RunningHub).Count -eq 0) -or $Now -or
+        (Wait-ForIdleAgents -DatabasePath $DatabasePath -Minutes $WaitMinutes)
+}
+
 function Stop-Hub {
-    if ((Get-RunningHub).Count -eq 0) { return $true }
-    if (-not $Now -and -not (Wait-ForIdleAgents -DatabasePath $DatabasePath -Minutes $WaitMinutes)) {
-        return $false
-    }
-    Write-Host "Stopping existing buildmesh..."
+    if ((Get-RunningHub).Count -eq 0) { return }
+    Write-Output "Stopping existing buildmesh..."
     # -ErrorAction SilentlyContinue: on a re-run the previous instance can exit
     # between Get-Process and Stop-Process. Under $ErrorActionPreference="Stop"
     # that race aborted the script before it ever launched (issue #2043).
     Get-RunningHub | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 1000
-    return $true
 }
 
 if (@(Get-RunningHub | ForEach-Object { $_.Path }) -contains $BuiltBinary) {
     Write-Output "The running hub was started from the build folder, so it has to stop before the build. Later runs build first."
-    if (-not (Stop-Hub)) {
+    if (-not (Test-HubReplaceable)) {
         Write-Output "ERROR: agents are still working; the hub was left running. Run again later, or use -Now to stop them."
         exit 1
     }
+    Stop-Hub
 }
 
 # 2. Build (frontend + Rust)
@@ -70,10 +72,11 @@ try {
     Write-Output "ERROR: could not copy the new build into place: $($_.Exception.Message)"
     exit 1
 }
-if (-not (Stop-Hub)) {
+if (-not (Test-HubReplaceable)) {
     Write-Output "ERROR: agents are still working; the hub was left running on the old build. Run again later, or use -Now to stop them."
     exit 1
 }
+Stop-Hub
 
 # 4. Record log position
 # Issue #2043 - the exit code must report the LAUNCH VERDICT and nothing else.

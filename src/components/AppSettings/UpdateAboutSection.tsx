@@ -86,9 +86,6 @@ export function UpdateAboutSection() {
   );
 }
 
-// Disabled while checking / downloading / installing / ready_to_restart
-// — a click during any of those phases would bump the seq guard and
-// orphan in-flight or staged work (finding 7, round-2 minor 4).
 function CheckButton({ state, onCheck }: { state: UpdatePhase; onCheck: () => void }) {
   const busy =
     state.kind === 'checking' ||

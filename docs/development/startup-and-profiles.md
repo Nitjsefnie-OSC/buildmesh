@@ -12,7 +12,7 @@ A losing claim is retried for a moment before it is treated as a second launch, 
 
 ## Rebuilding the hub you are working in
 
-`scripts\run.ps1` and `scripts/run.sh` replace a running stable hub with a build of the current checkout. The hub keeps working while the build runs, and a failed build leaves it running. Before stopping it, the script waits until no agent is mid-turn, for up to 30 minutes (`-WaitMinutes <n>` or `--wait-minutes <n>`), and prints the names it is waiting for. If agents are still busy at the deadline it exits 1 and leaves the hub alone. `-Now` or `--now` skips the wait and cuts agents off.
+`scripts\run.ps1` and `scripts/run.sh` replace a running stable hub with a build of the current checkout. The hub keeps working while the build runs, and a failed build leaves it running, except on Windows when the hub was started from the build folder (see below). Before stopping it, the script waits until no agent is mid-turn, for up to 30 minutes (`-WaitMinutes <n>` or `--wait-minutes <n>`, 1 to 1440), and prints the names it is waiting for. If agents are still busy at the deadline it exits 1 and leaves the hub alone. `-Now` or `--now` skips the wait and cuts agents off.
 
 "Mid-turn" means `running`, `awaiting_input`, `pending` or `spawning`. An open permission or question counts because resume does not bring it back, and an agent still being created counts because it has no session to resume yet. Plain terminals do not count. `scripts/wait-for-agents.mjs` reads this from the profile's database, opened read-only, and never treats a failed read as idle. The in-app updater applies the same rule through `MID_TURN_STATUSES` in `src/lib/exitGuard.ts`.
 
@@ -20,7 +20,7 @@ Run the script from a terminal outside Buildmesh. An agent that runs it inside t
 
 The agents are still restarted: their sessions resume, but dev servers and background tasks they started end with the hub. Circuits are not paused during the wait, so a hub that is constantly dispatching work may not have a quiet moment before the deadline.
 
-Windows locks a running executable, so the hub runs from a copy in `src-tauri\target\hub\a` or `\b` and each build goes into the free one. There are two fixed folders rather than one per build because Windows asks for a firewall rule per executable path. `Copy-HubBuild` copies the executable with the ConPTY library and console hosts it loads from its own folder, plus the `.pdb` that panic backtraces need. A hub started directly from `src-tauri\target\release` still has to stop before the build; the script says so.
+Windows locks a running executable, so the hub runs from a copy in `src-tauri\target\hub\a` or `\b` and each build goes into the free one. There are two fixed folders rather than one per build because Windows asks for a firewall rule per executable path. `Copy-HubBuild` copies the executable with the ConPTY library and console hosts it loads from its own folder, plus its license and the `.pdb` that panic backtraces need, after emptying the slot. It deletes the old executable first, so a slot whose hub is still running fails on the locked file before anything else is removed. A hub started directly from `src-tauri\target\release` still has to stop before the build, once its agents are between turns, so if that build fails no hub is running. The script says so.
 
 ## Two dev instances at once (issue #2345)
 

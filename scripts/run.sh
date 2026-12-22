@@ -14,8 +14,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$WAIT_MINUTES" in
-  '' | *[!0-9]*) echo "ERROR: --wait-minutes needs a whole number"; exit 1 ;;
+  '' | *[!0-9]* | ?????*) WAIT_MINUTES=0 ;;
 esac
+if [ "$WAIT_MINUTES" -lt 1 ] || [ "$WAIT_MINUTES" -gt 1440 ]; then
+  echo "ERROR: --wait-minutes needs a whole number from 1 to 1440"
+  exit 1
+fi
 
 BINARY="src-tauri/target/release/buildmesh"
 
@@ -59,7 +63,7 @@ if [ ! -f "$BINARY" ]; then
 fi
 
 if pgrep -f "$BINARY" > /dev/null 2>&1; then
-  if ! "$NOW" && ! node --no-warnings scripts/wait-for-agents.mjs --db "$DB_PATH" --minutes "$WAIT_MINUTES"; then
+  if [ "$NOW" != true ] && ! node --no-warnings scripts/wait-for-agents.mjs --db "$DB_PATH" --minutes "$WAIT_MINUTES"; then
     echo "ERROR: agents are still working; the hub was left running on the old build. Run again later, or use --now to stop them."
     exit 1
   fi

@@ -251,8 +251,13 @@ function Copy-HubBuild {
     if (-not $slot) { throw "both hub folders under $HubRoot are in use" }
 
     $null = New-Item -ItemType Directory -Force -Path $slot
+    $oldBinary = Join-Path $slot 'buildmesh.exe'
+    if (Test-Path -LiteralPath $oldBinary) { Remove-Item -LiteralPath $oldBinary -Force }
+    foreach ($stale in @(Get-ChildItem -LiteralPath $slot -Force)) {
+        Remove-Item -LiteralPath $stale.FullName -Recurse -Force
+    }
     $items = @(Get-ChildItem -LiteralPath $BuildDir -File |
-        Where-Object { $_.Name -in @('buildmesh.exe', 'buildmesh.pdb') -or $_.Extension -eq '.dll' })
+        Where-Object { $_.Name -in @('buildmesh.exe', 'buildmesh.pdb', 'conpty-LICENSE.txt') -or $_.Extension -eq '.dll' })
     $items += @(Get-ChildItem -LiteralPath $BuildDir -Directory |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'OpenConsole.exe') })
     foreach ($item in $items) {

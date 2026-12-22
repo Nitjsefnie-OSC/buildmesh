@@ -1,14 +1,8 @@
 import { Modal } from '../shared/Modal';
+import { UpdateAgentWatch } from './UpdateAgentWatch';
 import { useUpdateCheck, type UpdatePhase } from '../../hooks/useUpdateCheck';
 
 // Updater prompt (issue #1526).
-//
-// The previous `UpdatePrompt` had three states (visible / hidden /
-// installing) and no failure surface. The new one renders nothing for
-// `idle` / `checking` / `current` / `unreachable` (those are Settings >
-// About's concern, not a launched-app nag) and exposes a phase-aware
-// body for `available` / `downloading` / `installing` /
-// `ready_to_restart` / `failed`.
 //
 // State lives in `useUpdaterStore` — both this prompt and Settings >
 // About subscribe to the same store, so dismissing one surface leaves
@@ -57,10 +51,13 @@ export function UpdatePrompt() {
     state.kind === 'idle' ||
     state.kind === 'checking' ||
     state.kind === 'current' ||
-    state.kind === 'unreachable' ||
-    state.kind === 'waiting_for_agents'
+    state.kind === 'unreachable'
   ) {
     return null;
+  }
+
+  if (state.kind === 'waiting_for_agents') {
+    return <UpdateAgentWatch />;
   }
 
   if (state.kind === 'available') {
@@ -68,12 +65,15 @@ export function UpdatePrompt() {
   }
   if (state.kind === 'ready_to_install') {
     return (
-      <ReadyToInstallPrompt
-        phase={state}
-        onInstallNow={installNow}
-        onInstallWhenIdle={installWhenIdle}
-        onDismiss={dismiss}
-      />
+      <>
+        <UpdateAgentWatch />
+        <ReadyToInstallPrompt
+          phase={state}
+          onInstallNow={installNow}
+          onInstallWhenIdle={installWhenIdle}
+          onDismiss={dismiss}
+        />
+      </>
     );
   }
   if (installProgressHidden) {
@@ -218,7 +218,7 @@ function ReadyToInstallPrompt({
       <p className="text-micro text-text-secondary mb-3" aria-live="polite" data-testid="update-prompt-status">
         {midTurn.length > 0
           ? `Installing restarts Buildmesh and interrupts agents that are mid-turn: ${midTurn.join(', ')}.`
-          : `Installing restarts Buildmesh. No agent is mid-turn; ${activeCount} active session(s) will be reopened.`}
+          : `Installing restarts Buildmesh. No agent is mid-turn; ${activeCount - nonResumable.length} of ${activeCount} active session(s) will be reopened.`}
       </p>
       {nonResumable.length > 0 && (
         <p role="alert" className="text-micro text-status-warning mb-3">
@@ -251,7 +251,7 @@ function ReadyToInstallPrompt({
       </div>
       {midTurn.length > 0 && (
         <p className="mt-3 text-micro text-text-muted">
-          Update when agents finish restarts without asking again. You can cancel it in Settings &gt; About.
+          Update when agents finish restarts on its own, and asks again only if a new session could not be resumed. You can cancel it in Settings &gt; About.
         </p>
       )}
     </Modal>
