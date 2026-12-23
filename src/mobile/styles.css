@@ -605,39 +605,36 @@ button {
   overscroll-behavior: contain;
 }
 
-/* Pull-to-refresh indicator (#1377, post-review, round-2).
-   `usePullToRefresh` mirrors the current pull distance into the
-   `--pull-y` custom property at requestAnimationFrame cadence — never
-   into React state on every touchmove, so the indicator's translation
-   stays on the GPU compositor (no layout / no NodeList re-render at
-   60-120 Hz).
-
-   The indicator is `position: absolute` at the top of the list
-   scroller — it does NOT occupy space in the document flow, so the
-   list below it doesn't reflow during the drag. The translation is
-   `transform: translateY(var(--pull-y))` with `will-change: transform`,
-   which the browser handles entirely on the compositor thread; no main-
-   thread layout work per pixel.
-
-   `overflow: hidden` keeps the glyph clipped to its own box as the
-   indicator slides down (it would otherwise leak above the scroller).
-   The indicator only renders while `isPastThreshold || refreshing`
-   (NodeList) — when the gesture ends, React unmounts it and the rAF
-   loop clears `--pull-y` back to 0. */
+.pull-region {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+@property --pull-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.pull-region > .list-scroll,
+.pull-indicator {
+  --pull-y: inherit;
+  transform: translateY(var(--pull-y, 0px));
+  will-change: transform;
+}
 .pull-indicator {
   position: absolute;
-  top: 0;
+  bottom: 100%;
   left: 0;
   right: 0;
   height: 40px;
-  transform: translateY(var(--pull-y, 0px));
-  will-change: transform;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  z-index: 1;
 }
 
 /* --- Screens ------------------------------------------------------------ */
@@ -666,7 +663,7 @@ button {
 .sheet-wrap {
   position: absolute;
   inset: 0;
-  z-index: 100;
+  z-index: 350;
   display: flex;
   align-items: flex-end;
 }
@@ -734,7 +731,7 @@ button {
 
 .toast {
   position: absolute;
-  bottom: calc(16px + var(--safe-bottom));
+  bottom: calc(16px + var(--mobile-nav-height, var(--safe-bottom)));
   left: 16px;
   right: 16px;
   z-index: 300;
@@ -758,6 +755,25 @@ button {
 .toast.error {
   color: var(--red-strong);
   border-color: var(--red-border-soft);
+}
+.toast-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px -12px -12px 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-faint);
+  font-size: calc(18px * var(--mobile-text-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+}
+.toast.success .toast-dismiss,
+.toast.error .toast-dismiss {
+  color: inherit;
 }
 
 /* --- Loading dots --------------------------------------------------------- */
@@ -1655,8 +1671,6 @@ button:disabled {
 }
 /* Pull request details also fit long branch names and titles on a phone. */
 .mobile-pulls { min-width: 0; }
-/* A create-PR success toast may still be open when confirming the merge. */
-.mobile-pulls .sheet-wrap { z-index: 400; }
 .pulls-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pulls-heading h2 { flex: 1; font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); }
 .pull-request-card { padding: 16px; margin-block: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow-wrap: anywhere; }
@@ -1684,7 +1698,6 @@ button:disabled {
 .circuit-need p { color: var(--text); }
 .circuit-need ul { margin: 0 0 8px; padding-left: 18px; font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1)); color: var(--text-dim); }
 .circuit-report { white-space: pre-wrap; }
-.circuit-run .sheet-wrap { z-index: 400; }
 
 .filter-chips {
   display: flex;
