@@ -1238,7 +1238,8 @@ Code except:
   `mcode` uses (`/v1/api/openplatform/coding_plan/remains`). `mcode` also sends
   `X-Group-Id`, looked up from an endpoint that accepts only requests signed by
   the MiniMax client; Buildmesh does not imitate that signature and omits the
-  header. A reading with a real account has not been checked. Tokens are never
+  header. The endpoint accepted two real
+  logins without it (2026-12-23). Tokens are never
   refreshed, because MiniMax rotates the refresh token and a second refresher
   would sign out a running agent; an expired one falls
   back to the last known reading, or shows the reason when there is none. With
