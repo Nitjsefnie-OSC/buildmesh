@@ -109,11 +109,14 @@ and of Companion's recent milestones.
 
 `repo_activity::check_repo` reads what changed in a Mesh's repository and writes
 `issue_opened`, `issue_closed`, `pr_opened` and `pr_closed` rows straight to
-Relay, not to the Channel, so none of them count as unread there. A merge keeps its one `pr_merged` row, promoted from the
-Channel card. Each row's `at` is GitHub's `created_at` or `closed_at`, so a late
-check still files it in the right place. Ids carry the number, and for a closing
-its time, so repeats change nothing and a second closing gets its own row. A row
-is left out of the unread count and of Companion's recent milestones.
+Relay, not to the Channel, so none of them count as unread there. Each row's
+`at` is GitHub's `created_at` or `closed_at`, so a late check still files it in
+the right place. Ids carry the number, and for a closing its time, so repeats
+change nothing and a second closing gets its own row. A row is left out of the
+unread count and of Companion's recent milestones.
+
+A merge has one `pr_merged` row, promoted from the Channel card. When the merge is
+credited to a node later, the credited card replaces that row.
 
 One request covers issues and pull requests: `GET /repos/{owner}/{repo}/issues`
 with `state=all`, oldest change first, `since` the start of the window. It carries
