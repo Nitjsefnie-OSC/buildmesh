@@ -225,6 +225,20 @@ fn cached_walk_caches_within_ttl_against_the_fake_server() {
 }
 
 #[test]
+fn cached_walk_marks_an_empty_github_list_as_github() {
+    let (base, _, handle) = fake_graphql_server(vec![(serde_json::json!([]), false, None)]);
+    let client = GitHubClient::for_test(&base, "fake-token").expect("client");
+
+    let feed = cached_walk_all_pr_pages(&PullsCache::new(), &client, "acme", "demo", "open")
+        .expect("walk");
+
+    handle.join().expect("server");
+    assert!(feed.items.is_empty());
+    let wire = serde_json::to_value(&feed).expect("feed serialises");
+    assert_eq!(wire["remote_state"], "github");
+}
+
+#[test]
 fn cached_walk_single_flights_two_concurrent_callers() {
     let page1 = serde_json::Value::Array((1..=2).map(fake_node).collect::<Vec<_>>());
     let page2 = serde_json::Value::Array(vec![fake_node(3)]);

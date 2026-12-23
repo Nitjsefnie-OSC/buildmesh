@@ -73,7 +73,7 @@ const BACKEND_ISSUES: GitHubIssue[] = [
 /// response" and navigate to a bogus empty node.
 const LIST_ISSUES_PATH = /^\/api\/meshes\/1\/issues(\?|$)/;
 
-function mockListIssues(issues: GitHubIssue[]) {
+function mockListIssues(issues: GitHubIssue[], remote_state?: string) {
   const fn = vi.fn().mockImplementation(async (url: string) => {
     if (LIST_ISSUES_PATH.test(url)) {
       // Issue #2024 rank 6 — the route returns the feed wrapper
@@ -92,6 +92,7 @@ function mockListIssues(issues: GitHubIssue[]) {
             incomplete_reason: null,
             reported_total: null,
           },
+          remote_state,
         }),
       };
     }
@@ -255,6 +256,26 @@ describe("IssuesScreen", () => {
     expect(
       screen.getByText(/No open issues/),
     ).toBeTruthy();
+  });
+
+  it.each(["missing", "non_github"])("says the mesh has no GitHub remote when its origin is %s", async (remote_state) => {
+    mockListIssues([], remote_state);
+    render(<IssuesScreen mesh={mesh} visitId={1} onBack={noop} onSpawned={noop} />);
+
+    const expected = "No GitHub remoteIssues need a repository whose origin remote is on GitHub.";
+    expect((await screen.findByTestId("issues-empty")).textContent).toBe(expected);
+    await userEvent.type(screen.getByTestId("issues-filter"), "dark");
+    expect(screen.getByTestId("issues-empty").textContent).toBe(expected);
+  });
+
+  it.each([
+    ["github", "This mesh has no open GitHub issues."],
+    [undefined, "This mesh has no open GitHub issues, or no GitHub remote."],
+  ])("says there are no open issues when the feed's remote state is %s", async (remote_state, body) => {
+    mockListIssues([], remote_state);
+    render(<IssuesScreen mesh={mesh} visitId={1} onBack={noop} onSpawned={noop} />);
+
+    expect((await screen.findByTestId("issues-empty")).textContent).toBe(`No open issues${body}`);
   });
 
   it("surfaces a fetch error in the screen rather than going blank", async () => {

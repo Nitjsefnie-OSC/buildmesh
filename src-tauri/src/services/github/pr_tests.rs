@@ -102,7 +102,10 @@ fn github_feeds_report_unreadable_repository() {
 #[test]
 fn github_feeds_without_github_origin_remain_empty() {
     let _db = ensure_pr_blocking_db();
-    for origin in [None, Some("https://gitlab.com/example/repo.git")] {
+    for (origin, remote_state) in [
+        (None, "missing"),
+        (Some("https://gitlab.com/example/repo.git"), "non_github"),
+    ] {
         let (tmp, path) = init_repo_with_commit();
         if let Some(url) = origin {
             Repository::open(&path)
@@ -113,9 +116,21 @@ fn github_feeds_without_github_origin_remain_empty() {
         let mesh = db::create_mesh("non-github-feed", &path).unwrap();
         let issues = get_repo_issues_blocking(mesh.id).unwrap();
         let pulls = get_repo_pulls_blocking(mesh.id, "open".to_string(), None).unwrap();
+        let all_pulls = get_all_repo_pulls_blocking(mesh.id, "open".to_string()).unwrap();
         let counts = get_repo_open_counts_blocking(mesh.id).unwrap();
+        for feed in [
+            serde_json::to_value(&issues).unwrap(),
+            serde_json::to_value(&pulls).unwrap(),
+            serde_json::to_value(&all_pulls).unwrap(),
+        ] {
+            assert_eq!(
+                feed["remote_state"], remote_state,
+                "origin {origin:?}: {feed}"
+            );
+        }
         assert!(issues.items.is_empty());
         assert!(pulls.items.is_empty());
+        assert!(all_pulls.items.is_empty());
         assert!(counts.is_none());
         // A read that never happened has nothing to be incomplete about,
         // and must not render as a truncation warning.

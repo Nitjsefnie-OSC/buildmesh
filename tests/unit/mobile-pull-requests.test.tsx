@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PullRequestsScreen, { NodePullRequest } from '../../src/mobile/screens/PullRequests';
 import type { GitHubPullRequest } from '../../src/types/generated/GitHubPullRequest';
 import type { GitHubPullRequestFeed } from '../../src/types/generated/GitHubPullRequestFeed';
@@ -131,6 +131,44 @@ it('switches the mesh-level list between open and closed pull requests', async (
   fireEvent.click(screen.getByRole('button', { name: 'Open' }));
   expect(await screen.findByText('PR #42: Fix search')).toBeTruthy();
   expect(fetcher.mock.calls.some(([url]) => url === '/api/meshes/3/pulls?state=open')).toBe(true);
+});
+
+const meshPanel = (focusNumber?: number) =>
+  <PullRequestsScreen mesh={{ id: 3, name: 'Repository' } as Mesh} focusNumber={focusNumber} onBack={vi.fn()} onAuthFailed={vi.fn()} />;
+
+describe.each(['missing', 'non_github'])('with an origin that is %s', remote_state => {
+  beforeEach(() => { current = { ...feed([]), remote_state } as GitHubPullRequestFeed; });
+  const list = () => screen.getByRole('region', { name: 'Pull requests' }).textContent;
+  const expectNoRemote = async () => {
+    await waitFor(() => expect(list()).toContain('No GitHub remote'));
+    expect(list()).toContain('Pull requests need a repository whose origin remote is on GitHub.');
+    expect(list()).not.toMatch(/No (open|closed) pull request|PR #42 is not in|no current branch/);
+  };
+
+  it('says so in the open and closed lists', async () => {
+    render(meshPanel());
+    await expectNoRemote();
+    fireEvent.click(screen.getByRole('button', { name: 'Closed' }));
+    await expectNoRemote();
+  });
+
+  it('says so for a focused pull request', async () => {
+    render(meshPanel(42));
+    await expectNoRemote();
+  });
+
+  it.each(['feature/search', ''])('says so for a node on branch "%s"', async branch => {
+    fetcher.mockImplementation((url: string) => Promise.resolve(response(url.includes('/git/branch') ? { branch } : current)));
+    render(nodePanel());
+    await expectNoRemote();
+  });
+});
+
+it.each(['github', undefined])('reports an empty list when the feed\'s remote state is %s', async remote_state => {
+  current = { ...feed([]), remote_state } as GitHubPullRequestFeed;
+  render(meshPanel());
+  expect(await screen.findByText('No open pull requests in the returned results.')).toBeTruthy();
+  expect(screen.queryByText(/No GitHub remote/)).toBeNull();
 });
 
 it('keeps the newer poll result when an earlier request resolves later', async () => {
