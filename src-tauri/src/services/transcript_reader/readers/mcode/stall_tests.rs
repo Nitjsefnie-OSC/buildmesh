@@ -168,7 +168,7 @@ fn canonical_native_receipts_reconcile_pending_tasks_without_compatible_history(
     let launched = promoted.to_string();
     std::fs::write(&transcript, &launched).unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(1)
     );
     // Source text quoting a launch is not a native acknowledgement.
@@ -181,13 +181,13 @@ fn canonical_native_receipts_reconcile_pending_tasks_without_compatible_history(
         let lines = stream([launched.clone(), terminal, quoted.clone()]);
         std::fs::write(&transcript, &lines).unwrap();
         assert_eq!(
-            count_pending_background_tasks("mvs_owned", dir.path()),
+            count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
             Some(0)
         );
     }
     std::fs::write(&transcript, format!("{launched}\n{{partial")).unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         None
     );
     for invalid in [
@@ -197,7 +197,7 @@ fn canonical_native_receipts_reconcile_pending_tasks_without_compatible_history(
     ] {
         std::fs::write(&transcript, invalid.to_string()).unwrap();
         assert_eq!(
-            count_pending_background_tasks("mvs_owned", dir.path()),
+            count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
             None
         );
     }
@@ -206,7 +206,7 @@ fn canonical_native_receipts_reconcile_pending_tasks_without_compatible_history(
     std::fs::create_dir_all(&task_dir).unwrap();
     std::fs::write(task_dir.join("summary.txt"), "finished").unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(0)
     );
 }
@@ -275,7 +275,7 @@ fn a_failed_task_reported_only_by_the_host_finished_notice_is_settled() {
     ]);
     std::fs::write(&transcript, &lines).unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(0)
     );
     let launched = launched_background_tasks(&lines);
@@ -357,7 +357,7 @@ fn an_undated_finished_notice_settles_the_task_without_inventing_a_time() {
     let transcript = canonical_transcript(dir.path());
     std::fs::write(&transcript, &lines).unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(0)
     );
 }
@@ -493,7 +493,7 @@ fn a_finished_notice_leaves_other_running_tasks_pending() {
     let transcript = canonical_transcript(dir.path());
     std::fs::write(&transcript, &lines).unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(1)
     );
 }

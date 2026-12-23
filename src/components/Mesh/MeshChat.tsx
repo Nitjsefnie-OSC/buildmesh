@@ -423,7 +423,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
               <span aria-hidden className="animate-pulse text-accent-violet-strong">✦</span>
               <span role="status" className="text-accent-violet-strong">{confirmationOnCard ? 'Waiting for you to confirm or cancel the action above' : ownTask?.steps.slice(-1)[0] || 'Companion is working…'}</span>
               {ownTask?.confirmation && !confirmationOnCard && <button type="button" onClick={() => void useCompanionStore.getState().respond(true)}
-                className="min-h-6 rounded-md bg-accent-cyan px-2 text-meta font-semibold text-on-accent-cyan">Confirm action</button>}
+                className="min-h-6 rounded-md border border-transparent bg-accent-cyan/80 px-2 text-meta font-medium text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted">Confirm action</button>}
               <button type="button" onClick={() => void useCompanionStore.getState().cancel()}
                 className="min-h-6 rounded-md border border-border-default px-2 text-meta text-text-primary hover:bg-bg-card-hover">Cancel task</button>
             </div>}
@@ -490,7 +490,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
                           ? 'rounded-md bg-accent-violet/15 px-1.5 py-0.5 font-medium text-accent-violet-strong'
                           : 'rounded-md bg-bg-card-hover px-1.5 py-0.5 font-medium text-text-primary'}>{r.kind === 'assistant' ? '✦ Companion' : `@${r.name}`}</span>)}
                       </div>}
-                  <button type="submit" disabled={!canSend} className="min-h-6 rounded-md bg-accent-cyan px-4 py-1 text-meta font-semibold text-on-accent-cyan disabled:opacity-40">{sending ? 'Sending…' : 'Send'}</button>
+                  <button type="submit" disabled={!canSend} className="min-h-6 rounded-md border border-transparent bg-accent-cyan/80 px-4 py-1 text-meta font-medium text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted">{sending ? 'Sending…' : 'Send'}</button>
                 </div>
               </form>
             </div>

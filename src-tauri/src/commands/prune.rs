@@ -14,6 +14,7 @@ use crate::env::{active_node_branches, to_host_path};
 use crate::git::branches::{
     collect_prune_info, delete_branches_in_repo, path_is_active, reject_blocked,
 };
+use crate::git::worktree::WorktreeDeleteCheck;
 use crate::models::GitRepoPruneInfo;
 
 /// Discover all local branches, worktrees, and remote-tracking branches for
@@ -120,6 +121,23 @@ pub async fn delete_worktrees(worktree_paths: Vec<String>) -> Result<(), String>
         remove_worktrees(&worktree_paths)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn get_worktree_delete_checks(
+    worktree_paths: Vec<String>,
+) -> Result<Vec<WorktreeDeleteCheck>, String> {
+    crate::commands::run_blocking("get_worktree_delete_checks", move || {
+        Ok(worktree_delete_checks(&worktree_paths))
+    })
+    .await
+}
+
+fn worktree_delete_checks(worktree_paths: &[String]) -> Vec<WorktreeDeleteCheck> {
+    worktree_paths
+        .iter()
+        .map(|path| crate::git::worktree::delete_check(path))
+        .collect()
 }
 
 fn remove_worktrees(worktree_paths: &[String]) -> Result<(), String> {

@@ -446,7 +446,6 @@ export const reorderSpawnConfigurations = async (
   }
 };
 
-// ----- Harness Logins (additional Codex sign-ins) -------------------------
 import type { HarnessLogin } from '../../types/generated/HarnessLogin';
 import type { HarnessLoginRef } from '../../types/generated/HarnessLoginRef';
 import type { HarnessLoginStatus } from '../../types/generated/HarnessLoginStatus';
@@ -455,10 +454,9 @@ import type { MeterLogin } from '../../types/generated/MeterLogin';
 
 export type { HarnessLogin, HarnessLoginRef, HarnessLoginStatus, SignInState, MeterLogin };
 
-/** The default Codex login first, then every additional one. */
 export const listHarnessLogins = () => _invoke<HarnessLoginStatus[]>('list_harness_logins');
-export const addHarnessLogin = (label: string) =>
-  _invoke<HarnessLogin>('add_harness_login', { label });
+export const addHarnessLogin = (harnessId: string, label: string) =>
+  _invoke<HarnessLogin>('add_harness_login', { harnessId, label });
 export const renameHarnessLogin = (id: string, label: string) =>
   _invoke<HarnessLogin>('rename_harness_login', { id, label });
 export const removeHarnessLogin = async (id: string): Promise<void> => {
@@ -469,11 +467,10 @@ export const removeHarnessLogin = async (id: string): Promise<void> => {
     setProviderListPromise(null);
   }
 };
-/** Runs `codex login` for one login; poll `listHarnessLogins` for progress. */
-export const startHarnessLoginSignIn = (id: string) =>
-  _invoke<SignInState>('start_harness_login_sign_in', { id });
-export const cancelHarnessLoginSignIn = (id: string) =>
-  _invoke<void>('cancel_harness_login_sign_in', { id });
+export const startHarnessLoginSignIn = (harnessId: string, id: string) =>
+  _invoke<SignInState>('start_harness_login_sign_in', { harnessId, id });
+export const cancelHarnessLoginSignIn = (harnessId: string, id: string) =>
+  _invoke<void>('cancel_harness_login_sign_in', { harnessId, id });
 
 import type { OpenCodeWorkspace } from '../../types/generated/OpenCodeWorkspace';
 import type { OpenCodeDeviceFlowStart } from '../../types/generated/OpenCodeDeviceFlowStart';

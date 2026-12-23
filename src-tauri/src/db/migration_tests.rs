@@ -3317,6 +3317,28 @@ fn a_database_without_relay_gets_it_on_the_next_launch() {
 }
 
 #[test]
+fn a_relay_from_before_issue_rows_gains_the_column_and_keeps_its_messages() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::init_schema(&conn).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE relay_messages DROP COLUMN issue;
+         INSERT INTO relay_messages (message_id, category, author, kind, text, at)
+         VALUES ('kept', 'pr_merged', 'fix-login', 'node', 'Merged', 2);",
+    )
+    .expect("a Relay from before issue rows existed");
+
+    for _ in 0..2 {
+        crate::db::init_schema(&conn).unwrap();
+        let kept: (String, Option<String>) = conn
+            .query_row("SELECT message_id, issue FROM relay_messages", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(kept, ("kept".to_string(), None));
+    }
+}
+
+#[test]
 fn a_room_from_before_action_cards_gains_the_column_and_keeps_its_messages() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::db::init_schema(&conn).unwrap();

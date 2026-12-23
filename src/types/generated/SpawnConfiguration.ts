@@ -7,7 +7,6 @@ import type { ResolvedLaunchPlan } from "./ResolvedLaunchPlan";
  */
 export type SpawnConfiguration = { id: string, name: string, spawn_option_id: string, harness_id?: string, provider_route_id?: string, model: string | null, effort: string | null, extra_args: string | null, agent?: string, generated?: GeneratedLaunch, resolved?: ResolvedLaunchPlan, 
 /**
- * Harness Login this configuration always launches with (Codex only).
  * Absent means the login picked in the spawn menu, else the default.
  */
 login_id?: string, };

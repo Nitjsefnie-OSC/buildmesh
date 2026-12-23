@@ -135,7 +135,7 @@ export default function Connect({ onConnected, notice }: Props) {
         <p
           data-testid="connect-notice"
           style={{
-            color: "var(--amber)",
+            color: "var(--amber-strong)",
             fontSize: textSize(12),
             textAlign: "center",
             maxWidth: 320,
@@ -176,7 +176,7 @@ export default function Connect({ onConnected, notice }: Props) {
         {error && (
           <span
             data-testid="connect-error"
-            style={{ color: "var(--red)", fontSize: textSize(12) }}
+            style={{ color: "var(--red-strong)", fontSize: textSize(12) }}
           >
             {error}
           </span>

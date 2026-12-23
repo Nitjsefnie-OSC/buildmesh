@@ -30,6 +30,10 @@ function iconOf({ category, resolvedAt, message }: RelayMessage): RelayIconKind 
     case 'blocked': return resolvedAt === undefined ? 'waiting' : 'asked';
     case 'failed': return 'failed';
     case 'pr_merged': return 'merged';
+    case 'pr_opened': return 'pr_opened';
+    case 'pr_closed': return 'pr_closed';
+    case 'issue_opened': return 'issue_opened';
+    case 'issue_closed': return 'issue_closed';
     case 'circuit_outcome': return message.circuit?.state === 'failed' ? 'failed' : 'circuit';
     case 'companion':
     case 'action': return message.kind === 'user' ? 'you' : 'companion';
@@ -100,21 +104,35 @@ function CompanionAnswer({ entry }: { entry: RelayMessage }) {
   </div>;
 }
 
+function issueVerb({ category, issue }: RelayMessage): string {
+  if (category === 'issue_opened') return 'Opened issue';
+  if (issue?.stateReason === 'not_planned') return 'Closed as not planned';
+  return issue?.stateReason === 'duplicate' ? 'Closed as a duplicate' : 'Closed issue';
+}
+
+function pullRequestVerb({ category, message }: RelayMessage): string {
+  if (category === 'pr_opened') return message.pr?.draft ? 'Opened draft PR' : 'Opened PR';
+  return category === 'pr_closed' ? 'Closed without merging' : 'Merged';
+}
+
+function GitHubLine({ verb, noun, item }: { verb: string; noun: string; item: { number: number; url: string; title: string } }) {
+  return <p className="flex min-w-0 items-baseline gap-1 text-text-secondary">
+    <span className="shrink-0">{verb}</span>
+    <SafeLink url={item.url} external title={`Open ${noun} #${item.number} on GitHub`}
+      className="min-w-0 truncate text-text-primary underline decoration-border-strong underline-offset-2 hover:decoration-text-secondary">
+      #{item.number} {item.title}
+    </SafeLink>
+  </p>;
+}
+
 function contentOf(props: RelayRowProps): ReactNode {
   const { entry, decisions } = props;
   const { category, message } = entry;
   if (message.action) return <ActionLine entry={entry} decisions={decisions} />;
   if (category === 'companion' && message.kind !== 'user') return <CompanionAnswer entry={entry} />;
   if (message.circuit) return <RunLine entry={entry} />;
-  if (message.pr) {
-    return <p className="flex min-w-0 items-baseline gap-1 text-text-secondary">
-      <span className="shrink-0">Merged</span>
-      <SafeLink url={message.pr.url} external title={`Open pull request #${message.pr.number} on GitHub`}
-        className="min-w-0 truncate text-text-primary underline decoration-border-strong underline-offset-2 hover:decoration-text-secondary">
-        #{message.pr.number} {message.pr.title}
-      </SafeLink>
-    </p>;
-  }
+  if (entry.issue) return <GitHubLine verb={issueVerb(entry)} noun="issue" item={entry.issue} />;
+  if (message.pr) return <GitHubLine verb={pullRequestVerb(entry)} noun="pull request" item={message.pr} />;
   if (category === 'needs_you') {
     const offered = new Set((message.choices ?? []).map(choice => `- ${choice}`));
     const question = message.text.split('\n').filter(line => !offered.has(line)).join('\n');

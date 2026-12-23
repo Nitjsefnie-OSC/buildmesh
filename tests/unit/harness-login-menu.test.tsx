@@ -191,11 +191,24 @@ describe('the Codex login submenu', () => {
     expect(within(menu).queryByRole('button', { name: 'Spare configurations' })).toBeNull();
   });
 
-  it('flags a login signed in to the same ChatGPT account as another', async () => {
+  it('flags a login signed in to the same account as another', async () => {
     vi.mocked(api.listHarnessLogins).mockResolvedValue([DEFAULT, { ...WORK, same_account_as: 'Default' }]);
     render(<GroupedProviderMenu providers={[codex]} onSelect={vi.fn()} />);
     const menu = await openLogins();
-    expect(within(menu).getByRole('menuitem', { name: /^Work/ }).textContent).toContain('Same ChatGPT account as Default');
+    expect(within(menu).getByRole('menuitem', { name: /^Work/ }).textContent).toContain('Same account as Default');
+  });
+
+  it('asks only for a harness that has more than one login of its own', async () => {
+    const mcode: SpawnOption = { ...codex, id: 'mcode', label: 'MiniMax Code', harness_id: 'mcode', group_key: 'mcode', capabilities: HARNESS_CAPABILITIES.mcode };
+    const minimax = (id: string, label: string) => login(id, label, { harness_id: 'mcode' });
+    vi.mocked(api.listHarnessLogins).mockResolvedValue([DEFAULT, minimax('default', 'Default'), minimax('team', 'Team')]);
+    const onSelect = vi.fn();
+    render(<GroupedProviderMenu providers={[codex, mcode]} onSelect={onSelect} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'MiniMax Code logins' }));
+    expect(screen.queryByRole('button', { name: 'Codex logins' })).toBeNull();
+    const menu = await screen.findByRole('menu', { name: 'MiniMax Code logins' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Team/ }));
+    expect(onSelect).toHaveBeenCalledWith('mcode', false, undefined, 'team');
   });
 
   it('walks in and out with the arrow keys', async () => {

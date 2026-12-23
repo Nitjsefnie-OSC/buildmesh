@@ -88,6 +88,7 @@ fn promoted(mesh_id: i64, message: &RoomMessage, category: RelayCategory) -> Rel
         mesh_id: Some(mesh_id),
         source_message_id: Some(message.id.clone()),
         resolved_at: None,
+        issue: None,
         message: RoomMessage {
             id: promoted_id(mesh_id, &message.id),
             ..message.clone()
@@ -161,6 +162,7 @@ pub(crate) fn observe_circuit_run(run_id: i64, at: i64) -> Result<Vec<RelayMessa
         mesh_id: Some(run.mesh_id),
         source_message_id: None,
         resolved_at: None,
+        issue: None,
         message: RoomMessage {
             id,
             author: "Circuits".to_string(),
@@ -339,7 +341,13 @@ pub fn record(
     Ok(stored)
 }
 
-fn line(id: String, author: &str, kind: RoomMessageKind, text: String, at: i64) -> RoomMessage {
+pub(crate) fn line(
+    id: String,
+    author: &str,
+    kind: RoomMessageKind,
+    text: String,
+    at: i64,
+) -> RoomMessage {
     RoomMessage {
         id,
         author: author.to_string(),
@@ -360,13 +368,18 @@ fn line(id: String, author: &str, kind: RoomMessageKind, text: String, at: i64) 
     }
 }
 
-fn entry(category: RelayCategory, mesh_id: Option<i64>, message: RoomMessage) -> RelayMessage {
+pub(crate) fn entry(
+    category: RelayCategory,
+    mesh_id: Option<i64>,
+    message: RoomMessage,
+) -> RelayMessage {
     RelayMessage {
         seq: 0,
         category,
         mesh_id,
         source_message_id: None,
         resolved_at: None,
+        issue: None,
         message,
     }
 }

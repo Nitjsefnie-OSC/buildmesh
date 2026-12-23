@@ -212,15 +212,6 @@ pub fn latest_pull_request_title(mesh_id: i64, node_id: i64) -> SqlResult<Option
     .optional()
 }
 
-pub fn meshes_with_open_pull_request_cards() -> SqlResult<Vec<i64>> {
-    let conn = read_conn()?;
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT mesh_id FROM mesh_room_messages WHERE substr(message_id, 1, 3) = 'pr/'",
-    )?;
-    let rows = stmt.query_map([], |row| row.get(0))?;
-    rows.collect()
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinishedCircuitRun {
     pub run_id: i64,
@@ -374,7 +365,7 @@ pub(crate) fn to_json<T: serde::Serialize>(value: &Option<T>) -> rusqlite::Resul
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
 }
 
-fn from_json<T: serde::de::DeserializeOwned>(
+pub(crate) fn from_json<T: serde::de::DeserializeOwned>(
     index: usize,
     value: Option<String>,
 ) -> rusqlite::Result<Option<T>> {

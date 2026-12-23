@@ -37,6 +37,7 @@ vi.mock('../../src/lib/tauri/agent', async (importOriginal) => {
 import { NodeCard } from '../../src/components/AgentNodeView/NodeCard';
 import { useToastStore } from '../../src/stores/toastStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
+import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 
 const realSpawnAgent = useAgentNodeStore.getState().spawnAgent;
@@ -98,6 +99,57 @@ describe('NodeCard status overlay', () => {
     });
     rerender(<NodeCard nodeId={5} isActive={false} onActivate={vi.fn()} />);
     expect(screen.queryByTestId('node-terminal-overlay')).toBeNull();
+  });
+
+  it.each([
+    ['Start fresh', 'lost' as const, null],
+    ['Resume', 'suspended' as const, 'sess-1'],
+  ])('%s activates the card and hands keyboard focus to its terminal', async (label, status, sessionId) => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn((id: number) => useAgentNodeStore.setState({ activeNodeId: id }));
+    useAgentNodeStore.setState({
+      nodesById: { 5: makeNode({ id: 5, status, cli_session_id: sessionId }) }, nodeIds: [5],
+    });
+    render(<NodeCard nodeId={5} isActive={false} onActivate={onActivate} />);
+
+    await user.click(screen.getByRole('button', { name: label }));
+
+    expect(onActivate).toHaveBeenLastCalledWith(5, false, undefined, true);
+  });
+
+  it('does not take focus back when the person moved elsewhere during the launch', async () => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn((id: number) => useAgentNodeStore.setState({ activeNodeId: id }));
+    let finish = () => {};
+    restartFreshAgentSpy.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    useAgentNodeStore.setState({
+      nodesById: { 5: makeNode({ id: 5, status: 'lost', cli_session_id: null }) }, nodeIds: [5],
+    });
+    render(<><NodeCard nodeId={5} isActive={false} onActivate={onActivate} /><input aria-label="Elsewhere" /></>);
+
+    await user.click(screen.getByRole('button', { name: 'Start fresh' }));
+    screen.getByLabelText('Elsewhere').focus();
+    await act(async () => { finish(); });
+
+    expect(onActivate).not.toHaveBeenCalledWith(5, false, undefined, true);
+  });
+
+  it('leaves another tab of the same card alone when the launch resolves', async () => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn((id: number) => useAgentNodeStore.setState({ activeNodeId: id }));
+    let finish = () => {};
+    restartFreshAgentSpy.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    useAgentNodeStore.setState({
+      nodesById: { 5: makeNode({ id: 5, status: 'lost', cli_session_id: null }) }, nodeIds: [5],
+    });
+    render(<NodeCard nodeId={5} isActive={false} onActivate={onActivate} />);
+
+    await user.click(screen.getByRole('button', { name: 'Start fresh' }));
+    act(() => { useNodeActivityStore.setState({ selections: { 5: { nodeId: 5, utility: true } } }); });
+    await act(async () => { finish(); });
+
+    expect(onActivate).not.toHaveBeenCalledWith(5, false, undefined, true);
+    act(() => { useNodeActivityStore.setState({ selections: {} }); });
   });
 
   it('renders error overlay with captured failure message while keeping terminal mounted', async () => {

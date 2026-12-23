@@ -79,87 +79,60 @@ pub fn git_command() -> Command {
 fn git_program() -> std::ffi::OsString {
     if cfg!(windows) {
         if let Some(resolved) = crate::agent::detection::resolve_spawn_binary("git") {
-            let alternatives = std::iter::once_with(|| {
-                windows_git_candidates(crate::agent::detection::enriched_search_dirs(), &|name| {
-                    std::env::var_os(name)
-                })
-            })
-            .flatten();
-            return select_windows_git(resolved, alternatives, &|path| path.is_file())
+            return prefer_native_git(resolved, native_git_candidates(), &|path| path.is_file())
                 .into_os_string();
         }
     }
     std::ffi::OsString::from("git")
 }
 
-fn windows_git_candidates(
-    search_dirs: Vec<std::path::PathBuf>,
-    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
-) -> Vec<std::path::PathBuf> {
-    let install_parents = [
-        env("ProgramW6432").map(std::path::PathBuf::from),
-        env("ProgramFiles").map(std::path::PathBuf::from),
-        env("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("Programs")),
-        env("ProgramFiles(x86)").map(std::path::PathBuf::from),
-    ];
-    search_dirs
+fn native_git_candidates() -> Vec<std::path::PathBuf> {
+    let on_path = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .unwrap_or_default()
         .into_iter()
-        .chain(
-            install_parents
-                .into_iter()
-                .flatten()
-                .map(|parent| parent.join("Git").join("cmd")),
-        )
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("git.exe"))
-        .collect()
+        .map(|dir| dir.join("git.exe"));
+    let installed = [
+        ("ProgramFiles", "Git/cmd/git.exe"),
+        ("ProgramW6432", "Git/cmd/git.exe"),
+        ("LOCALAPPDATA", "Programs/Git/cmd/git.exe"),
+    ]
+    .into_iter()
+    .filter_map(|(base, git)| Some(std::path::PathBuf::from(std::env::var_os(base)?).join(git)));
+    on_path.chain(installed).collect()
 }
 
-fn select_windows_git(
-    resolved: std::path::PathBuf,
-    alternatives: impl IntoIterator<Item = std::path::PathBuf>,
-    is_file: &dyn Fn(&std::path::Path) -> bool,
-) -> std::path::PathBuf {
-    let preferred = prefer_native_git(resolved, is_file);
-    if !is_in_bin_of(&preferred, "usr") {
-        return preferred;
-    }
-    alternatives
-        .into_iter()
-        .filter(|git| is_file(git))
-        .map(|git| prefer_native_git(git, is_file))
-        .find(|git| !is_in_bin_of(git, "usr"))
-        .unwrap_or(preferred)
-}
-
-fn is_in_bin_of(git: &std::path::Path, prefix: &str) -> bool {
-    let mut dirs = git
-        .ancestors()
-        .skip(1)
-        .filter_map(std::path::Path::file_name);
-    let mut next_is = |expected: &str| {
-        dirs.next()
-            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(expected))
+fn is_msys_git(git: &std::path::Path) -> bool {
+    let named = |level: usize, names: &[&str]| {
+        git.ancestors()
+            .nth(level)
+            .and_then(std::path::Path::file_name)
+            .is_some_and(|name| {
+                names
+                    .iter()
+                    .any(|expected| name.to_string_lossy().eq_ignore_ascii_case(expected))
+            })
     };
-    next_is("bin") && next_is(prefix)
+    named(1, &["bin"]) && named(2, &["usr", "mingw64"])
 }
 
 fn prefer_native_git(
     git: std::path::PathBuf,
+    candidates: impl IntoIterator<Item = std::path::PathBuf>,
     is_file: &dyn Fn(&std::path::Path) -> bool,
 ) -> std::path::PathBuf {
-    if !is_in_bin_of(&git, "usr") && !is_in_bin_of(&git, "mingw64") {
+    if !is_msys_git(&git) {
         return git;
     }
-    let Some(root) = git.ancestors().nth(3) else {
-        return git;
-    };
-    let native = root.join("cmd").join("git.exe");
-    if is_file(&native) {
-        native
-    } else {
-        git
-    }
+    let sibling = git
+        .ancestors()
+        .nth(3)
+        .map(|root| root.join("cmd").join("git.exe"));
+    sibling
+        .into_iter()
+        .chain(candidates)
+        .find(|candidate| !is_msys_git(candidate) && is_file(candidate))
+        .unwrap_or(git)
 }
 
 /// Run a `Command` to completion with a wall-clock timeout. If the child

@@ -1131,11 +1131,13 @@ platform selection controls. The HTTP adapters forward explicit login choices
 through the desktop resolver. See [the phone Spawn Menu](mobile.md#the-phones-spawn-menu)
 and [Android screens](android.md#screens-and-ownership).
 
-## Harness Logins (more than one Codex subscription)
+## Harness Logins (more than one Codex or MiniMax Code subscription)
 
 Codex keeps one signed-in ChatGPT account per `CODEX_HOME` and writes refreshed
 tokens back to its `auth.json`, so swapping `auth.json` in place under a running
-agent is unsafe. A **Harness Login** is therefore a whole home folder.
+agent is unsafe. A **Harness Login** is therefore a whole home folder. MiniMax
+Code has the same shape, with `MINIMAX_DATA_DIR` in place of `CODEX_HOME`; what
+differs is in [MiniMax Code logins](#minimax-code-logins).
 `preferences::harness_logins` owns the stored list
 (`AppPreferences.harness_logins`); the default login is the runtime's ordinary
 home, is never stored, and has the id `default`. Adding a login creates
@@ -1190,6 +1192,62 @@ last-known reading under `codex@<id>`; the default login keeps the `codex` key.
 default Codex row and, once an additional login produced a row, labels every
 Codex row with `ProviderMeters.login`, so the Usage tab and the mobile usage
 list show one labelled meter per login.
+
+### MiniMax Code logins
+
+`preferences::harness_logins::LOGIN_HARNESSES` lists the harnesses with logins
+and the folder and seeded files of each. Everything above applies to MiniMax
+Code except:
+
+- **Home.** `~/.minimax-accounts/<id>/`, selected with `MINIMAX_DATA_DIR`, which
+  wins over `mcode --profile`. `McodeAdapter::prepare_launch` sets it and removes
+  an inherited `MAVIS_DATA_DIR`. The attention plugin and the Full Access pin
+  follow the login through `LaunchRuntime::harness_home`.
+- **Environment.** A launch with an additional login also removes inherited
+  `MINIMAX_API_KEY`, `MINIMAX_CN_API_KEY` and `MAVIS_ACCESS_TOKEN`, which `mcode`
+  falls back to when the login has no credential of its own.
+- **Seeding.** Only `AGENTS.md` is copied. `config.yaml` and `mcp.json` can hold
+  the default account's API keys, so copying either could bill the wrong account.
+  Do not add a file that can hold a credential to `seeded_files`.
+- **Sign-in.** `services::mcode_login::prepare_sign_in` first runs
+  `mcode provider list` when `config.yaml` is missing, because `mcode` writes that
+  file on first use and Full Access is pinned only in an existing one. `mcode
+  login` keeps an account that is already signed in, so **Switch account** runs
+  `mcode logout` first; Settings asks before doing so. `mcode logout` signs out
+  one region per run, so it is repeated until the signed-in regions stop
+  changing. A run that succeeds and changes nothing does not block signing in.
+  These commands run before the sign-in lock is taken, because the login list
+  takes the same lock on every poll; the login is looked up again afterwards.
+- **Region.** `mcode login` chooses Global or China itself. Settings has no
+  region choice.
+- **API keys.** A login set up only with an API key, not an account, reads as not
+  signed in.
+- **State.** `auth/<build>/<region>/<client>/auth-state.json` says whether the
+  login is signed in. The older `auth/auth-state.json` counts only while no
+  region has its own file. `mcode` stores no email or plan there, so the login
+  shows only its name and state.
+- **Reading sessions.** The transcript reader and the attention route search the
+  default data directory, then every login directory including those of removed
+  logins still on disk. A node's `Stop` settles it only when its session is
+  found. The directory a session was found in is remembered.
+- **Usage.** The MiniMax Provider Account meter reads an API key, so once an
+  additional login exists the default login is read too, under
+  `minimax@default`. `logins::merge_minimax_login_rows` puts that reading in the
+  key's row, or keeps the key's row labelled "API key" while the default login
+  has no current usage. Each login's access token goes to the quota endpoint
+  `mcode` uses (`/v1/api/openplatform/coding_plan/remains`). `mcode` also sends
+  `X-Group-Id`, looked up from an endpoint that accepts only requests signed by
+  the MiniMax client; Buildmesh does not imitate that signature and omits the
+  header. The endpoint accepted two real
+  logins without it (2026-12-23). Tokens are never
+  refreshed, because MiniMax rotates the refresh token and a second refresher
+  would sign out a running agent; an expired one falls
+  back to the last known reading, or shows the reason when there is none. With
+  both regions signed in, `preferences/mcode-region.json` picks the one to read.
+
+These facts were checked against `@minimax-ai/code` 0.9.2. A Provider Route to
+MiniMax (Claude Code or Codex with a MiniMax API key) uses a Provider Account,
+not a login; add a second key as a custom provider.
 
 ## The preferences store owns one profile's state
 

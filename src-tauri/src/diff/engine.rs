@@ -39,71 +39,79 @@ pub(crate) fn count_lines(bytes: &[u8]) -> usize {
     newlines + usize::from(!bytes.is_empty() && bytes.last() != Some(&b'\n'))
 }
 
-/// Compute a diff between two strings, returning DiffLine structs
-pub fn compute_file_diff(old_content: &str, new_content: &str) -> Vec<DiffLine> {
-    let changeset = Changeset::new(old_content, new_content, "\n");
-    let mut lines = Vec::new();
-    let mut old_num = 1usize;
-    let mut new_num = 1usize;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineChange {
+    Context,
+    Add,
+    Remove,
+}
 
-    for diff in changeset.diffs {
-        match diff {
-            Difference::Same(text) => {
-                for line in text.lines() {
-                    lines.push(DiffLine {
-                        line_type: "context".to_string(),
-                        content: line.to_string(),
-                        old_num: Some(old_num),
-                        new_num: Some(new_num),
-                    });
-                    old_num += 1;
-                    new_num += 1;
-                }
-            }
-            Difference::Add(text) => {
-                for line in text.lines() {
-                    lines.push(DiffLine {
-                        line_type: "add".to_string(),
-                        content: line.to_string(),
-                        old_num: None,
-                        new_num: Some(new_num),
-                    });
-                    new_num += 1;
-                }
-            }
-            Difference::Rem(text) => {
-                for line in text.lines() {
-                    lines.push(DiffLine {
-                        line_type: "remove".to_string(),
-                        content: line.to_string(),
-                        old_num: Some(old_num),
-                        new_num: None,
-                    });
-                    old_num += 1;
-                }
-            }
+fn for_each_line_change(
+    old_content: &str,
+    new_content: &str,
+    mut visit: impl FnMut(LineChange, &str),
+) {
+    let old_pieces = old_content.split('\n').count();
+    let new_pieces = new_content.split('\n').count();
+    let (mut old_seen, mut new_seen) = (0usize, 0usize);
+
+    for diff in Changeset::new(old_content, new_content, "\n").diffs {
+        let (text, in_old, in_new) = match &diff {
+            Difference::Same(text) => (text, true, true),
+            Difference::Add(text) => (text, false, true),
+            Difference::Rem(text) => (text, true, false),
+        };
+        for piece in text.split('\n') {
+            old_seen += usize::from(in_old);
+            new_seen += usize::from(in_new);
+            let in_old = in_old && !(piece.is_empty() && old_seen == old_pieces);
+            let in_new = in_new && !(piece.is_empty() && new_seen == new_pieces);
+            let change = match (in_old, in_new) {
+                (true, true) => LineChange::Context,
+                (false, true) => LineChange::Add,
+                (true, false) => LineChange::Remove,
+                (false, false) => continue,
+            };
+            visit(change, piece.strip_suffix('\r').unwrap_or(piece));
         }
     }
+}
+
+/// Compute a diff between two strings, returning DiffLine structs
+pub fn compute_file_diff(old_content: &str, new_content: &str) -> Vec<DiffLine> {
+    let mut lines = Vec::new();
+    let mut old_num = 0usize;
+    let mut new_num = 0usize;
+
+    for_each_line_change(old_content, new_content, |change, content| {
+        let in_old = change != LineChange::Add;
+        let in_new = change != LineChange::Remove;
+        old_num += usize::from(in_old);
+        new_num += usize::from(in_new);
+        lines.push(DiffLine {
+            line_type: match change {
+                LineChange::Context => "context",
+                LineChange::Add => "add",
+                LineChange::Remove => "remove",
+            }
+            .to_string(),
+            content: content.to_string(),
+            old_num: in_old.then_some(old_num),
+            new_num: in_new.then_some(new_num),
+        });
+    });
     lines
 }
 
 /// Count the added and removed lines between two texts.
-///
-/// Uses the same `difference_rs` line split as [`compute_file_diff`], so a
-/// caller that only needs the two totals gets exactly the counts the full
-/// diff reports — without allocating a `DiffLine` for every line.
 pub fn count_file_changes(old_content: &str, new_content: &str) -> (usize, usize) {
-    let changeset = Changeset::new(old_content, new_content, "\n");
     let mut additions = 0usize;
     let mut deletions = 0usize;
-
-    for diff in changeset.diffs {
-        match diff {
-            Difference::Same(_) => {}
-            Difference::Add(text) => additions += text.lines().count(),
-            Difference::Rem(text) => deletions += text.lines().count(),
-        }
-    }
+    for_each_line_change(old_content, new_content, |change, _| match change {
+        LineChange::Context => {}
+        LineChange::Add => additions += 1,
+        LineChange::Remove => deletions += 1,
+    });
     (additions, deletions)
 }
 
@@ -236,13 +244,10 @@ pub fn build_hunk_with(
             )
         }
     };
-    // hunk header: oldest new/old line number in this group, plus the
-    // count of remove/add lines (matches the previous single-hunk
-    // convention; consumers that want total hunk length can read lines.len()).
     let old_start = group.iter().find_map(|l| l.old_num).unwrap_or(0);
     let new_start = group.iter().find_map(|l| l.new_num).unwrap_or(0);
-    let old_lines = group.iter().filter(|l| l.line_type == "remove").count();
-    let new_lines = group.iter().filter(|l| l.line_type == "add").count();
+    let old_lines = group.iter().filter(|l| l.line_type != "add").count();
+    let new_lines = group.iter().filter(|l| l.line_type != "remove").count();
     let lines_highlighted = highlight_group_lines_cancellable(group, highlight_path, cancel)?;
     Ok(DiffHunk {
         old_start,

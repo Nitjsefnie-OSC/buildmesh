@@ -84,7 +84,7 @@ export function RelayComposer() {
     {busyPrompt && <div role="alert" data-testid="relay-busy-prompt"
       className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-accent-amber/30 bg-accent-amber/10 px-2 py-1 text-meta text-text-primary">
       <span className="min-w-0 flex-1">Companion is busy with another task, so this was not sent.</span>
-      <button type="button" className="min-h-6 rounded-md bg-accent-cyan px-3 text-meta font-semibold text-on-accent-cyan"
+      <button type="button" className="min-h-6 rounded-md border border-transparent bg-accent-cyan/80 px-3 text-meta font-medium text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted"
         onClick={() => void send(true)}>Cancel &amp; send</button>
       <button type="button" className="min-h-6 rounded-md border border-border-default px-2 text-meta text-text-primary hover:bg-bg-card-hover"
         onClick={() => setBusyPrompt(false)}>Keep waiting</button>
@@ -123,7 +123,7 @@ export function RelayComposer() {
           }
         }} />
       <button type="button" disabled={sending || route.kind === 'empty'} onClick={() => void send()}
-        className="min-h-8 rounded-md bg-accent-cyan px-3 text-label font-semibold text-on-accent-cyan disabled:opacity-50">
+        className="min-h-8 rounded-md border border-transparent bg-accent-cyan/80 px-3 text-label font-medium text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted">
         {sending ? 'Sending…' : 'Send'}
       </button>
     </div>

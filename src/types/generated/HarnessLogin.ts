@@ -7,16 +7,8 @@ export type HarnessLogin = {
 /**
  * Stable slug, unique across logins. Never [`DEFAULT_LOGIN_ID`].
  */
-id: string, 
-/**
- * Harness profile id the login belongs to (`codex`).
- */
-harness_id: string, 
+id: string, harness_id: string, 
 /**
  * User-chosen display name.
  */
-label: string, 
-/**
- * Absolute host path of the harness home (`CODEX_HOME`).
- */
-home: string, };
+label: string, home: string, };

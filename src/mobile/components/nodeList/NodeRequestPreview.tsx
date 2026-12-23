@@ -7,14 +7,16 @@ export function NodeRequestPreview({ nodeId, request }: { nodeId: number; reques
           data-testid={`attn-prompt-${nodeId}`}
           style={{
             fontSize: textSize(12),
-            color: "var(--amber)",
+            color: "var(--amber-strong)",
             marginTop: 8,
             textAlign: "left",
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
             overflowWrap: "anywhere",
+            ...(request.mode !== "permission" && {
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }),
           }}
         >
           {request.message ?? "Waiting for the agent's prompt…"}

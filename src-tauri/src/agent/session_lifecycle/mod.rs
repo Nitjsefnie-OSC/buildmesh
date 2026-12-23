@@ -977,7 +977,7 @@ pub fn on_resume_failed(
     node_id: i64,
     reason: &str,
 ) -> Result<(), String> {
-    sink.write_status_unless_in(node_id, SessionStatus::Error, FORBIDDEN_TERMINAL)?;
+    on_spawn_failed(sink, node_id, reason)?;
     sink.emit_resume_failed(node_id, reason);
     Ok(())
 }
@@ -2120,6 +2120,24 @@ mod tests {
             vec![(7, "session expired".to_string())],
             "early exit must emit resume-failed exactly once with the given reason"
         );
+        let events = sink.lifecycle_changed();
+        assert_eq!(
+            events.len(),
+            1,
+            "clients render status from agent-lifecycle; without it the node stays on Starting"
+        );
+        assert_eq!(events[0].kind, LifecycleKind::Error);
+        assert_eq!(events[0].status, SessionStatus::Error);
+        assert_eq!(events[0].message.as_deref(), Some("session expired"));
+    }
+
+    #[test]
+    fn on_resume_failed_leaves_a_terminal_node_alone_but_still_reports_the_attempt() {
+        let sink = RecordingSink::with_status(SessionStatus::Archived);
+        on_resume_failed(&sink, 7, "session expired").unwrap();
+        assert_eq!(sink.status(), Some(SessionStatus::Archived));
+        assert!(sink.lifecycle_changed().is_empty());
+        assert_eq!(sink.resume_failed().len(), 1);
     }
 
     /// Issue #2137 — the give-up transition must write the terminal `Lost`

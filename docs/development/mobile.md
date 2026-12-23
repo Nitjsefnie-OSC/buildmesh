@@ -309,6 +309,17 @@ Naming is the `label` prop rather than `aria-labelledby` on the visible heading.
 heading label would announce the subject alone ("buildmesh") and drop the action
 context; `label` lets the name say both.
 
+### Toasts sit under sheets and above the navigation
+
+The browser client stacks its overlays as toast (300), `Sheet` (350), offline overlay
+(400). Every sheet uses the one `.sheet-wrap` level, so a toast that is still open can
+never cover a sheet's buttons, whichever screen opened it.
+
+A toast sits 16px above `MobileNav`. The bar's height follows the text size and the
+phone's safe area, so `MobileNav` measures itself and publishes `--mobile-nav-height`
+while it is mounted. On a screen without the bar the variable is absent and the toast
+falls back to the bottom safe area.
+
 ## Launch and resume visit ownership
 
 Creating an Agent Node from an Issue or resuming an archived session spawns a real
@@ -625,6 +636,15 @@ hidden — the single refresh happens on whichever of the two conditions clears 
 tells the screen whether the desktop is reachable, and `onLine === false` is a hint
 rather than proof. Polling never pauses a live request on the strength of a browser
 hint alone.
+
+## Pull to refresh
+
+`usePullToRefresh` writes the pull distance into `--pull-y` on the browser's list region
+(`.pull-region`) once per animation frame, never into React state. The list and the
+indicator above it both move by that distance with `transform`, so the indicator fills
+the space the list has just left and no frame costs a render or a layout. `--pull-y`
+is registered as non-inheriting, and those two elements read it from the region
+explicitly; otherwise each frame would also recalculate the style of every row.
 
 ## Phone issue triage
 
