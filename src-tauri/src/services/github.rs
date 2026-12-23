@@ -19,6 +19,7 @@
 //! - [`repository`] — repository identity: which GitHub repo a path belongs
 //!   to, and the branch and remote facts the PR workflows read.
 
+pub(crate) mod activity;
 pub(crate) mod feeds;
 pub(crate) mod pr_workflow;
 pub(crate) mod repository;

@@ -984,11 +984,13 @@ The Probe panel opens beside Relay as it does beside the workspace.
   whose `ready` status shares the shape in the sidebar. Once answered, the row
   keeps its place with a neutral tick.
 - **An icon names the event, not the node.** Every timeline row has one icon in
-  one column, from `RelayIcon`: waiting, answered, failed, merged, Circuit,
-  update, from you, Companion. The icon sits beside the text it describes. An
+  one column, from `RelayIcon`: waiting, answered, failed, merged, pull request
+  opened and closed, issue opened and closed, Circuit, update, from you,
+  Companion. The icon sits beside the text it describes. An
   update is the normal row, so its icon is a small dot and the other events
   stand out. Amber and red are the only status colours for attention; merged is
-  green, and the rest are neutral. There are no initials.
+  green, and the rest are neutral. GitHub activity rows and their filter are
+  tier 3: neutral, never counted as unread. There are no initials.
 - **One row shape.** Time, source, icon, then what happened in words that read
   without the icon (**Merged**, **Needs you:**, **Stopped:**). The source is a
   fixed column when Relay is wide and sits above the text when it is narrow. It

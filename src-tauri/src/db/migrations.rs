@@ -2027,6 +2027,9 @@ fn run_always(conn: &Connection, step: AlwaysStep) -> SqlResult<()> {
         }
         AlwaysStep::EnsureRelay => {
             conn.execute_batch(crate::db::relay::RELAY_DDL)?;
+            if !column_present(conn, "relay_messages", "issue")? {
+                conn.execute("ALTER TABLE relay_messages ADD COLUMN issue TEXT", [])?;
+            }
         }
     }
     Ok(())
