@@ -411,6 +411,7 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         closed: HashSet::new(),
         unsettled: false,
         answered: HashSet::new(),
+        last_looked_up: None,
     };
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
@@ -596,6 +597,37 @@ fn cards_github_says_are_open_are_each_looked_up_once() {
 }
 
 #[test]
+fn five_cards_whose_lookups_keep_failing_do_not_hold_back_the_later_cards() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = running_node(mesh_id, "fix-login");
+    let mut source = Scripted::new(vec![RepoActivity::Unchanged; 2]);
+    for number in 11..=17 {
+        open_card(mesh_id, &node, number);
+    }
+    for number in 16..=17 {
+        let state = PullRequestMergeState {
+            merged: true,
+            state: "closed".to_string(),
+            merged_at: Some("2026-12-01T09:00:00Z".to_string()),
+        };
+        source.states.insert(number, state);
+    }
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    source.calls();
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        source.calls(),
+        ["activity", "state 16", "state 17", "state 11", "state 12", "state 13"]
+    );
+    let ids = room_ids(mesh_id);
+    assert!(ids.contains(&"pr-merged/16".to_string()));
+    assert!(ids.contains(&"pr-merged/17".to_string()));
+}
+
+#[test]
 fn a_turn_end_whose_check_failed_is_still_asked_for_at_the_next_check() {
     let _db = isolated();
     let mesh_id = mesh();
@@ -610,6 +642,7 @@ fn a_turn_end_whose_check_failed_is_still_asked_for_at_the_next_check() {
         closed: HashSet::new(),
         unsettled: false,
         answered: HashSet::new(),
+        last_looked_up: None,
     };
     let asked = RefCell::new(Vec::new());
     let seen = |_: Repo, _: Option<&RepoWatch>, was_asked: bool| {

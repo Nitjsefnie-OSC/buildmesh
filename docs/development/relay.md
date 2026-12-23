@@ -137,7 +137,7 @@ it is read.
 |---|---|
 | Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
 | A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. |
-| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check; a card GitHub answered for is not looked up again. |
+| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check, starting after the last card looked up, so lookups that keep failing do not hold back later cards; a card GitHub answered for is not looked up again. |
 | The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work or an open card, and the same lookups by number. No rows from this section, only merges. |
 
 The list also decides which pull requests are closed: an open feed that still names

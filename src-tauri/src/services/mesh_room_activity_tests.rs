@@ -256,6 +256,7 @@ fn record_and_settle(
         open,
         lookup,
         &mut Default::default(),
+        &mut None,
         now_ms,
     )
     .unwrap()

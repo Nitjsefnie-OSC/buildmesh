@@ -640,6 +640,7 @@ pub(crate) fn settle_unlisted_cards(
     open: &[GitHubPullRequest],
     lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
     answered: &mut HashSet<i64>,
+    last_looked_up: &mut Option<i64>,
     now_ms: i64,
 ) -> Result<bool, RoomError> {
     let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
@@ -657,7 +658,11 @@ pub(crate) fn settle_unlisted_cards(
         }
     }
     let mut complete = unlisted.len() <= MAX_CARD_LOOKUPS;
+    unlisted.sort_by_key(|pr| pr.number);
+    let start = last_looked_up.map_or(0, |last| unlisted.partition_point(|pr| pr.number <= last));
+    unlisted.rotate_left(start);
     for pr in unlisted.into_iter().take(MAX_CARD_LOOKUPS) {
+        *last_looked_up = Some(pr.number);
         let found = match lookup(pr.number) {
             Ok(found) => found,
             Err(error) => {

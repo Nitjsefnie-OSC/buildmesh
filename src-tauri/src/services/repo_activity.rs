@@ -63,7 +63,9 @@ impl RepoSource for GitHubSource {
     }
 
     fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String> {
-        feeds::get_pr_merge_state_blocking(self.mesh_id, number)
+        self.client
+            .pull_request_merge_state(&self.repo.0, &self.repo.1, number)
+            .map_err(|error| error.to_string())
     }
 
     fn is_cloud(&self, node: &AgentNode) -> bool {
@@ -117,6 +119,7 @@ pub(crate) struct RepoWatch {
     closed: HashSet<i64>,
     unsettled: bool,
     answered: HashSet<i64>,
+    last_looked_up: Option<i64>,
 }
 
 #[derive(Default)]
@@ -294,6 +297,7 @@ pub(crate) fn check_repo(
         .map_err(String::from)?;
     }
     let mut unsettled = false;
+    let mut last_looked_up = known.and_then(|watch| watch.last_looked_up);
     let mut answered = known
         .filter(|_| listed)
         .map(|watch| watch.answered.clone())
@@ -304,9 +308,16 @@ pub(crate) fn check_repo(
             None => open_pulls(source, &closed_numbers)?,
         };
         let lookup = |number| source.pull_state(number);
-        unsettled =
-            !settle_unlisted_cards(writer, mesh_id, &listed_open, lookup, &mut answered, now_ms)
-                .map_err(String::from)?;
+        unsettled = !settle_unlisted_cards(
+            writer,
+            mesh_id,
+            &listed_open,
+            lookup,
+            &mut answered,
+            &mut last_looked_up,
+            now_ms,
+        )
+        .map_err(String::from)?;
         open = Some(listed_open);
     }
     if !fresh.is_empty() {
@@ -346,6 +357,7 @@ pub(crate) fn check_repo(
         closed: closed_numbers,
         unsettled,
         answered,
+        last_looked_up,
     })
 }
 
