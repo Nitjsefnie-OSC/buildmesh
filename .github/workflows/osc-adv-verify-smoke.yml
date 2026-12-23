@@ -11,7 +11,7 @@
 # The browser half of a frontend pull request: upstream's verify-smoke job, whose `if:` never
 # fires on workflow_dispatch, so osc-manual.yml leaves it out. Steps verbatim from
 # upstream verify.yml at 7549ff194c50ab7c4ea7c0decda45578415173af, without its needs/if.
-# spec-evidence runs one named verify-smoke spec twice, a screenshot at each test end:
+# spec-evidence runs one named verify-smoke spec twice, a screenshot at each test end and a trace:
 # `before` with src/ from base_sha (the spec must fail), `after` on target_ref (must pass).
 name: OSC adv verify-smoke
 
@@ -141,7 +141,7 @@ jobs:
         set -euo pipefail
         cat > playwright.osc.config.ts <<'TS'
         import config from './playwright.config';
-        export default { ...config, use: { ...config.use, screenshot: 'on' as const } };
+        export default { ...config, use: { ...config.use, screenshot: 'on' as const, trace: 'on' as const } };
         TS
         npx playwright test --config playwright.osc.config.ts --project=verify-smoke --reporter=line "$SPEC"
     - name: Upload the screenshots
