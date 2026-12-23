@@ -6,4 +6,4 @@
  * Generated to src/types/generated/DiffLine.ts (issue #404). `Option<usize>`
  * line numbers carry `#[ts(as = "Option<i32>")]` so they emit `number | null`.
  */
-export type DiffLine = { line_type: string, content: string, old_num: number | null, new_num: number | null, };
+export type DiffLine = { line_type: string, content: string, old_num: number | null, new_num: number | null, cr?: boolean, no_eol?: boolean, };

@@ -218,18 +218,24 @@ fn build_sides_separates_old_and_new() {
             content: "same".to_string(),
             old_num: Some(1),
             new_num: Some(1),
+            cr: None,
+            no_eol: None,
         },
         DiffLine {
             line_type: "remove".to_string(),
             content: "old".to_string(),
             old_num: Some(2),
             new_num: None,
+            cr: None,
+            no_eol: None,
         },
         DiffLine {
             line_type: "add".to_string(),
             content: "new".to_string(),
             old_num: None,
             new_num: Some(2),
+            cr: None,
+            no_eol: None,
         },
     ];
     let (old, new) = build_sides(&lines);
@@ -254,12 +260,16 @@ fn group_into_hunks_empty_when_no_changes() {
             content: "a".into(),
             old_num: Some(1),
             new_num: Some(1),
+            cr: None,
+            no_eol: None,
         },
         DiffLine {
             line_type: "context".into(),
             content: "b".into(),
             old_num: Some(2),
             new_num: Some(2),
+            cr: None,
+            no_eol: None,
         },
     ];
     assert!(group_into_hunks(&lines, 3).is_empty());
@@ -279,6 +289,8 @@ fn group_into_hunks_bounds_context_for_isolated_change() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
     lines.push(DiffLine {
@@ -286,6 +298,8 @@ fn group_into_hunks_bounds_context_for_isolated_change() {
         content: "NEW".into(),
         old_num: None,
         new_num: Some(21),
+        cr: None,
+        no_eol: None,
     });
     for i in 21..40 {
         lines.push(DiffLine {
@@ -293,6 +307,8 @@ fn group_into_hunks_bounds_context_for_isolated_change() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
 
@@ -325,6 +341,8 @@ fn group_into_hunks_splits_far_apart_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
     lines.push(DiffLine {
@@ -332,6 +350,8 @@ fn group_into_hunks_splits_far_apart_changes() {
         content: "FIRST".into(),
         old_num: None,
         new_num: Some(11),
+        cr: None,
+        no_eol: None,
     });
     for i in 11..61 {
         lines.push(DiffLine {
@@ -339,6 +359,8 @@ fn group_into_hunks_splits_far_apart_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
     lines.push(DiffLine {
@@ -346,6 +368,8 @@ fn group_into_hunks_splits_far_apart_changes() {
         content: "SECOND".into(),
         old_num: None,
         new_num: Some(62),
+        cr: None,
+        no_eol: None,
     });
     for i in 62..70 {
         lines.push(DiffLine {
@@ -353,6 +377,8 @@ fn group_into_hunks_splits_far_apart_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
 
@@ -383,6 +409,8 @@ fn group_into_hunks_merges_close_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
     lines.push(DiffLine {
@@ -390,6 +418,8 @@ fn group_into_hunks_merges_close_changes() {
         content: "FIRST".into(),
         old_num: None,
         new_num: Some(6),
+        cr: None,
+        no_eol: None,
     });
     for i in 6..10 {
         lines.push(DiffLine {
@@ -397,6 +427,8 @@ fn group_into_hunks_merges_close_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
     lines.push(DiffLine {
@@ -404,6 +436,8 @@ fn group_into_hunks_merges_close_changes() {
         content: "SECOND".into(),
         old_num: None,
         new_num: Some(11),
+        cr: None,
+        no_eol: None,
     });
     for i in 11..15 {
         lines.push(DiffLine {
@@ -411,6 +445,8 @@ fn group_into_hunks_merges_close_changes() {
             content: format!("a{}", i),
             old_num: Some(i + 1),
             new_num: Some(i + 1),
+            cr: None,
+            no_eol: None,
         });
     }
 
@@ -1994,4 +2030,71 @@ fn compute_file_diff_keeps_blank_lines_and_rebuilds_both_sides() {
         assert_eq!(old_nums, (1..=old.lines().count()).collect::<Vec<_>>());
         assert_eq!(new_nums, (1..=new.lines().count()).collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn a_final_newline_change_alone_is_one_remove_and_one_add() {
+    for (old, new) in [("a\nb\n", "a\nb"), ("a\nb", "a\nb\n")] {
+        let rendered: Vec<String> = compute_file_diff(old, new)
+            .iter()
+            .map(|line| format!("{} {}", line.line_type, line.content))
+            .collect();
+        assert_eq!(
+            rendered,
+            ["context a", "remove b", "add b"],
+            "{old:?} -> {new:?}"
+        );
+        assert_eq!(count_file_changes(old, new), (1, 1), "{old:?} -> {new:?}");
+    }
+}
+
+#[test]
+fn compute_file_diff_keeps_every_line_ending() {
+    for (old, new) in [
+        ("a\r\nb\r\n", "a\r\nc\r\n"),
+        ("a\r\nb\nc\r\n", "a\r\nB\r\nc\r\n"),
+        ("a\r\nb\r\n", "a\nb\n"),
+        ("a\nb", "z\nb"),
+        ("a\nb", "a\nc"),
+        ("a\nb\n", "a\nb"),
+        ("a\nb", "a\nb\n"),
+        ("a\nb", "a\nb\nc\n"),
+        ("a\nb\nc\n", "a\nb"),
+        ("a\r\nb\r\n", "a\r\nb"),
+        ("a\nb\r", "z\nb\r"),
+        ("a\nb\r\n", "a\nb\r"),
+    ] {
+        let lines = compute_file_diff(old, new);
+        let rebuilt = |skip: &str| -> String {
+            lines
+                .iter()
+                .filter(|line| line.line_type != skip)
+                .map(|line| {
+                    let cr = if line.cr == Some(true) { "\r" } else { "" };
+                    let newline = if line.no_eol == Some(true) { "" } else { "\n" };
+                    format!("{}{cr}{newline}", line.content)
+                })
+                .collect()
+        };
+        assert_eq!(rebuilt("add"), old, "old side of {old:?} -> {new:?}");
+        assert_eq!(rebuilt("remove"), new, "new side of {old:?} -> {new:?}");
+        assert!(lines.iter().all(|line| !line.content.ends_with('\r')));
+    }
+}
+
+#[test]
+fn an_unterminated_last_line_on_both_sides_stays_one_context_line() {
+    let lines = compute_file_diff("a\nb", "z\nb");
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[2].line_type, "context");
+    assert_eq!(lines[2].no_eol, Some(true));
+}
+
+#[test]
+fn a_line_ending_in_a_plain_newline_serializes_without_the_ending_keys() {
+    let lines = compute_file_diff("a\n", "a\n");
+    assert_eq!(
+        serde_json::to_string(&lines[0]).unwrap(),
+        r#"{"line_type":"context","content":"a","old_num":1,"new_num":1}"#
+    );
 }
