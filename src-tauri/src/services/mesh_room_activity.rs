@@ -33,7 +33,7 @@ const GITHUB_SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 const TRANSCRIPT_SETTLE_DELAY: Duration = Duration::from_secs(5);
 const CIRCUIT_RUN_SCAN_LIMIT: i64 = 100;
 const MAX_CATCH_UP: usize = 8;
-const MAX_CARD_LOOKUPS: usize = 5;
+pub(crate) const MAX_CARD_LOOKUPS: usize = 5;
 const SUBSTANTIVE_CHARS: usize = 120;
 const FINDING_CHARS: usize = 40;
 
@@ -89,6 +89,7 @@ pub(crate) struct OpenPullRequest {
     pub draft: bool,
 }
 
+#[derive(Debug, Clone)]
 pub(crate) struct ClosedPullRequest {
     pub number: i64,
     pub url: String,
@@ -96,6 +97,7 @@ pub(crate) struct ClosedPullRequest {
     pub author: String,
     pub merged_at: Option<String>,
     pub closed_at: Option<String>,
+    pub from_node: Option<AgentNode>,
 }
 
 impl From<&GitHubPullRequest> for ClosedPullRequest {
@@ -107,6 +109,7 @@ impl From<&GitHubPullRequest> for ClosedPullRequest {
             author: pr.author.clone(),
             merged_at: pr.merged_at.clone(),
             closed_at: None,
+            from_node: None,
         }
     }
 }
@@ -328,6 +331,14 @@ fn is_replaced_by_merge(id: &str, number: i64) -> bool {
     is_open_card(id, number) || is_closed_card(id, number)
 }
 
+pub(crate) fn merge_has_node(room: &[RoomMessage], number: i64) -> bool {
+    let merged = format!("pr-merged/{number}");
+    room.iter().any(|message| {
+        message.node_id.is_some()
+            && (message.id == merged || is_replaced_by_merge(&message.id, number))
+    })
+}
+
 pub(crate) fn open_pull_request_message(
     node: &AgentNode,
     pr: &OpenPullRequest,
@@ -403,19 +414,18 @@ pub(crate) fn closed_pull_request_message(
         .filter(|message| is_replaced(&message.id, pr.number))
         .map(|message| message.id.clone())
         .collect();
-    if dropped.is_empty() && room.iter().any(|message| message.id == id) {
+    let (node_id, author) = match (opened, &pr.from_node) {
+        (Some(message), _) => (message.node_id, message.author.clone()),
+        (None, Some(node)) => (Some(node.id), node.name.clone()),
+        (None, None) if pr.author.is_empty() => (None, "GitHub".to_string()),
+        (None, None) => (None, pr.author.clone()),
+    };
+    let recorded = room.iter().find(|message| message.id == id);
+    if dropped.is_empty()
+        && recorded.is_some_and(|message| message.node_id.is_some() || node_id.is_none())
+    {
         return None;
     }
-    let author = opened.map_or_else(
-        || {
-            if pr.author.is_empty() {
-                "GitHub".to_string()
-            } else {
-                pr.author.clone()
-            }
-        },
-        |message| message.author.clone(),
-    );
     let outcome = if merged {
         "merged"
     } else {
@@ -424,7 +434,7 @@ pub(crate) fn closed_pull_request_message(
     let mut message = room_line(
         id,
         author,
-        if opened.is_some() {
+        if node_id.is_some() {
             RoomMessageKind::Node
         } else {
             RoomMessageKind::System
@@ -433,13 +443,17 @@ pub(crate) fn closed_pull_request_message(
             "Pull request #{} {outcome}: {} — {}",
             pr.number, pr.title, pr.url
         ),
-        pr.merged_at
-            .as_deref()
-            .or(pr.closed_at.as_deref())
-            .and_then(ledger_timestamp_ms)
+        recorded
+            .map(|message| message.at)
+            .or_else(|| {
+                pr.merged_at
+                    .as_deref()
+                    .or(pr.closed_at.as_deref())
+                    .and_then(ledger_timestamp_ms)
+            })
             .unwrap_or(observed_at_ms),
     );
-    message.node_id = opened.and_then(|message| message.node_id);
+    message.node_id = node_id;
     message.event = Some(RoomEvent::Pr);
     message.pr = Some(RoomPullRequest {
         number: pr.number,
@@ -580,7 +594,16 @@ pub(crate) fn post_closed_pull_request(
     let Some((message, dropped)) = closed_pull_request_message(pr, room, observed_at_ms) else {
         return Ok(false);
     };
-    writer.post(mesh_id, message.clone(), false, dropped.clone())?;
+    let credits_recorded_merge = message.node_id.is_some()
+        && room
+            .iter()
+            .any(|known| known.id == message.id && known.node_id.is_none());
+    writer.post(
+        mesh_id,
+        message.clone(),
+        credits_recorded_merge,
+        dropped.clone(),
+    )?;
     room.retain(|known| known.id != message.id && !dropped.contains(&known.id));
     room.push(message);
     Ok(true)
@@ -682,6 +705,7 @@ pub(crate) fn settle_unlisted_cards(
             author: String::new(),
             merged_at: found.merged_at,
             closed_at: None,
+            from_node: None,
         };
         post_closed_pull_request(writer, mesh_id, &summary, &mut room, now_ms)?;
     }

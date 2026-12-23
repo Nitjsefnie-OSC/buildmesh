@@ -44,6 +44,7 @@ struct Scripted {
     cloud_lags: bool,
     cloud_fails: bool,
     states: HashMap<i64, PullRequestMergeState>,
+    heads: HashMap<i64, Branch>,
 }
 
 impl Scripted {
@@ -80,6 +81,14 @@ impl RepoSource for Scripted {
     fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String> {
         self.calls.borrow_mut().push(format!("state {number}"));
         self.states
+            .get(&number)
+            .cloned()
+            .ok_or("offline".to_string())
+    }
+
+    fn pull_head(&self, number: i64) -> Result<Branch, String> {
+        self.calls.borrow_mut().push(format!("head {number}"));
+        self.heads
             .get(&number)
             .cloned()
             .ok_or("offline".to_string())
@@ -412,6 +421,7 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         unsettled: false,
         answered: HashSet::new(),
         last_looked_up: None,
+        unanswered: Vec::new(),
     };
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
@@ -643,6 +653,7 @@ fn a_turn_end_whose_check_failed_is_still_asked_for_at_the_next_check() {
         unsettled: false,
         answered: HashSet::new(),
         last_looked_up: None,
+        unanswered: Vec::new(),
     };
     let asked = RefCell::new(Vec::new());
     let seen = |_: Repo, _: Option<&RepoWatch>, was_asked: bool| {
@@ -1093,4 +1104,51 @@ fn a_repository_without_an_activity_list_credits_merges_from_the_feed_it_reads_a
             [("pr-merged/5".to_string(), Some(node.id))]
         );
     }
+}
+
+#[test]
+fn merges_missing_from_the_closed_feed_are_looked_up_five_at_a_time_until_github_answers() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let mut replies = vec![changed((11..=17).map(merge).collect())];
+    replies.extend(vec![RepoActivity::Unchanged; 3]);
+    let mut source = Scripted::new(replies);
+    let head = |name: &str| Branch {
+        name: name.to_string(),
+        owner: Some("acme".to_string()),
+    };
+    source.heads = (12..=17)
+        .map(|number| (number, head("elsewhere")))
+        .collect();
+    source.heads.insert(12, head("fix-login"));
+    source.heads.insert(17, head("fix-login"));
+    let credited = || -> Vec<String> {
+        credits(mesh_id)
+            .into_iter()
+            .filter(|(_, credit)| *credit == Some(node.id))
+            .map(|(id, _)| id)
+            .collect()
+    };
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(
+        source.calls(),
+        ["activity", "closed", "head 11", "head 12", "head 13", "head 14", "head 15", "open"]
+    );
+    assert_eq!(room_ids(mesh_id).len(), 7);
+    assert_eq!(credited(), ["pr-merged/12"]);
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(
+        source.calls(),
+        ["activity", "closed", "head 16", "head 17", "head 11"]
+    );
+    assert_eq!(credited(), ["pr-merged/12", "pr-merged/17"]);
+    source.heads.insert(11, head("fix-login"));
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "closed", "head 11"]);
+    assert_eq!(credited(), ["pr-merged/12", "pr-merged/17", "pr-merged/11"]);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    assert_eq!(room_ids(mesh_id).len(), 7);
 }

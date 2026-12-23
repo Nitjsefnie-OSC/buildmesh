@@ -135,10 +135,15 @@ it is read.
 
 | Result | Further requests |
 |---|---|
-| Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
-| A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. |
-| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check, starting after the last card looked up, so lookups that keep failing do not hold back later cards; a card GitHub answered for is not looked up again. |
+| Nothing changed, or only issues | None, unless merges wait for a lookup (below). Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
+| A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. A new merge that no card credits to a node also reads the closed feed once, if a local node that existed then could have made it, and looks up by number at most five merges the feed does not list. |
+| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check, starting after the last card looked up, so lookups that keep failing do not hold back later cards; a card GitHub answered for is not looked up again. A recent merge recorded without a node counts as new here. |
 | The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work or an open card, and the same lookups by number. No rows from this section, only merges. |
+
+A merge whose lookup failed or did not fit waits for the next check, whatever that
+check finds. It then reads the closed feed again and looks up at most five of the
+merges the feed still does not list, the failed ones last. A merge GitHub answered
+for is not looked up again until the next start.
 
 The list also decides which pull requests are closed: an open feed that still names
 one cannot open its card again, and a re-opening in the list can.

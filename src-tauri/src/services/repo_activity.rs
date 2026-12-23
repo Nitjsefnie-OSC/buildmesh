@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use tauri::AppHandle;
 
 use crate::db;
+use crate::env::worktree_segment;
 use crate::models::{
     AgentNode, RelayCategory, RelayIssue, RelayMessage, RoomEvent, RoomMessage, RoomMessageKind,
     RoomPullRequest, RoomPullRequestState, SessionStatus,
@@ -12,8 +13,8 @@ use crate::services::github::wire::GitHubPullRequest;
 use crate::services::github::{feeds, repository, GitHubClient, PullRequestMergeState};
 use crate::services::mesh_room::{now_ms, RoomError};
 use crate::services::mesh_room_activity::{
-    ledger_timestamp_ms, record_pull_requests, settle_unlisted_cards, ClosedPullRequest,
-    NodeBranch, RoomWriter, ACTIVITY_BACKFILL_MS,
+    ledger_timestamp_ms, merge_has_node, record_pull_requests, settle_unlisted_cards,
+    ClosedPullRequest, NodeBranch, RoomWriter, ACTIVITY_BACKFILL_MS, MAX_CARD_LOOKUPS,
 };
 use crate::services::{relay, relay_rollup};
 
@@ -39,6 +40,7 @@ pub(crate) trait RepoSource {
     fn activity(&self, cursor: &ActivityCursor) -> Result<RepoActivity, String>;
     fn pulls(&self, state: &str) -> Result<Vec<GitHubPullRequest>, String>;
     fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String>;
+    fn pull_head(&self, number: i64) -> Result<Branch, String>;
     fn is_cloud(&self, node: &AgentNode) -> bool;
     fn local_branch(&self, node: &AgentNode) -> Option<Branch>;
     fn cloud_started(&self, node: &AgentNode) -> bool;
@@ -65,6 +67,16 @@ impl RepoSource for GitHubSource {
     fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String> {
         self.client
             .pull_request_merge_state(&self.repo.0, &self.repo.1, number)
+            .map_err(|error| error.to_string())
+    }
+
+    fn pull_head(&self, number: i64) -> Result<Branch, String> {
+        self.client
+            .pull_request(&self.repo.0, &self.repo.1, number)
+            .map(|pull| Branch {
+                name: pull.head_ref,
+                owner: Some(pull.head_repo_owner),
+            })
             .map_err(|error| error.to_string())
     }
 
@@ -120,6 +132,7 @@ pub(crate) struct RepoWatch {
     unsettled: bool,
     answered: HashSet<i64>,
     last_looked_up: Option<i64>,
+    unanswered: Vec<ClosedPullRequest>,
 }
 
 #[derive(Default)]
@@ -204,11 +217,7 @@ pub(crate) fn check_repo(
         .map_or(now_ms - ACTIVITY_BACKFILL_MS, |since| {
             since.min(now_ms - ACTIVITY_BACKFILL_MS)
         });
-    let nodes: Vec<AgentNode> = db::list_agent_nodes_by_mesh(mesh_id)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|node| node.status != SessionStatus::Archived)
-        .collect();
+    let nodes = db::list_agent_nodes_by_mesh(mesh_id).map_err(|error| error.to_string())?;
     let active = asked || nodes.iter().any(|node| relay_rollup::is_live(node.status));
     let (fresh, next, listed) = match source.activity(&cursor)? {
         RepoActivity::Unchanged => (Vec::new(), cursor, true),
@@ -222,16 +231,36 @@ pub(crate) fn check_repo(
     let engaged = active || awaiting_feed || retry_cloud || (pulls_changed && has_card);
 
     let mut closed: Vec<ClosedPullRequest> = fresh.iter().filter_map(closed_pull_request).collect();
+    for pr in known.into_iter().flat_map(|watch| &watch.unanswered) {
+        if !closed.iter().any(|held| held.number == pr.number) {
+            closed.push(pr.clone());
+        }
+    }
     let has_settled_card = known.is_none() && has_card_like(mesh_id, "pr-closed/")?;
+    let mut closed_feed = None;
     if (known.is_none() || !listed) && (has_card || has_settled_card || (active && !listed)) {
+        let feed = source.pulls("closed")?;
+        let held: HashSet<i64> = fresh
+            .iter()
+            .map(|item| item.number)
+            .chain(closed.iter().map(|pr| pr.number))
+            .collect();
         closed.extend(
-            source
-                .pulls("closed")?
-                .iter()
-                .filter(|pr| !fresh.iter().any(|item| item.number == pr.number))
+            feed.iter()
+                .filter(|pr| !held.contains(&pr.number))
                 .map(ClosedPullRequest::from),
         );
+        closed_feed = Some(feed);
     }
+    let unanswered = credit_merges(
+        source,
+        mesh_id,
+        &nodes,
+        known,
+        horizon,
+        &mut closed,
+        closed_feed,
+    )?;
     let mut closed_numbers = known
         .filter(|_| listed)
         .map(|watch| watch.closed.clone())
@@ -252,7 +281,10 @@ pub(crate) fn check_repo(
     let mut branches = Vec::new();
     let mut unmatched_cloud = false;
     let mut cloud_failed = false;
-    for node in nodes {
+    for node in nodes
+        .into_iter()
+        .filter(|node| node.status != SessionStatus::Archived)
+    {
         let branch = if !source.is_cloud(&node) {
             (engaged || pulls_changed)
                 .then(|| source.local_branch(&node))
@@ -358,7 +390,121 @@ pub(crate) fn check_repo(
         unsettled,
         answered,
         last_looked_up,
+        unanswered,
     })
+}
+
+fn credit_merges(
+    source: &dyn RepoSource,
+    mesh_id: i64,
+    nodes: &[AgentNode],
+    known: Option<&RepoWatch>,
+    horizon: i64,
+    closed: &mut [ClosedPullRequest],
+    feed: Option<Vec<GitHubPullRequest>>,
+) -> Result<Vec<ClosedPullRequest>, String> {
+    let mut merges: Vec<(i64, &mut ClosedPullRequest)> = closed
+        .iter_mut()
+        .filter_map(|pr| Some((ledger_timestamp_ms(pr.merged_at.as_deref()?)?, pr)))
+        .filter(|(merged_at, _)| *merged_at >= horizon)
+        .collect();
+    if merges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let room = db::list_room_messages(mesh_id).map_err(|error| error.to_string())?;
+    merges.retain(|(_, pr)| {
+        let merged = format!("pr-merged/{}", pr.number);
+        let may_read = !room.iter().any(|message| message.id == merged)
+            || known
+                .is_none_or(|watch| watch.unanswered.iter().any(|held| held.number == pr.number));
+        let listed = feed.iter().flatten().any(|row| row.number == pr.number);
+        !merge_has_node(&room, pr.number) && (may_read || listed)
+    });
+    if merges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let branches = merge_branches(source, nodes);
+    merges.retain(|(merged_at, _)| {
+        branches
+            .iter()
+            .any(|candidate| existed_at(&candidate.node, *merged_at))
+    });
+    if merges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let feed = match feed {
+        Some(feed) => feed,
+        None => source.pulls("closed")?,
+    };
+    let mut lookups = 0;
+    let mut unasked = Vec::new();
+    let mut failed = Vec::new();
+    for (merged_at, pr) in merges {
+        let head = if let Some(row) = feed.iter().find(|row| row.number == pr.number) {
+            Branch {
+                name: row.head_ref.clone(),
+                owner: Some(row.head_repo_owner.clone()),
+            }
+        } else if lookups < MAX_CARD_LOOKUPS {
+            lookups += 1;
+            match source.pull_head(pr.number) {
+                Ok(head) => head,
+                Err(error) => {
+                    tracing::debug!(mesh_id, pr_number = pr.number, %error, "Mesh Channel could not look up a merged pull request");
+                    failed.push(pr.clone());
+                    continue;
+                }
+            }
+        } else {
+            unasked.push(pr.clone());
+            continue;
+        };
+        pr.from_node = branches
+            .iter()
+            .find(|candidate| {
+                existed_at(&candidate.node, merged_at)
+                    && candidate.branch == head.name
+                    && candidate
+                        .owner
+                        .as_ref()
+                        .zip(head.owner.as_ref())
+                        .is_some_and(|(owner, head)| owner.eq_ignore_ascii_case(head))
+            })
+            .map(|candidate| candidate.node.clone());
+    }
+    unasked.append(&mut failed);
+    Ok(unasked)
+}
+
+fn merge_branches(source: &dyn RepoSource, nodes: &[AgentNode]) -> Vec<NodeBranch> {
+    let (archived, current): (Vec<_>, Vec<_>) = nodes
+        .iter()
+        .filter(|node| !source.is_cloud(node))
+        .partition(|node| node.status == SessionStatus::Archived);
+    let mut branches = Vec::new();
+    for node in current.into_iter().chain(archived) {
+        let created = worktree_segment(node);
+        if created.is_none() && node.status == SessionStatus::Archived {
+            continue;
+        }
+        let Some(live) = source.local_branch(node) else {
+            continue;
+        };
+        for branch in [Some(live.name.as_str()), created].into_iter().flatten() {
+            if !branch.is_empty() && live.owner.is_some() {
+                branches.push(NodeBranch {
+                    node: node.clone(),
+                    branch: branch.to_string(),
+                    owner: live.owner.clone(),
+                });
+            }
+        }
+    }
+    branches
+}
+
+fn existed_at(node: &AgentNode, at_ms: i64) -> bool {
+    node.created_at.timestamp_millis() <= at_ms
 }
 
 fn open_pulls(
@@ -386,6 +532,7 @@ fn closed_pull_request(item: &RepoItem) -> Option<ClosedPullRequest> {
         author: item.author().to_string(),
         merged_at: pull.merged_at.clone(),
         closed_at: item.closed_at.clone(),
+        from_node: None,
     })
 }
 
