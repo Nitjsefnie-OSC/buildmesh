@@ -444,7 +444,10 @@ pub fn branch_status_at_with_topology(
 /// patch pass over the repository.
 pub fn summary_at(host_path: &str) -> Result<StatusSummary, GitQueryError> {
     let repo = primitives::open_at(host_path).map_err(GitQueryError::Open)?;
-    Ok(summarize(&status_entries(&repo)?))
+    let entries = status_entries(&repo)?;
+    Ok(summarize_statuses(
+        entries.iter().map(|entry| entry.status.as_str()),
+    ))
 }
 
 /// Where HEAD points, read from an open repository.
@@ -512,22 +515,17 @@ fn status_entries(repo: &Repository) -> Result<Vec<FileStatus>, GitQueryError> {
 ///
 /// The order matters and is shared with the summary count, so the summary can
 /// never report a different set than the rows it summarises (#2193).
-///
-/// The order and the fallback are unchanged from the pre-#2526 walk, because
-/// the UI renders these labels. The fallback is not dead code: a file that
-/// changed *kind* (a regular file replaced by a symlink, say) carries a
-/// type-change flag, which none of the named branches match.
 fn classify_status(flag: Status) -> &'static str {
-    if flag.is_index_new() || flag.is_wt_new() {
+    if flag.is_index_new() {
         "added"
-    } else if flag.is_index_modified() || flag.is_wt_modified() {
-        "modified"
     } else if flag.is_index_deleted() || flag.is_wt_deleted() {
         "deleted"
     } else if flag.is_index_renamed() || flag.is_wt_renamed() {
         "renamed"
-    } else {
+    } else if flag.is_wt_new() {
         "untracked"
+    } else {
+        "modified"
     }
 }
 
@@ -549,35 +547,12 @@ fn is_unstaged(flag: Status) -> bool {
         || flag.is_wt_typechange()
 }
 
-/// The counts over a status list.
-fn summarize(entries: &[FileStatus]) -> StatusSummary {
-    let mut summary = StatusSummary::default();
-    for entry in entries {
-        summary.total += 1;
-        match entry.status.as_str() {
-            "added" => summary.added += 1,
-            "modified" => summary.modified += 1,
-            "deleted" => summary.deleted += 1,
-            // renamed and untracked do not affect the count display but do
-            // contribute to the total.
-            _ => {}
-        }
-    }
-    summary
-}
-
 /// The counts over a list of change kinds.
 ///
 /// This is the **one** implementation of the *change-set* counting policy
 /// (issue #2527): the Node Change Set's header and its file tree both fold
 /// with it, so the header and the tree cannot disagree.
 ///
-/// The Changed Files Section counts a different list — the working-tree
-/// status — and keeps its own buckets in [`summarize`]: there an untracked
-/// or a renamed file counts towards the total and towards no bucket. The two
-/// views therefore do not agree on a renamed or an untracked file, and they
-/// are not meant to: one counts what the working tree holds, the other what
-/// the node changed since it branched. The change-set buckets are:
 /// - `added` counts new *and* untracked files. An untracked file is a new
 ///   file the agent wrote; leaving it out of the count is how a node's
 ///   header said "no changes" while its tree listed them.
@@ -599,7 +574,7 @@ pub(crate) fn summarize_statuses<'a>(statuses: impl IntoIterator<Item = &'a str>
 fn status_in(repo: &Repository) -> Result<StatusList, GitQueryError> {
     let entries = status_entries(repo)?;
     let total = entries.len();
-    let summary = summarize(&entries);
+    let summary = summarize_statuses(entries.iter().map(|entry| entry.status.as_str()));
     let window: Vec<&FileStatus> = entries.iter().take(MAX_CHANGED_FILES).collect();
     let counts = if window.is_empty() {
         HashMap::new()
