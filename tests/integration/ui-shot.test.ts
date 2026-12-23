@@ -133,7 +133,7 @@ async function serveHtml(html) {
 const throwingSteps = resolve(repoRoot, 'tests', 'integration', 'ui-shot-throwing.steps.mjs');
 
 describe('ui-shot mock mode', () => {
-  it('keeps Probe headers compact and dismisses scope details across pointer, touch and focus changes', async () => {
+  it('shows full Probe scope names at 240px as a label that follows selection', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'buildmesh-ui-shot-probe-'));
     try {
       const port = await freePort();
@@ -144,7 +144,7 @@ describe('ui-shot mock mode', () => {
         '--steps', resolve(repoRoot, 'tests/integration/ui-shot-probe-header.steps.mjs'),
       ]);
       expect(result.code, result.stderr).toBe(0);
-      expect(result.stdout).toContain('16 two-row Probe headers at 240px');
+      expect(result.stdout).toContain('16 Probe headers at 240px');
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

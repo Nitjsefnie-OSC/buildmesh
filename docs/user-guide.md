@@ -389,10 +389,8 @@ remote, the GitHub subview buttons show their current open issue and pull
 request counts and refresh while the panel is open; if a count is unavailable,
 the button shows only its name. The header shows the tool name, then its
 current scope. Host-wide tools apply across projects; Mesh and Agent tools
-follow your selection. Click or tap the scope line, or focus it and press Enter
-or Space, to read full names and scope behavior. Escape closes the details while
-focus is inside the disclosure. Clicking or tapping outside, or moving focus
-away, also closes them. Files
+follow your selection: choose another project in the sidebar to change what Mesh
+tools show, or focus another agent to change what Agent tools show. Files
 shows the working tree, while Agent Changes
 compares against HEAD or the selected repository's base merge point. Commands
 still open the exact requested view. The last Files subview is restored when

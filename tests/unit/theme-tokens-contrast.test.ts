@@ -221,9 +221,7 @@ describe('load-bearing text-text-muted sites promoted to text-text-secondary (#7
       file: 'src/components/Probe/ProbePanel.tsx',
       // The probe header's subject label — the disclosure that took over from
       // Probe Context Pins (#2073), promoted to a legible weight in #2075.
-      // Anchored on the whole className, which is unique to this span (the
-      // other order).
-      fragment: 'truncate min-w-0 text-label font-medium text-text-primary',
+      fragment: 'data-testid="probe-context-subject-name" className="font-medium text-text-primary"',
       mustNotContain: 'text-text-muted',
     },
     {
@@ -232,7 +230,7 @@ describe('load-bearing text-text-muted sites promoted to text-text-secondary (#7
       // Working Directory vs the repository root, an Agent lens' parent Mesh.
       // The half of the disclosure a reader needs to tell WHICH subject is on
       // screen, so it cannot fall back to muted either.
-      fragment: 'truncate min-w-0 text-meta text-text-secondary',
+      fragment: 'data-testid="probe-context-subject-detail" className="text-text-secondary"',
       mustNotContain: 'text-text-muted',
     },
     {
