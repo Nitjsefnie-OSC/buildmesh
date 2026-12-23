@@ -98,6 +98,12 @@ pub(crate) struct ClosedPullRequest {
     pub merged_at: Option<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PullRequestListing<'a> {
+    pub(crate) open: &'a [GitHubPullRequest],
+    pub(crate) closed: &'a [GitHubPullRequest],
+}
+
 pub(crate) struct NodeBranch {
     pub node: AgentNode,
     pub branch: String,
@@ -576,12 +582,12 @@ pub(crate) fn record_pull_requests(
     writer: &dyn RoomWriter,
     mesh_id: i64,
     branches: &[NodeBranch],
-    open: &[GitHubPullRequest],
-    closed: &[GitHubPullRequest],
+    listing: PullRequestListing,
     lookup_cursor: &mut Option<i64>,
     lookup: impl FnMut(i64) -> Result<PullRequestMergeState, String>,
     now_ms: i64,
 ) -> Result<(), RoomError> {
+    let PullRequestListing { open, closed } = listing;
     let horizon = now_ms - ACTIVITY_BACKFILL_MS;
     let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
     for candidate in branches {
@@ -629,8 +635,7 @@ pub(crate) fn record_pull_requests(
     settle_unlisted_cards(
         writer,
         mesh_id,
-        open,
-        closed,
+        listing,
         &mut room,
         lookup_cursor,
         lookup,
@@ -638,12 +643,10 @@ pub(crate) fn record_pull_requests(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn settle_unlisted_cards(
     writer: &dyn RoomWriter,
     mesh_id: i64,
-    open: &[GitHubPullRequest],
-    closed: &[GitHubPullRequest],
+    PullRequestListing { open, closed }: PullRequestListing,
     room: &mut Vec<RoomMessage>,
     lookup_cursor: &mut Option<i64>,
     mut lookup: impl FnMut(i64) -> Result<PullRequestMergeState, String>,
@@ -1116,8 +1119,10 @@ fn check_mesh_pull_requests(
         writer,
         mesh_id,
         &branches,
-        &open,
-        &closed,
+        PullRequestListing {
+            open: &open,
+            closed: &closed,
+        },
         lookup_cursor,
         |number| pr_lookup.get(number),
         now_ms(),

@@ -236,8 +236,7 @@ fn check_pull_requests(
         writer,
         mesh_id,
         branches,
-        open,
-        closed,
+        PullRequestListing { open, closed },
         &mut cursor,
         lookup,
         now_ms,
@@ -894,7 +893,16 @@ fn a_card_no_feed_lists_is_settled_only_when_github_says_its_pull_request_is_clo
     };
 
     let mut cursor = None;
-    record_pull_requests(&writer, 1, &[], &[], &[], &mut cursor, lookup, now).unwrap();
+    record_pull_requests(
+        &writer,
+        1,
+        &[],
+        PullRequestListing::default(),
+        &mut cursor,
+        lookup,
+        now,
+    )
+    .unwrap();
 
     let stored = room(1);
     assert_eq!(
@@ -935,7 +943,19 @@ fn a_check_looks_up_at_most_five_pull_requests_and_none_a_feed_lists() {
     };
 
     let mut cursor = None;
-    record_pull_requests(&writer, 1, &[], &open, &closed, &mut cursor, lookup, 2_000).unwrap();
+    record_pull_requests(
+        &writer,
+        1,
+        &[],
+        PullRequestListing {
+            open: &open,
+            closed: &closed,
+        },
+        &mut cursor,
+        lookup,
+        2_000,
+    )
+    .unwrap();
 
     assert_eq!(asked.into_inner(), vec![43, 44, 45, 46, 47]);
 }
@@ -956,11 +976,29 @@ fn subsequent_checks_rotate_past_five_open_or_failing_unlisted_cards() {
         }
     };
 
-    record_pull_requests(&writer, 1, &[], &[], &[], &mut cursor, &mut lookup, 2_000).unwrap();
+    record_pull_requests(
+        &writer,
+        1,
+        &[],
+        PullRequestListing::default(),
+        &mut cursor,
+        &mut lookup,
+        2_000,
+    )
+    .unwrap();
     assert_eq!(asked.borrow().as_slice(), &[41, 42, 43, 44, 45]);
     asked.borrow_mut().clear();
 
-    record_pull_requests(&writer, 1, &[], &[], &[], &mut cursor, &mut lookup, 3_000).unwrap();
+    record_pull_requests(
+        &writer,
+        1,
+        &[],
+        PullRequestListing::default(),
+        &mut cursor,
+        &mut lookup,
+        3_000,
+    )
+    .unwrap();
     assert_eq!(asked.into_inner(), vec![46, 47, 41, 42, 43]);
     assert!(ids(1).contains(&"pr-merged/46".to_string()));
     assert!(ids(1).contains(&"pr-merged/47".to_string()));

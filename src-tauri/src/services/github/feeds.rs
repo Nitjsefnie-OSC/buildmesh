@@ -472,8 +472,6 @@ pub(crate) fn get_pr_mergeability_blocking(
     })
 }
 
-/// Lazily resolved GitHub handle for looking up pull request states in one Mesh.
-/// Resolves the mesh, remote, and client at most once per check.
 pub(crate) struct PullRequestStateLookup {
     mesh_id: i64,
     target: Option<Result<(GitHubClient, String, String), String>>,
