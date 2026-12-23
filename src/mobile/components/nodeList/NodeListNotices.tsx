@@ -1,12 +1,14 @@
 
+import { createPortal } from 'react-dom';
 import { CloseIcon } from '../../icons';
 import type { AgentNode } from '../../api';
 
-export function NodeListNotices({ staleNotice, setStaleNotice, error, setError, committed, setCommitted, onOpenNode }: {
+export function NodeListNotices({ toastStack, staleNotice, setStaleNotice, error, setError, committed, setCommitted, onOpenNode }: {
+  toastStack?: HTMLElement | null;
   staleNotice: boolean; setStaleNotice: (value: boolean) => void; error: string | null; setError: (value: string | null) => void;
   committed: AgentNode | null; setCommitted: (node: AgentNode | null) => void; onOpenNode: (node: AgentNode) => void;
 }) {
-  return <>
+  const notices = <>
       {staleNotice && (
         <div className="toast" data-testid="stale-notice">
           <span style={{ flex: 1 }}>
@@ -46,4 +48,5 @@ export function NodeListNotices({ staleNotice, setStaleNotice, error, setError, 
       )}
 
   </>;
+  return toastStack ? createPortal(notices, toastStack) : notices;
 }

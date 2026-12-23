@@ -213,6 +213,7 @@ export default function App() {
     instanceId: number;
   } | null>(null);
   const [prCreatedUrl, setPrCreatedUrl] = useState<string | null>(null);
+  const [toastStack, setToastStack] = useState<HTMLElement | null>(null);
   const nextWorkVisitId = useCallback(() => ++workVisitIdRef.current, []);
   const nextLaunchVisitId = useCallback(() => ++launchVisitIdRef.current, []);
 
@@ -426,6 +427,7 @@ export default function App() {
         <NodeList
           key={listKey}
           view={homeView}
+          toastStack={toastStack}
           focusMeshId={screen.meshId}
           onClearMeshFocus={() => setScreen({ kind: "list" })}
           onViewChange={setHomeView}
@@ -665,30 +667,30 @@ export default function App() {
           />
         </Suspense>
       )}
-      {prCreatedUrl && (
-        <div data-testid="pr-success-toast" className="toast success">
-          <span
-            style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}
-          >
-            PR created:{" "}
-            <a
-              href={prCreatedUrl}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "inherit", textDecoration: "underline" }}
+      <div ref={setToastStack} className="toast-stack">
+        {prCreatedUrl && (
+          <div data-testid="pr-success-toast" className="toast success">
+            <span style={{ flex: 1 }}>
+              PR created:{" "}
+              <a
+                href={prCreatedUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: "inherit", textDecoration: "underline" }}
+              >
+                {prCreatedUrl}
+              </a>
+            </span>
+            <button
+              onClick={() => setPrCreatedUrl(null)}
+              aria-label="Dismiss"
+              className="toast-dismiss"
             >
-              {prCreatedUrl}
-            </a>
-          </span>
-          <button
-            onClick={() => setPrCreatedUrl(null)}
-            aria-label="Dismiss"
-            className="toast-dismiss"
-          >
-            ×
-          </button>
-        </div>
-      )}
+              ×
+            </button>
+          </div>
+        )}
+      </div>
       {offline && (
         <div
           data-testid="offline-overlay"

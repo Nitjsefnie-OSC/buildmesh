@@ -34,6 +34,7 @@ export type HomeView = "agents" | "capture";
 type Props = {
   onOpenNode: (node: AgentNode, prompt?: string, draft?: string) => void;
   view?: HomeView;
+  toastStack?: HTMLElement | null;
   focusMeshId?: number;
   onClearMeshFocus?: () => void;
   onViewChange?: (view: HomeView) => void;
@@ -66,6 +67,7 @@ type Props = {
 export default function NodeList({
   onOpenNode,
   view = "agents",
+  toastStack,
   focusMeshId,
   onClearMeshFocus,
   onViewChange,
@@ -587,7 +589,7 @@ export default function NodeList({
         />
       )}
 
-      <NodeListNotices staleNotice={staleNotice} setStaleNotice={setStaleNotice} error={error} setError={setError} committed={committed} setCommitted={setCommitted} onOpenNode={onOpenNode} />
+      <NodeListNotices toastStack={toastStack} staleNotice={staleNotice} setStaleNotice={setStaleNotice} error={error} setError={setError} committed={committed} setCommitted={setCommitted} onOpenNode={onOpenNode} />
     </div>
   );
 }
