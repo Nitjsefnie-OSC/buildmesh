@@ -115,6 +115,7 @@ function inlineTextColours(path: string): { literal: TextColour[]; computed: str
     if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && node.name.getText() === 'color' && node.initializer) {
       uses.push(node.initializer as ts.Expression);
     }
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === 'color') uses.push(node.name);
     ts.forEachChild(node, visit);
   };
   const collect = (value: ts.Expression) => {
@@ -218,10 +219,12 @@ describe('hued mobile text and status marks in the light theme', () => {
     expect(lowestLightRatio(colour, LIGHT_BACKDROPS)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('every other inline colour comes from the theme-aware tables measured by rendering', () => {
+  it('every other inline colour reads a theme-aware table or a prop whose callers are scanned', () => {
     expect(INLINE_TEXT.flatMap(({ computed }) => computed)).toEqual([
+      'components/StatusGlyph.tsx: color',
       'components/nodeList/NodeRow.tsx: statusColor(node.status).graphic',
       'components/nodeList/NodeRow.tsx: statusColor(node.status).text',
+      'components/nodeList/SectionHeading.tsx: color',
       'screens/ChangesScreen.tsx: badge.text',
       'screens/NodeOverview.tsx: statusColor(node.status).text',
       'screens/NodeOverview.tsx: statusColor(node.status).graphic',

@@ -1089,11 +1089,12 @@ specificity and import order; custom properties don't.
 
 - WCAG AA (4.5:1) is the floor for body text; 3:1 for non-text UI
   (focus rings, borders that carry meaning). The 4.5:1 floor is measured for
-  the covered compositions listed below. The 3:1 non-text floor is measured
-  only for the browser phone client's status glyphs in the light theme. The
-  composited contrast of a 1px hairline or any other glyph edge is measured
-  nowhere in the suite, so it rests on review, including a rendered or native
-  pass where it matters.
+  the covered compositions listed below. The 3:1 non-text floor is asserted for
+  two cases: the browser phone client's status glyphs in the light theme
+  (`tests/unit/mobile-tokens-contrast.test.ts`), and the Mesh colour picker's
+  selection ring and checkmark (`tests/unit/mesh-color-picker.test.tsx`). No
+  check measures a 1px hairline. A hairline, or a graphic that no check names,
+  rests on review, including a rendered or native pass where it matters.
 - Text can be enlarged by the user without breaking the layout: the interface
   text setting scales the type tokens from 100% to 150% (`TEXT_SCALE_MAX` in
   `src/lib/textScale.ts`) while `rem`, spacing and control sizes stay put, and
@@ -1127,7 +1128,8 @@ specificity and import order; custom properties don't.
   checked by `tests/unit/mobile-tokens-contrast.test.ts` for AA on mobile
   surfaces; equality with desktop token values is a design convention. In the
   light theme the same file finds every hued text colour in `src/mobile/` (the
-  stylesheet's `color` declarations and the inline ones) and measures it on
+  stylesheet's `color` declarations and the inline ones, except in
+  `ErrorBoundary.tsx`, which paints its own dark palette) and measures it on
   every surface and wash, and it measures each status word, status glyph and
   file-diff letter as rendered.
   `tests/unit/diff-status-contrast.test.ts` recomposes the renamed diff-status
