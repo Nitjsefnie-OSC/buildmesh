@@ -10,11 +10,13 @@ export function NodeRequestPreview({ nodeId, request }: { nodeId: number; reques
             color: "var(--amber)",
             marginTop: 8,
             textAlign: "left",
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
             overflowWrap: "anywhere",
+            ...(request.mode !== "permission" && {
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }),
           }}
         >
           {request.message ?? "Waiting for the agent's prompt…"}
