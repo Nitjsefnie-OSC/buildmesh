@@ -1,18 +1,20 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { fitPanelToBounds } from '../lib/overlayLayout';
+import { fitPanelToBounds, type PanelFit } from '../lib/overlayLayout';
+import { clippingAncestors, enterTopLayer, isOutOfView, setClippedAway } from '../lib/topLayer';
 
 export interface UseAnchoredPositionOptions {
   align?: 'start' | 'end';
   gap?: number;
   margin?: number;
-  constrainToViewport?: boolean;
+  topLayer?: boolean;
+  minWidth?: number;
 }
 
 export function useAnchoredPosition(
   triggerRef: RefObject<HTMLElement | null>,
   menuRef: RefObject<HTMLElement | null>,
   open: boolean,
-  { align = 'start', gap = 4, margin = 4, constrainToViewport = false }: UseAnchoredPositionOptions = {},
+  { align = 'start', gap = 4, margin = 4, topLayer = false, minWidth }: UseAnchoredPositionOptions = {},
 ): void {
   useLayoutEffect(() => {
     if (!open) return;
@@ -20,92 +22,79 @@ export function useAnchoredPosition(
     const menu = menuRef.current;
     if (!trigger || !menu) return;
 
+    if (topLayer) enterTopLayer(menu);
+    const clips = clippingAncestors(trigger);
+    const ownMaxHeight = menu.style.maxHeight;
+    let heightCap = Infinity;
+    let side: PanelFit['side'] | undefined;
     let frame: number | null = null;
+
+    const readHeightCap = () => {
+      menu.style.maxHeight = ownMaxHeight;
+      heightCap = parseFloat(window.getComputedStyle(menu).maxHeight) || Infinity;
+    };
 
     const position = () => {
       frame = null;
       const triggerRect = trigger.getBoundingClientRect();
-      const menuRect = menu.getBoundingClientRect();
-      const triggerHasLayout = triggerRect.width > 0 && triggerRect.height > 0;
-      const offscreen = triggerHasLayout && (
-        triggerRect.bottom <= 0 ||
-        triggerRect.top >= window.innerHeight ||
-        triggerRect.right <= 0 ||
-        triggerRect.left >= window.innerWidth
-      );
-
-      if (offscreen) {
-        menu.style.visibility = 'hidden';
+      if (side && triggerRect.width === 0 && triggerRect.height === 0) return;
+      if (isOutOfView(triggerRect, clips)) {
+        setClippedAway(menu, true);
         return;
       }
+      if (minWidth !== undefined) menu.style.width = `${Math.max(triggerRect.width, minWidth)}px`;
 
-      if (constrainToViewport) {
-        const computed = window.getComputedStyle(menu);
-        const border = (parseFloat(computed.borderTopWidth) || 0) + (parseFloat(computed.borderBottomWidth) || 0);
-        const naturalHeight = menu.scrollHeight + border;
+      const width = menu.offsetWidth;
+      const height = Math.min(menu.scrollHeight + menu.offsetHeight - menu.clientHeight, heightCap);
+      const start = triggerRect.left;
+      const end = triggerRect.right - width;
+      const fit = fitPanelToBounds({
+        size: { width, height },
+        preferred: { left: align === 'end' ? end : start, top: triggerRect.bottom + gap },
+        alternate: { left: align === 'end' ? start : end, bottom: triggerRect.top - gap },
+        bounds: { width: window.innerWidth, height: window.innerHeight },
+        margin,
+        keepSide: side,
+      });
+      side = fit.side;
 
-        const preferredLeft = align === 'end' ? triggerRect.right - menuRect.width : triggerRect.left;
-        const alternateLeft = align === 'end' ? triggerRect.left : triggerRect.right - menuRect.width;
-        const fit = fitPanelToBounds({
-          size: { width: menuRect.width, height: naturalHeight },
-          preferred: { left: preferredLeft, top: triggerRect.bottom + gap },
-          alternate: { left: alternateLeft, bottom: triggerRect.top - gap },
-          bounds: { width: window.innerWidth, height: window.innerHeight },
-          margin,
-        });
-
-        menu.style.visibility = '';
-        menu.style.left = `${fit.left}px`;
-        menu.style.top = `${fit.top}px`;
-        menu.style.maxHeight = `${fit.maxHeight}px`;
-        return;
-      }
-
-      const maxLeft = Math.max(margin, window.innerWidth - menuRect.width - margin);
-      const anchoredLeft = align === 'end'
-        ? triggerRect.right - menuRect.width
-        : triggerRect.left;
-      const left = Math.max(margin, Math.min(anchoredLeft, maxLeft));
-
-      const belowTop = triggerRect.bottom + gap;
-      const aboveTop = triggerRect.top - menuRect.height - gap;
-      const fitsBelow = belowTop + menuRect.height <= window.innerHeight - margin;
-      const fitsAbove = aboveTop >= margin;
-      const maxTop = Math.max(margin, window.innerHeight - menuRect.height - margin);
-      const top = fitsBelow
-        ? belowTop
-        : fitsAbove
-          ? aboveTop
-          : Math.max(margin, Math.min(belowTop, maxTop));
-
-      menu.style.visibility = '';
-      menu.style.left = `${left}px`;
-      menu.style.top = `${top}px`;
+      setClippedAway(menu, false);
+      menu.style.left = `${fit.left}px`;
+      menu.style.top = `${fit.top}px`;
+      menu.style.maxHeight = `${Math.min(fit.maxHeight, heightCap)}px`;
     };
 
     const schedulePosition = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(position);
     };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && menu.contains(event.target)) return;
+      schedulePosition();
+    };
+    const onResize = () => {
+      readHeightCap();
+      schedulePosition();
+    };
 
+    readHeightCap();
     position();
-    window.addEventListener('resize', schedulePosition);
-    window.addEventListener('scroll', schedulePosition, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
 
     const Observer = typeof ResizeObserver === 'undefined' ? null : ResizeObserver;
     const observer = Observer ? new Observer(schedulePosition) : null;
     observer?.observe(trigger);
     observer?.observe(menu);
+    for (const child of Array.from(menu.children)) observer?.observe(child);
 
     return () => {
-      window.removeEventListener('resize', schedulePosition);
-      window.removeEventListener('scroll', schedulePosition, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
-      menu.style.visibility = '';
-      if (constrainToViewport) {
-        menu.style.maxHeight = '';
-      }
+      setClippedAway(menu, false);
+      menu.style.maxHeight = ownMaxHeight;
     };
-  }, [align, constrainToViewport, gap, margin, menuRef, open, triggerRef]);
+  }, [align, gap, margin, menuRef, minWidth, open, topLayer, triggerRef]);
 }

@@ -1,3 +1,4 @@
+import { CLIPPED_AWAY_SELECTOR } from '../../lib/topLayer';
 import type { BrowserBounds } from '../../types/generated/BrowserBounds';
 
 type Region = { left: number; top: number; right: number; bottom: number };
@@ -49,7 +50,7 @@ export function measurePlacement(element: Element): BrowserBounds | null {
   const clipped = clippedRegion(element);
   if (clipped.right - clipped.left < MIN_SIZE || clipped.bottom - clipped.top < MIN_SIZE) return null;
   const overlays = [...document.querySelectorAll(OVERLAYS)]
-    .filter(overlay => !overlay.contains(element) && getComputedStyle(overlay).visibility !== 'hidden')
+    .filter(overlay => !overlay.contains(element) && !overlay.closest(CLIPPED_AWAY_SELECTOR) && getComputedStyle(overlay).visibility !== 'hidden')
     .map(overlay => overlay.getBoundingClientRect())
     .filter(rect => rect.width > 0 && rect.height > 0);
   const region = clearOfOverlays(clipped, overlays);

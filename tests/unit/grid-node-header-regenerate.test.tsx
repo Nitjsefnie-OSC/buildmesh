@@ -363,6 +363,25 @@ describe('GridNodeHeader Regenerate toolbar (issue #1502)', () => {
     expect(await screen.findByTestId('grid-regenerate-submenu-current')).toBeTruthy();
   });
 
+  it('keeps the kebab on the keyboard after a hover-opened picker closes', async () => {
+    mockProviders();
+    setupState();
+    render(<GridNodeHeader nodeId={NODE.id} onBuildRun={() => {}} />);
+    fireResize(screen.getByTestId('grid-node-header'), 300);
+    fireEvent.click(screen.getByLabelText('Agent node actions'));
+    const trigger = await screen.findByTestId('grid-regenerate-trigger');
+    await waitFor(() => expect(trigger.hasAttribute('disabled')).toBe(false));
+    await userEvent.hover(trigger);
+    const picker = await screen.findByTestId('grid-regenerate-submenu');
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+    await userEvent.unhover(trigger);
+    await waitFor(() => expect(screen.queryByTestId('grid-regenerate-submenu')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    expect(document.activeElement).not.toBe(trigger);
+    expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+  });
+
   it('picking current from the kebab submenu fires regenerateAgentNode in place when idle', async () => {
     mockProviders();
     setupState();

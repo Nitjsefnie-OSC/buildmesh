@@ -180,18 +180,17 @@ describe('useAriaMenu — WAI-ARIA keyboard contract', () => {
     expect(document.activeElement).toBe(items[0]);
   });
 
-  it('Escape invokes onClose and ignores keystrokes when focus is outside the menu', () => {
+  it('with focus outside, a popup menu still closes on Escape but ignores other keys', () => {
     const onClose = vi.fn();
     render(<Harness onClose={onClose} />);
-    // Move focus to the outside button — the focus-gate should bail
-    // and onClose must NOT fire.
     const outside = screen.getByTestId('outside');
     outside.focus();
-    fireEvent.keyDown(outside, { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(outside, { key: 'ArrowDown' });
-    // (No assertion needed beyond "didn't throw / didn't fire onClose".)
+    fireEvent.keyDown(outside, { key: 'Tab' });
     expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(outside);
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('Escape invokes onClose when focus is inside the menu', () => {
