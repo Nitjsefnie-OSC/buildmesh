@@ -19,6 +19,7 @@ export default async function ({ page }) {
     else if (path === '/api/meshes/3/issues') body = {
       items: [issue, { ...issue, number: 43, title: 'Prerequisite', body: '', labels: [], blocked_by: [], author: '' }],
       completeness: { returned: 2, pages_fetched: 1, complete: false, incomplete_reason: 'safety_cap', reported_total: 120 },
+      remote_state: 'github',
     };
     else if (path === '/api/meshes/3/issue-labels') body = {
       labels: ['bug', 'buildmesh:run', 'a-very-long-repository-label-that-must-wrap-at-the-narrow-phone-width'],

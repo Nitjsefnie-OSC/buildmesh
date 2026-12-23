@@ -21,6 +21,7 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { useProviderList } from '../../hooks/useProviderList';
 import { useFeedRowSpawn } from '../../hooks/useFeedRowSpawn';
 import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
+import { NO_GITHUB_REMOTE_ISSUES_HINT, NO_GITHUB_REMOTE_LABEL, hasNoGitHubRemote } from '../../lib/githubRemote';
 import { SpawnButtonCluster } from '../Sidebar/SpawnButtonCluster';
 import { dropdownId } from '../../lib/dropdownId';
 import { ProbeRow } from './ProbeRow';
@@ -144,11 +145,7 @@ export function GitIssuesTab() {
 
   // "View on GitHub" header button — resolves the active mesh's
   // `origin` to a `https://github.com/{owner}/{repo}/issues` URL.
-  // `null` for non-GitHub meshes falls through to SafeLink's inert
-  // `<span>` (no link, no dead click). The hook's dual-key cache
-  // dedupes the IPC across mount + mesh switches within the session.
-  const { url: githubUrl, noGitHubRemote } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
-  const issuesListUrl = githubUrl ? `${githubUrl}/issues` : '';
+  const { url: githubUrl } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
 
   const filteredIssues = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -234,13 +231,10 @@ export function GitIssuesTab() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Toolbar mirrors the PRs tab. `SafeLink` falls back to an
-          inert <span> when the URL is empty (non-GitHub mesh), so
-          the layout stays stable whether or not the URL has resolved. */}
       <ProbeToolbar
-        trailing={
+        trailing={githubUrl && (
           <SafeLink
-            url={issuesListUrl}
+            url={`${githubUrl}/issues`}
             external
             ariaLabel="Open this repo's issues list on GitHub"
             title="Open this repo's issues list on GitHub"
@@ -248,7 +242,7 @@ export function GitIssuesTab() {
           >
             View on GitHub
           </SafeLink>
-        }
+        )}
       >
         <input
           type="text"
@@ -274,11 +268,8 @@ export function GitIssuesTab() {
           <LoadingState label="Loading issues..." />
         ) : error ? (
           <ErrorState title="Failed to load issues" detail={error} />
-        ) : issues.length === 0 && noGitHubRemote ? (
-          <EmptyState
-            label="No GitHub remote"
-            hint="Issues need a repository whose origin remote is on GitHub."
-          />
+        ) : hasNoGitHubRemote(resource.state.data?.remote_state) ? (
+          <EmptyState label={NO_GITHUB_REMOTE_LABEL} hint={NO_GITHUB_REMOTE_ISSUES_HINT} />
         ) : filteredIssues.length === 0 ? (
           <EmptyState
             label={issues.length === 0 ? 'No open issues' : 'No matches'}

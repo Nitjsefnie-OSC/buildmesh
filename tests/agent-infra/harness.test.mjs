@@ -3048,7 +3048,7 @@ test('wire-fixtures gate type-checks the shared feed builder and rejects an omit
   const fixture = repo(t);
   const helper = 'tests/unit/helpers/pullRequestFeed.ts';
   const paths = ['package.json', 'tsconfig.json', 'tsconfig.wire-fixtures.json', helper,
-    ...['GitHubPullRequestFeed', 'GitHubPullRequest', 'GitHubPageCompleteness', 'GitHubIncompleteReason']
+    ...['GitHubPullRequestFeed', 'GitHubPullRequest', 'GitHubPageCompleteness', 'GitHubIncompleteReason', 'OpenPrRemoteState']
       .map(name => `src/types/generated/${name}.ts`)];
   for (const path of paths) fixture.put(path, readFileSync(join(root, path)));
   const tsc = join(root, 'node_modules/typescript/bin/tsc');

@@ -12,10 +12,9 @@ const urlClient = createDualKeyCache<number, string | null>({
 export function useMeshGitHubUrl(meshId: number | null, meshPath: string | null): {
   url: string | null;
   loading: boolean;
-  noGitHubRemote: boolean;
   refresh: () => void;
 } {
-  const { data, loading, error, refresh } = usePathInvalidatedQuery(
+  const { data, loading, refresh } = usePathInvalidatedQuery(
     urlClient,
     meshId,
     meshPath,
@@ -23,7 +22,6 @@ export function useMeshGitHubUrl(meshId: number | null, meshPath: string | null)
   return {
     url: data,
     loading,
-    noGitHubRemote: meshId !== null && data === null && !loading && error === null,
     refresh,
   };
 }

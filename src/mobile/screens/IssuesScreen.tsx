@@ -17,6 +17,7 @@ import { SpawnSplitButton } from "../components/SpawnSplitButton";
 import { SpawnMenuSheet } from "../components/SpawnMenuSheet";
 import { useSpawnMenu } from "../useSpawnMenu";
 import { meshDefaultLabel, meshDefaultProvider, type LaunchChoice } from "../spawnMenu";
+import { NO_GITHUB_REMOTE_ISSUES_HINT, NO_GITHUB_REMOTE_LABEL, hasNoGitHubRemote } from "../../lib/githubRemote";
 import { OpenExternalIcon } from "../../components/shared/OpenExternalIcon";
 import { textSize } from "../textSize";
 
@@ -172,11 +173,15 @@ export default function IssuesScreen({
             <PulseDots />
           </div>
         )}
-        {issues !== null && filtered.length === 0 && (
+        {hasNoGitHubRemote(feed?.remote_state) ? (
+          <CenterNote testId="issues-empty" title={NO_GITHUB_REMOTE_LABEL}>{NO_GITHUB_REMOTE_ISSUES_HINT}</CenterNote>
+        ) : issues !== null && filtered.length === 0 && (
           <CenterNote testId="issues-empty" title={issues.length === 0 ? "No open issues" : "No matches"}>
-            {issues.length === 0
-              ? "This mesh has no open GitHub issues, or no GitHub remote."
-              : "Try another filter."}
+            {issues.length > 0
+              ? "Try another filter."
+              : feed?.remote_state === "github"
+                ? "This mesh has no open GitHub issues."
+                : "This mesh has no open GitHub issues, or no GitHub remote."}
           </CenterNote>
         )}
         {filtered.map((issue) => {

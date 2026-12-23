@@ -19,6 +19,7 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { useProviderList } from '../../hooks/useProviderList';
 import { useFeedRowSpawn } from '../../hooks/useFeedRowSpawn';
 import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
+import { NO_GITHUB_REMOTE_LABEL, NO_GITHUB_REMOTE_PULLS_HINT, hasNoGitHubRemote } from '../../lib/githubRemote';
 import { useUIStore } from '../../stores/uiStore';
 import { dropdownId } from '../../lib/dropdownId';
 import { MergeMethodMenu } from './MergeMethodMenu';
@@ -323,8 +324,7 @@ export function GitPullRequestsTab() {
   // Mirror of GitIssuesTab's hook call; both tabs share the same
   // per-mesh cache so the IPC is deduped when the user toggles
   // between the two probes on the same mesh.
-  const { url: githubUrl, noGitHubRemote } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
-  const pullsListUrl = githubUrl ? `${githubUrl}/pulls` : '';
+  const { url: githubUrl } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
 
   // Client-side filter over the loaded list. Matches title, body, and
   // head_ref so a user who knows the branch name can jump straight to
@@ -569,19 +569,17 @@ export function GitPullRequestsTab() {
       <ProbeToolbar
         trailing={
           <>
-            {/* "View on GitHub" — opens the repo's PR list. `SafeLink`
-                falls back to an inert <span> when the URL is empty
-                (non-GitHub mesh), so the layout stays stable across
-                meshes. */}
-            <SafeLink
-              url={pullsListUrl}
-              external
-              ariaLabel="Open this repo's pull requests list on GitHub"
-              title="Open this repo's pull requests list on GitHub"
-              className="text-micro font-medium text-text-secondary hover:text-text-primary transition-colors"
-            >
-              View on GitHub
-            </SafeLink>
+            {githubUrl && (
+              <SafeLink
+                url={`${githubUrl}/pulls`}
+                external
+                ariaLabel="Open this repo's pull requests list on GitHub"
+                title="Open this repo's pull requests list on GitHub"
+                className="text-micro font-medium text-text-secondary hover:text-text-primary transition-colors"
+              >
+                View on GitHub
+              </SafeLink>
+            )}
             <ProbeFilterSegments label="Pull request state"
               items={[{ id: 'open', label: 'Open' }, { id: 'closed', label: 'Closed' }]}
               value={stateFilter} onChange={setStateFilter} />
@@ -609,11 +607,8 @@ export function GitPullRequestsTab() {
           <LoadingState label="Loading pull requests..." />
         ) : error ? (
           <ErrorState title="Failed to load pull requests" detail={error} />
-        ) : prs.length === 0 && noGitHubRemote ? (
-          <EmptyState
-            label="No GitHub remote"
-            hint="Pull requests need a repository whose origin remote is on GitHub."
-          />
+        ) : hasNoGitHubRemote(data?.remote_state) ? (
+          <EmptyState label={NO_GITHUB_REMOTE_LABEL} hint={NO_GITHUB_REMOTE_PULLS_HINT} />
         ) : filteredPrs.length === 0 ? (
           <EmptyState
             label={prs.length === 0 ? `No ${stateFilter} pull requests` : 'No matches'}

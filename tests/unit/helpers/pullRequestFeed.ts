@@ -11,6 +11,7 @@ export function pullRequestFeed(items: GitHubPullRequest[] = []): GitHubPullRequ
       incomplete_reason: null,
       reported_total: null,
     },
+    remote_state: 'github',
     next_cursor: null,
   };
 }

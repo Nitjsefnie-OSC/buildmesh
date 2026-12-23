@@ -824,8 +824,6 @@ describe('GitIssuesTab (#378)', () => {
   // list is the natural destination from the Issues probe. SafeLink
   // routes the click through `openUrl` (Tauri 2's `target="_blank"` is
   // silently dropped without an explicit capability we don't grant).
-  // The non-GitHub case collapses to a `<span>` (SafeLink's empty-URL
-  // fallback) so the layout stays stable.
 
   it('renders a "View on GitHub" header link to the repo issues list', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {

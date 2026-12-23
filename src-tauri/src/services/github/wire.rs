@@ -252,6 +252,7 @@ pub struct PrFileEntry {
 pub struct GitHubIssueFeed {
     pub items: Vec<GitHubIssue>,
     pub completeness: GitHubPageCompleteness,
+    pub remote_state: OpenPrRemoteState,
 }
 
 /// A pull-request list plus its completeness — see [`GitHubIssueFeed`].
@@ -266,6 +267,7 @@ pub struct GitHubIssueFeed {
 pub struct GitHubPullRequestFeed {
     pub items: Vec<GitHubPullRequest>,
     pub completeness: GitHubPageCompleteness,
+    pub remote_state: OpenPrRemoteState,
     /// Cursor for the next page, or `None` when the list is exhausted.
     #[serde(default)]
     pub next_cursor: Option<String>,

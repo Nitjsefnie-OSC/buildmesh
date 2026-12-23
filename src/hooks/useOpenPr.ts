@@ -1,27 +1,24 @@
 import { useEffect } from 'react';
 import { createDualKeyCache } from '../lib/pathInvalidatedCache';
 import { isDocumentHidden, onDocumentVisible } from '../lib/documentVisibility';
+import { hasNoGitHubRemote } from '../lib/githubRemote';
 import { usePathInvalidatedQuery } from './usePathInvalidatedQuery';
 import {
   getOpenPrForNode,
   getOpenPrRemoteStateForNode,
   type OpenPr,
   type OpenPrLookup,
-  type OpenPrRemoteState,
 } from '../lib/tauri';
 
 const NORMAL_REFETCH_INTERVAL_MS = 60_000;
 const PERMANENT_NEGATIVE_REFETCH_INTERVAL_MS = 24 * 60 * 60_000;
 const REMOTE_REPROBE_INTERVAL_MS = 60_000;
 
-const isPermanentNegativeRemote = (state: OpenPrRemoteState | undefined) =>
-  state === 'missing' || state === 'non_github';
-
 const prClient = createDualKeyCache<number, OpenPrLookup>({
   fetcher: getOpenPrForNode,
   name: 'useOpenPr',
   refetchIntervalFor: (_lastReadMs, lookup) =>
-    isPermanentNegativeRemote(lookup?.remote_state)
+    hasNoGitHubRemote(lookup?.remote_state)
       ? PERMANENT_NEGATIVE_REFETCH_INTERVAL_MS
       : NORMAL_REFETCH_INTERVAL_MS,
 });
@@ -39,7 +36,7 @@ export function useOpenPr(nodeId: number, gitPath: string | null): {
   const remoteState = data?.remote_state;
 
   useEffect(() => {
-    if (!isPermanentNegativeRemote(remoteState)) return;
+    if (!hasNoGitHubRemote(remoteState)) return;
     let cancelled = false;
     const probe = () => {
       if (cancelled || isDocumentHidden()) return;

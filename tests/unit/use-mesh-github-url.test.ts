@@ -1,21 +1,3 @@
-/**
- * Tests for the `useMeshGitHubUrl` hook — backs the "View on GitHub"
- * context-menu item and the Issues / PRs probe header buttons.
- *
- * Pins the per-mesh cache contract:
- *   - the IPC is fired with the right `(meshId, ...)` arguments
- *   - a `null` return collapses to `url === null` (the consumer
- *     conditionally renders around it — the menu item hides, the
- *     probe header SafeLink falls back to a <span>)
- *   - a non-null string is surfaced as-is
- *
- * The hook is the seam between the React components and the
- * `get_github_url_for_mesh` IPC, so tests target the hook's return
- * shape (which is what the components consume) rather than the IPC
- * call directly. The IPC args are still asserted on so a future
- * refactor that adds a new arg or renames the existing one is caught.
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';

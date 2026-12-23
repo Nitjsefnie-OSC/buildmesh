@@ -799,9 +799,12 @@ the PR file list, and names the *reason* because the remedies differ: a safety c
 search ceiling is a permanent limit of the read, while upstream incompleteness or a
 cancellation is transient and worth retrying. A mesh with no GitHub remote reports
 `complete: true` — the read never happened, so there is nothing to be incomplete about,
-and the existing empty state must not turn into a truncation warning. The mobile
-`GET /api/meshes/{id}/issues` route serialises the same wrapper, so `listIssues` reads
-`.items` off it.
+and the empty state must not turn into a truncation warning. The issue and pull request
+feeds also carry the open-PR lookup's `remote_state`: `github`, `missing` (no `origin`) or
+`non_github` (an `origin` elsewhere), never `unknown`. The desktop tabs and the browser
+phone client show "No GitHub remote" from that field for `missing` and `non_github`, with
+the wording in `src/lib/githubRemote.ts`. The mobile `GET /api/meshes/{id}/issues` route
+serialises the same wrapper, so `listIssues` reads `.items` off it.
 
 The walk is bounded and cancellable: `PaginationPolicy::DEFAULT` is 10 pages × 100 =
 1,000 items, matching GitHub's own search ceiling, and both the budget and
