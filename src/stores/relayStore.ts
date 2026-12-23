@@ -7,12 +7,13 @@ import type { RelayMessage } from '../types/generated/RelayMessage';
 import type { RelayMessageEvent } from '../types/generated/RelayMessageEvent';
 import type { RelayReadEvent } from '../types/generated/RelayReadEvent';
 
-export type RelayKind = 'needs_you' | 'updates' | 'merged' | 'circuits' | 'failed' | 'messages';
+export type RelayKind = 'needs_you' | 'updates' | 'merged' | 'github' | 'circuits' | 'failed' | 'messages';
 
 export const RELAY_KINDS: { id: RelayKind; label: string }[] = [
   { id: 'needs_you', label: 'Needs you' },
   { id: 'updates', label: 'Updates' },
   { id: 'merged', label: 'Merged' },
+  { id: 'github', label: 'GitHub' },
   { id: 'circuits', label: 'Circuits' },
   { id: 'failed', label: 'Failed' },
   { id: 'messages', label: 'Messages' },
@@ -98,7 +99,11 @@ export function kindsOf(entry: RelayMessage): RelayKind[] {
     case 'blocked': return ['needs_you'];
     case 'progress':
     case 'check_in': return ['updates'];
-    case 'pr_merged': return ['merged'];
+    case 'pr_merged': return ['merged', 'github'];
+    case 'pr_opened':
+    case 'pr_closed':
+    case 'issue_opened':
+    case 'issue_closed': return ['github'];
     case 'circuit_outcome': return entry.message.circuit?.state === 'failed' ? ['circuits', 'failed'] : ['circuits'];
     case 'failed': return ['failed'];
     case 'reply': return ['messages', 'updates'];

@@ -517,6 +517,32 @@ describe('Relay stream', () => {
     expect(within(screen.getByTestId('rollup-card-needs-you/10')).getByRole('img', { name: 'Needs you' }).innerHTML).toBe(waiting.innerHTML);
   });
 
+  it('shows issues and pull requests opened and closed on GitHub, linked, under one filter', async () => {
+    const issue = (seq: number, category: 'issue_opened' | 'issue_closed', stateReason?: string): RelayMessage => ({
+      seq, category, meshId: 2,
+      issue: { number: seq, url: `https://github.com/octo/web/issues/${seq}`, title: `Issue ${seq}`, stateReason },
+      message: { id: `github/2/${seq}`, at: NOW - 60_000 + seq, author: 'octocat', kind: 'system', text: 'raw text' },
+    });
+    const pull = (seq: number, category: 'pr_opened' | 'pr_closed', draft?: boolean): RelayMessage => ({
+      seq, category, meshId: 2,
+      message: {
+        id: `github/2/${seq}`, at: NOW - 60_000 + seq, author: 'octocat', kind: 'system', text: 'raw text', event: 'pr',
+        pr: { number: seq, url: `https://github.com/octo/web/pull/${seq}`, title: `PR ${seq}`, state: category === 'pr_opened' ? 'open' : 'closed', draft },
+      },
+    });
+    backend.messages = [asked, issue(3, 'issue_opened'), issue(4, 'issue_closed', 'completed'), issue(5, 'issue_closed', 'not_planned'),
+      pull(6, 'pr_opened'), pull(7, 'pr_opened', true), pull(8, 'pr_closed')];
+    await desk();
+    fireEvent.click(screen.getByTestId('relay-kind-github'));
+    expect(rows().map(entry => [icon(entry), entry.querySelector('p')?.textContent])).toEqual([
+      ['issue_opened', 'Opened issue#3 Issue 3'], ['issue_closed', 'Closed issue#4 Issue 4'], ['issue_closed', 'Closed as not planned#5 Issue 5'],
+      ['pr_opened', 'Opened PR#6 PR 6'], ['pr_opened', 'Opened draft PR#7 PR 7'], ['pr_closed', 'Closed without merging#8 PR 8'],
+    ]);
+    expect(within(row('github/2/3')).getByTitle('Open issue #3 on GitHub')).toBeTruthy();
+    expect(within(row('github/2/8')).getByTitle('Open pull request #8 on GitHub')).toBeTruthy();
+    expect(within(row('github/2/3')).getByRole('button', { name: 'web' })).toBeTruthy();
+  });
+
   it('says what a Circuit Run did without its number, and opens the run and its node', async () => {
     backend.messages = [
       run(3, 'cancelled', { subject: 'Fix the login parser', lastStep: 'agent_review', durationMs: 42 * 60_000, nodeId: 20, nodeName: 'fix-nav' }),

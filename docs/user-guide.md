@@ -452,8 +452,7 @@ The conversation shows what each node reports:
 - **Pull requests** appear as a card when a node opens one; the card becomes
   a merged card when it merges, with a link to GitHub. Buildmesh checks a
   Mesh's pull requests shortly after one of its nodes finishes a turn, and
-  every ten minutes while a node is working or waiting for an answer or the
-  chat shows an open pull request. It reads the repository's recently closed
+  every ten minutes otherwise. It reads the repository's recently closed
   pull requests, so merges from the last three days appear even if Buildmesh
   was closed when they happened. A card already in the chat is updated however
   long ago its pull request was merged or closed. When a pull request is
@@ -708,6 +707,8 @@ a question or a failure. The icon says what kind of event it is:
 | Tick | A question that has been answered |
 | Red cross | A node or a Circuit Run failed |
 | Green branch | A pull request was merged |
+| Grey branch with an arrow, or with a cross | A pull request was opened, or closed without merging |
+| Circle with a plus, or with a tick | An issue was opened, or closed |
 | Two arrows | A Circuit Run finished or was cancelled |
 | Small dot | An update: what an agent found, decided or finished |
 | Arrow | A message from you |
@@ -724,11 +725,17 @@ belongs to a node that has been closed.
 A long message shows its first lines; select it to read the rest. **Full
 messages** opens all of them.
 
+Issues and pull requests appear for every Mesh whose `origin` is on GitHub,
+whoever opened or closed them, if your GitHub login may list its issues. Each row is placed at the time GitHub recorded and
+links to GitHub. Buildmesh looks when an agent ends a turn in that Mesh, and every ten
+minutes otherwise, so a row can arrive a few minutes late. After a start it
+goes back three days.
+
 A Circuit Run row names the work it ran for, how long it ran and, if it failed
 or was cancelled, the step it stopped at. Its number is in the tooltip.
 
-Use **Needs you**, **Updates**, **Merged**, **Circuits**, **Failed** and
-**Messages** to choose what the timeline shows. You can select more than one;
+Use **Needs you**, **Updates**, **Merged**, **GitHub**, **Circuits**,
+**Failed** and **Messages** to choose what the timeline shows. You can select more than one;
 **All** clears the choice. The list on the right of that row shows one Mesh.
 Relay remembers these choices.
 
