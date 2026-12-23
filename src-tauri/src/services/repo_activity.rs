@@ -422,8 +422,7 @@ fn credit_merges(
         let may_read = !room.iter().any(|message| message.id == merged)
             || known
                 .is_none_or(|watch| watch.unanswered.iter().any(|held| held.number == pr.number));
-        let listed = feed.iter().flatten().any(|row| row.number == pr.number);
-        !merge_has_node(&room, pr.number) && (may_read || listed)
+        !merge_has_node(&room, pr.number) && may_read
     });
     if merges.is_empty() {
         return Ok(Vec::new());
