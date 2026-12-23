@@ -6,14 +6,20 @@ import { tmpdir } from 'node:os';
 import { buildDiffClipboardText } from '../../src/components/Diff/diffPatchText';
 import type { DiffHunk, DiffLine, FileDiff } from '../../src/lib/tauri';
 
+const NO_EOL = '<no eol>';
+
 function hunk(oldStart: number, newStart: number, rows: string[]): DiffHunk {
   let oldNum = oldStart;
   let newNum = newStart;
   const lines: DiffLine[] = rows.map((row) => {
-    const content = row.slice(1);
-    if (row[0] === '+') return { line_type: 'add', content, old_num: null, new_num: newNum++ };
-    if (row[0] === '-') return { line_type: 'remove', content, old_num: oldNum++, new_num: null };
-    return { line_type: 'context', content, old_num: oldNum++, new_num: newNum++ };
+    const noEol = row.endsWith(NO_EOL);
+    const text = noEol ? row.slice(1, -NO_EOL.length) : row.slice(1);
+    const cr = text.endsWith('\r');
+    const content = cr ? text.slice(0, -1) : text;
+    const ending = { ...(cr ? { cr } : {}), ...(noEol ? { no_eol: noEol } : {}) };
+    if (row[0] === '+') return { line_type: 'add', content, old_num: null, new_num: newNum++, ...ending };
+    if (row[0] === '-') return { line_type: 'remove', content, old_num: oldNum++, new_num: null, ...ending };
+    return { line_type: 'context', content, old_num: oldNum++, new_num: newNum++, ...ending };
   });
   return {
     old_start: oldStart,
@@ -88,15 +94,27 @@ describe('buildDiffClipboardText', () => {
     expect(readFileSync(join(root, name), 'utf8')).toBe('z\n');
   });
 
-  it.fails('#3389: applies to a file with Windows line endings', () => {
+  it('applies to a file with Windows line endings', () => {
     const root = applyTo({ 'crlf.txt': 'a\r\nb\r\n' },
-      file('crlf.txt', 'modified', [hunk(1, 1, [' a', '-b', '+c'])]));
+      file('crlf.txt', 'modified', [hunk(1, 1, [' a\r', '-b\r', '+c\r'])]));
     expect(readFileSync(join(root, 'crlf.txt'), 'utf8')).toBe('a\r\nc\r\n');
   });
 
-  it.fails('#3389: applies to a file with no final newline', () => {
+  it('applies to a file with no final newline', () => {
     const root = applyTo({ 'bare.txt': 'a\nb' },
-      file('bare.txt', 'modified', [hunk(1, 1, ['-a', '+z', ' b'])]));
+      file('bare.txt', 'modified', [hunk(1, 1, ['-a', '+z', ` b${NO_EOL}`])]));
     expect(readFileSync(join(root, 'bare.txt'), 'utf8')).toBe('z\nb');
+  });
+
+  it.each([
+    ['a final newline added', 'a\nb', [' a', `-b${NO_EOL}`, '+b'], 'a\nb\n'],
+    ['a final newline removed', 'a\nb\n', [' a', '-b', `+b${NO_EOL}`], 'a\nb'],
+    ['a line appended after an unterminated last line', 'a\nb', [' a', `-b${NO_EOL}`, '+b', '+c'], 'a\nb\nc\n'],
+    ['a last line dropped before an unterminated end', 'a\nb\nc\n', [' a', '-b', `+b${NO_EOL}`, '-c'], 'a\nb'],
+    ['mixed line endings', 'a\r\nb\nc\r\n', [' a\r', '-b', '+B\r', ' c\r'], 'a\r\nB\r\nc\r\n'],
+    ['a last line that ends in a bare carriage return', 'a\nb\r', ['-a', '+z', ` b\r${NO_EOL}`], 'z\nb\r'],
+  ])('applies to a file with %s', (_name, before, rows, after) => {
+    const root = applyTo({ 'ends.txt': before }, file('ends.txt', 'modified', [hunk(1, 1, rows)]));
+    expect(readFileSync(join(root, 'ends.txt'), 'utf8')).toBe(after);
   });
 });

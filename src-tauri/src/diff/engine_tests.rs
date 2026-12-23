@@ -1995,3 +1995,19 @@ fn compute_file_diff_keeps_blank_lines_and_rebuilds_both_sides() {
         assert_eq!(new_nums, (1..=new.lines().count()).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn a_final_newline_change_alone_is_one_remove_and_one_add() {
+    for (old, new) in [("a\nb\n", "a\nb"), ("a\nb", "a\nb\n")] {
+        let rendered: Vec<String> = compute_file_diff(old, new)
+            .iter()
+            .map(|line| format!("{} {}", line.line_type, line.content))
+            .collect();
+        assert_eq!(
+            rendered,
+            ["context a", "remove b", "add b"],
+            "{old:?} -> {new:?}"
+        );
+        assert_eq!(count_file_changes(old, new), (1, 1), "{old:?} -> {new:?}");
+    }
+}
