@@ -247,7 +247,8 @@ keep working normally in other applications.
    same repository and destination. Submitting the same clone again while it
    is running joins the clone in progress instead of starting a second one.
 4. Use the provider control in the sidebar to choose a harness, then create an
-   Agent Node. `Ctrl+T` (`Cmd+T` on macOS) opens the new-node flow.
+   Agent Node. `Ctrl+T` (`Cmd+T` on macOS) starts one in the Mesh you are
+   looking at.
 5. Give the node a focused task. Watch the terminal and the node status; an
    attention badge means the harness reported that it needs input, but the
    terminal remains the authoritative place to inspect the conversation.
@@ -1697,7 +1698,11 @@ saved into the newly selected one.
 - **Branches and worktrees** lists local branches and worktrees per
   repository, selects the merged/orphaned/clean ones for you, and prunes
   remote-tracking references. Deleting asks for confirmation first, naming how
-  many branches and worktrees it will remove.
+  many branches and worktrees it will remove and which of those worktrees hold
+  uncommitted changes or commits on no branch. If a selected worktree cannot be
+  read, nothing is deleted and the message names it; deselect it to delete the
+  rest. A worktree whose branch or folder is already gone can still be deleted,
+  and the confirmation says what could not be checked.
 
 Both views act on the project root, never on a focused node's worktree.
 

@@ -291,7 +291,12 @@ function App() {
 
   useEffect(() => {
     const unlisten = listen<ResumeFailedPayload>('resume-failed', (event) => {
-      addToast('Resume', `Node ${event.payload.node_id}: ${event.payload.error}`, 'warning');
+      const { node_id: nodeId, error } = event.payload;
+      const store = useAgentNodeStore.getState();
+      const node = store.nodesById[nodeId];
+      const name = node?.name ?? `Node ${nodeId}`;
+      if (!node || node.status === 'error') store.setNodeError(nodeId, error);
+      addToast(name, error, 'warning');
     });
     return () => { unlisten.then((fn) => fn()); };
   }, []);

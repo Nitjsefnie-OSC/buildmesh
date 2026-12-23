@@ -336,9 +336,11 @@ describe('Diff view toggle (issue #1374)', () => {
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
         'diff --git a/src/app.ts b/src/app.ts\n'
+        + '--- a/src/app.ts\n'
+        + '+++ b/src/app.ts\n'
         + '@@ -1,1 +1,1 @@\n'
         + '-old\n'
-        + '+new',
+        + '+new\n',
       );
     });
   });

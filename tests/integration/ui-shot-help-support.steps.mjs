@@ -21,7 +21,7 @@ async function waitForOpened(page, count) {
 async function openCommandPalette(page) {
   await page.keyboard.press('Control+Shift+P');
   const input = page.getByRole('combobox');
-  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
   return input;
 }
 

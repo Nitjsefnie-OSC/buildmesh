@@ -62,6 +62,7 @@ import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useToastStore } from '../../stores/toastStore';
 import { useGitPathInvalidation } from '../../hooks/useGitPathInvalidation';
 import { Diff } from '../Diff/Diff';
+import { buildDiffClipboardText } from '../Diff/diffPatchText';
 import { PrDiffView } from './PrDiffView';
 import { DiffOverlayShell } from './DiffOverlayShell';
 import { DiffFileNavDrawer } from './DiffFileNavDrawer';
@@ -120,7 +121,7 @@ function DiffIdentityBreadcrumb({ identity }: { identity: NodeIdentity | null })
         showRoot={false}
         testId="diff-overlay-node-identity"
         copyButtonTestId="diff-overlay-copy-branch"
-        className="shrink-0"
+        className="shrink-[4]"
       />
     </>
   );
@@ -163,7 +164,7 @@ function CenterPrDiff({ diff, closeDiff, parentLabel, identity }: DiffBranchProp
           </span>
           <span className="text-text-muted text-micro shrink-0">in</span>
           <span
-            className="text-text-secondary text-micro font-medium truncate"
+            className="text-text-secondary text-micro font-medium truncate shrink-[4]"
             title={parentLabel}
           >
             {parentLabel}
@@ -409,7 +410,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
           </span>
           <span className="text-text-muted text-micro shrink-0">in</span>
           <span
-            className="text-text-secondary text-micro font-medium truncate"
+            className="text-text-secondary text-micro font-medium truncate shrink-[4]"
             title={parentLabel}
           >
             {parentLabel}
@@ -506,36 +507,4 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
       )}
     </>
   );
-}
-
-/** Serialize a single file's diff into GitHub-style unified diff text for
- *  clipboard copying (issue #1374 "Copy Diff"). `files` may be null while
- *  loading — fall back to a header-only stub so the button never silently
- *  no-ops. */
-function buildDiffClipboardText(
-  filePath: string,
-  files: FileDiff[] | null,
-): string {
-  if (!files || files.length === 0) {
-    return `diff --git a/${filePath} b/${filePath}\n(no diff data loaded)`;
-  }
-  const lines: string[] = [];
-  for (const f of files) {
-    lines.push(`diff --git a/${f.path} b/${f.path}`);
-    if (f.old_path && f.old_path !== f.path) {
-      lines.push(`rename from ${f.old_path}`);
-      lines.push(`rename to ${f.path}`);
-    }
-    if (f.large) {
-      lines.push(`(large file: full diff not loaded; ${f.old_bytes} -> ${f.new_bytes} bytes)`);
-    }
-    for (const h of f.hunks) {
-      lines.push(`@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`);
-      for (const l of h.lines) {
-        const marker = l.line_type === 'add' ? '+' : l.line_type === 'remove' ? '-' : ' ';
-        lines.push(`${marker}${l.content}`);
-      }
-    }
-  }
-  return lines.join('\n');
 }

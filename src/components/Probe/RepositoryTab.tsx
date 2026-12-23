@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import {
   deleteBranches,
   deleteWorktrees,
+  getWorktreeDeleteChecks,
   openInFileManager,
   pruneRemoteTracking,
   type BranchInfo,
@@ -19,6 +20,7 @@ import {
   type PoolFillFailure,
   type WorktreeInfo,
 } from '../../lib/tauri';
+import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
 import { LoadingState, RefreshControl } from '../shared/Spinner';
 import { ProbeTabBody } from './ProbeTabBody';
 import { ProbeScopeNote, ProbeSection } from './ProbeSection';
@@ -58,7 +60,7 @@ const openInExplorer = async (path: string) => {
 const Badge = ({ color, text, title }: { color: string; text: string; title?: string }) => (
   <span
     title={title}
-    className={`px-1 py-px rounded text-micro font-medium leading-none ${color}`} /* allow-bare-rounded */
+    className={`max-w-full break-all px-1 py-px rounded text-micro font-medium leading-none ${color}`} /* allow-bare-rounded */
   >
     {/* 2xs status badge — intentionally smallest radius, no interaction */}
     {text}
@@ -103,6 +105,16 @@ const isRecommendedBranch = (b: BranchInfo) =>
   !b.is_active &&
   !b.checked_out_in_worktree &&
   (b.is_merged_into_main === true || b.is_orphan);
+
+function describeRisk(check: WorktreeDeleteCheck): string | null {
+  if (check.state === 'branch_missing') return 'its branch no longer exists, so its files could not be compared';
+  if (check.state !== 'inspected') return null;
+  const risks = [
+    check.has_uncommitted ? 'uncommitted changes' : null,
+    check.has_unpushed && check.is_detached ? 'commits on no branch' : null,
+  ].filter(Boolean);
+  return risks.length > 0 ? risks.join(' and ') : null;
+}
 
 const isRecommendedWorktree = (w: WorktreeInfo) => !w.is_active && w.is_stale;
 
@@ -158,6 +170,9 @@ function RepositoryContents() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [checkingRisk, setCheckingRisk] = useState(false);
+  const [atRisk, setAtRisk] = useState<string[]>([]);
+  const [alreadyGone, setAlreadyGone] = useState<string[]>([]);
   // Issue #657 — per-repo in-flight flag for `prune_remote_tracking`, plus
   // a transient success message that auto-clears after 4s (matches the
   // `gitSync` pattern in `src/components/Sidebar/MeshItem.tsx`). The action
@@ -233,7 +248,7 @@ function RepositoryContents() {
       health.is_dirty);
 
   const toggle = (key: string) => {
-    if (loading || deleting) return;
+    if (loading || deleting || checkingRisk) return;
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -283,6 +298,36 @@ function RepositoryContents() {
   }, [repos]);
   const selectRecommended = () => setSelected(new Set(recommendedKeys));
 
+  const requestDelete = async () => {
+    setActionError(null);
+    setAtRisk([]);
+    setAlreadyGone([]);
+    if (worktreePaths.length > 0) {
+      setCheckingRisk(true);
+      try {
+        const checks = await getWorktreeDeleteChecks(worktreePaths);
+        if (!mountedRef.current) return;
+        const unchecked = worktreePaths.filter((_, index) => (checks[index]?.state ?? 'unreadable') === 'unreadable');
+        if (unchecked.length > 0) {
+          setActionError(`Nothing was deleted. These worktrees could not be checked for unsaved work: ${unchecked.map(pathDirname).join(', ')}. Deselect them to delete the rest.`);
+          return;
+        }
+        setAlreadyGone(worktreePaths.filter((_, index) => checks[index].state === 'missing').map(pathDirname));
+        setAtRisk(worktreePaths.flatMap((path, index) => {
+          const risk = describeRisk(checks[index]);
+          return risk ? [`${pathDirname(path)} (${risk})`] : [];
+        }));
+      } catch (e) {
+        if (!mountedRef.current) return;
+        setActionError(`Could not check the worktrees for unsaved work: ${formatError(e)}`);
+        return;
+      } finally {
+        if (mountedRef.current) setCheckingRisk(false);
+      }
+    }
+    setConfirming(true);
+  };
+
   // Issue #1460: the confirmation states the scope (which project, how many
   // branches, how many worktrees) AND the recovery story. "This cannot be
   // undone" alone left the user guessing whether the project's own files
@@ -293,7 +338,17 @@ function RepositoryContents() {
     if (branchCount > 0) parts.push(`${branchCount} branch${branchCount === 1 ? '' : 'es'}`);
     if (worktreeCount > 0) parts.push(`${worktreeCount} worktree${worktreeCount === 1 ? '' : 's'}`);
     const subject = activeMeshName ? ` from "${activeMeshName}"` : '';
-    return `Delete ${parts.join(' and ')}${subject}? Uncommitted changes in those worktrees are lost, and deleted branches can only be recovered through git reflog if it has not expired. This cannot be undone.`;
+    const notes: string[] = [];
+    if (atRisk.length > 0) {
+      notes.push(`Deleting a worktree deletes its files. Check before you continue: ${atRisk.join(', ')}.`);
+    } else if (worktreeCount > alreadyGone.length) {
+      notes.push('No uncommitted changes, or commits on no branch, were found in those worktrees.');
+    }
+    if (alreadyGone.length > 0) {
+      notes.push(`Folder already gone, so commits on no branch could not be checked for: ${alreadyGone.join(', ')}.`);
+    }
+    notes.push('Deleted branches can only be recovered through git reflog if it has not expired.', 'This cannot be undone.');
+    return `Delete ${parts.join(' and ')}${subject}? ${notes.join(' ')}`;
   };
 
   const handleDelete = async () => {
@@ -405,14 +460,14 @@ function RepositoryContents() {
             <RefreshControl
               onRefresh={() => void load()}
               isRefreshing={loading}
-              disabled={deleting}
+              disabled={deleting || checkingRisk}
               variant="muted"
               ariaLabel="Refresh branches and worktrees"
             />
             <button
               type="button"
               onClick={selectRecommended}
-              disabled={recommendedKeys.length === 0 || deleting || loading}
+              disabled={recommendedKeys.length === 0 || deleting || checkingRisk || loading}
               title="Select merged/orphaned clean branches and stale worktrees"
               className="text-micro text-text-secondary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -422,11 +477,11 @@ function RepositoryContents() {
           </div>
           <button
             type="button"
-            onClick={() => setConfirming(true)}
-            disabled={selectionEmpty || deleting || loading}
+            onClick={() => void requestDelete()}
+            disabled={selectionEmpty || deleting || checkingRisk || loading}
             className="text-micro text-status-error hover:text-status-error/80 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {deleting ? 'Deleting…' : 'Delete Selected'}
+            {deleting ? 'Deleting…' : checkingRisk ? 'Checking…' : 'Delete Selected'}
           </button>
         </div>
 
@@ -497,7 +552,7 @@ function RepositoryContents() {
                 repo={repo}
                 selected={selected}
                 onToggle={toggle}
-                selectionDisabled={loading || deleting}
+                selectionDisabled={loading || deleting || checkingRisk}
                 pruning={pruningPaths.has(repo.path)}
                 onPruneRemote={async () => {
                   // Mark this repo as pruning so the button shows
@@ -795,8 +850,10 @@ function SelectableRow({
           onChange={() => onToggle(rowKey)}
           className="accent-accent-cyan disabled:cursor-not-allowed flex-shrink-0"
         />
-        <span className="text-text-primary truncate flex-1 min-w-0">{children}</span>
-        <span className="flex items-center gap-1 flex-shrink-0">{badges}</span>
+        <span className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="text-text-primary flex-1 basis-32 min-w-0 break-all">{children}</span>
+          <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">{badges}</span>
+        </span>
       </label>
       {action}
     </div>
@@ -914,7 +971,7 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
                       {b.is_orphan && (
                         <Badge color="bg-status-warning/15 text-status-warning" text="orphan" />
                       )}
-                      {!b.has_uncommitted && (
+                      {b.is_head && !b.has_uncommitted && (
                         <Badge color="bg-bg-overlay text-text-muted" text="clean" />
                       )}
                       {(b.ahead > 0 || b.behind > 0) && (

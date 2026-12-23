@@ -197,6 +197,16 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
     // frame race.
     onActivate(id, utility, undefined, focusTerminal);
   };
+  const relaunch = async (launch: () => Promise<void>) => {
+    onActivate(selectedId, false, undefined, false);
+    await launch();
+    const focused = document.activeElement;
+    const nowhereElse = focused === null || focused === document.body
+      || focused.closest(`[data-node-card-id="${nodeId}"] [data-testid="node-terminal-overlay"]`) !== null;
+    const now = useNodeActivityStore.getState().selections[nodeId];
+    const onAgentView = !now || (now.nodeId === selectedId && !now.utility && !now.browser && !now.overview);
+    if (nowhereElse && onAgentView && useAgentNodeStore.getState().activeNodeId === selectedId) choose(selectedId);
+  };
   const status = activityStatus(root, members, grouped);
   const openAgent = async (id: number) => {
     if (members.some(member => member.id === id)) choose(id);
@@ -315,8 +325,8 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
               <NodeTerminalOverlay
                 node={node}
                 errorMessage={nodeError}
-                onResume={async () => { await spawnAgent(node.id, node.provider); }}
-                onRestartFresh={async () => { await restartFreshAgent(node.id); }}
+                onResume={() => relaunch(() => spawnAgent(node.id, node.provider))}
+                onRestartFresh={() => relaunch(() => restartFreshAgent(node.id))}
                 onDetails={() => focusNode(node.id, { probeTab: 'properties' })}
                 onDismiss={() => setDismissedOverlayKey(`${node.id}:${node.status}`)}
               />

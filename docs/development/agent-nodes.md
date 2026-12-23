@@ -341,7 +341,7 @@ To break unrecoverable restart loops where an expired session ID would otherwise
 Two supporting decisions, both deliberate:
 
 - **`spawn_with_intent` falls back to a fresh launch when asked to resume with no stored id** (`ResumeSkipDecision::NoSessionId`) instead of returning an error. There is nothing to resume, and the error path was a hot relaunch loop whenever a client held a stale id. The startup-cause sibling still skips, leaving the node `Suspended` so the user's Resume button stays available.
-- **The `Error`-shaped early exit does not carry the cleared id**, because `on_resume_failed` writes through `write_status_unless_in` and emits no `agent-lifecycle` event at all. That path cannot loop (`Error` is not the `idle` the auto-spawn keys on), and the fresh-launch fallback above covers the stale id it leaves behind.
+- **The `Error`-shaped early exit does not carry the cleared id**, because the `agent-lifecycle` event `on_resume_failed` emits carries the failure reason but not `cleared_session_id`. That path cannot loop (`Error` is not the `idle` the auto-spawn keys on), and the fresh-launch fallback above covers the stale id it leaves behind.
 
 Do not move this guard into the frontend or into `resolveSpawnAgentIntent`: it depends on observing a process death next to the launch mode, which only the backend has. Equally, do not "fix" the loop by making `on_idle` respect `FORBIDDEN_TERMINAL` — that write is what clears the recovery `Error` so an explicit Retry Resume / Start Fresh can spawn at all.
 

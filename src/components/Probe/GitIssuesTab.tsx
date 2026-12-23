@@ -147,7 +147,7 @@ export function GitIssuesTab() {
   // `null` for non-GitHub meshes falls through to SafeLink's inert
   // `<span>` (no link, no dead click). The hook's dual-key cache
   // dedupes the IPC across mount + mesh switches within the session.
-  const { url: githubUrl } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
+  const { url: githubUrl, noGitHubRemote } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
   const issuesListUrl = githubUrl ? `${githubUrl}/issues` : '';
 
   const filteredIssues = useMemo(() => {
@@ -274,6 +274,11 @@ export function GitIssuesTab() {
           <LoadingState label="Loading issues..." />
         ) : error ? (
           <ErrorState title="Failed to load issues" detail={error} />
+        ) : issues.length === 0 && noGitHubRemote ? (
+          <EmptyState
+            label="No GitHub remote"
+            hint="Issues need a repository whose origin remote is on GitHub."
+          />
         ) : filteredIssues.length === 0 ? (
           <EmptyState
             label={issues.length === 0 ? 'No open issues' : 'No matches'}
