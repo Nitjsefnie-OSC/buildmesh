@@ -202,8 +202,8 @@ function mockBackend(
         return Promise.resolve(prune);
       case 'delete_branches':
         return Promise.resolve();
-      case 'get_worktrees_close_safety':
-        return Promise.resolve([{ worktree_path: null, has_uncommitted: false, has_unpushed: false, is_detached: false }]);
+      case 'get_worktree_delete_checks':
+        return Promise.resolve([{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
       case 'delete_worktrees':
         return Promise.resolve();
       case 'prune_remote_tracking':
@@ -482,16 +482,17 @@ describe('RepositoryTab (issue #1460)', () => {
   });
 
   it.each([
-    [{ worktree_path: '/x', has_uncommitted: true, has_unpushed: false, is_detached: false }, 'orphan (uncommitted changes)'],
-    [{ worktree_path: '/x', has_uncommitted: false, has_unpushed: true, is_detached: true }, 'orphan (commits on no branch)'],
-    [{ worktree_path: '/x', has_uncommitted: false, has_unpushed: true, is_detached: false }, 'No unsaved work was found'],
-    [{ worktree_path: null, has_uncommitted: false, has_unpushed: false, is_detached: false }, 'orphan (could not be checked)'],
-  ])('names the unsaved work a worktree delete would destroy (%#)', async (safety, expected) => {
+    [{ state: 'inspected', has_uncommitted: true, has_unpushed: false, is_detached: false }, 'orphan (uncommitted changes)'],
+    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: true }, 'orphan (commits on no branch)'],
+    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: false }, 'No uncommitted changes, or commits on no branch, were found'],
+    [{ state: 'missing' }, 'Folder already gone, so commits on no branch could not be checked for: orphan.'],
+    [{ state: 'branch_missing' }, 'orphan (its branch no longer exists, so its files could not be compared)'],
+  ])('names the unsaved work a worktree delete would destroy (%#)', async (check, expected) => {
     const user = userEvent.setup();
     mockBackend();
     const backend = vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktrees_close_safety' ? Promise.resolve([safety]) : backend(cmd, args));
+      cmd === 'get_worktree_delete_checks' ? Promise.resolve([check]) : backend(cmd, args));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -499,7 +500,27 @@ describe('RepositoryTab (issue #1460)', () => {
 
     const confirm = await screen.findByRole('button', { name: /^Delete$/ });
     expect(confirm.closest('[role="dialog"]')?.textContent).toContain(expected);
-    expect(invoke).toHaveBeenCalledWith('get_worktrees_close_safety', { worktreePaths: ['/repos/demo/.worktrees/orphan'] });
+    expect(invoke).toHaveBeenCalledWith('get_worktree_delete_checks', { worktreePaths: ['/repos/demo/.worktrees/orphan'] });
+  });
+
+  it.each([
+    ['unreadable', [{ state: 'unreadable' }]],
+    ['absent from the answer', []],
+  ])('offers no delete when a worktree is %s', async (_name, checks) => {
+    const user = userEvent.setup();
+    mockBackend();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_worktree_delete_checks' ? Promise.resolve(checks) : backend(cmd, args));
+    openProbeDestination('worktrees');
+    expect(await screen.findByText('feature/done')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Select recommended/i }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+
+    expect(await screen.findByText(/could not be checked for unsaved work: orphan\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith('delete_worktrees', expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith('delete_branches', expect.anything());
   });
 
   it('locks the selection while the unsaved-work check runs', async () => {
@@ -508,7 +529,7 @@ describe('RepositoryTab (issue #1460)', () => {
     const backend = vi.mocked(invoke).getMockImplementation()!;
     let answer = (_: unknown) => {};
     vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktrees_close_safety' ? new Promise((resolve) => { answer = resolve; }) : backend(cmd, args));
+      cmd === 'get_worktree_delete_checks' ? new Promise((resolve) => { answer = resolve; }) : backend(cmd, args));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -520,7 +541,7 @@ describe('RepositoryTab (issue #1460)', () => {
     expect(screen.getByRole('button', { name: 'Refresh branches and worktrees' })).toHaveProperty('disabled', true);
 
     await act(async () => {
-      answer([{ worktree_path: '/x', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
+      answer([{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
     });
     expect(await screen.findByRole('button', { name: /^Delete$/ })).toBeTruthy();
   });
@@ -539,7 +560,7 @@ describe('RepositoryTab (issue #1460)', () => {
     mockBackend();
     const backend = vi.mocked(invoke).getMockImplementation()!;
     vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktrees_close_safety' ? Promise.reject('git is locked') : backend(cmd, args));
+      cmd === 'get_worktree_delete_checks' ? Promise.reject('git is locked') : backend(cmd, args));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));

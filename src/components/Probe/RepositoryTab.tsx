@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import {
   deleteBranches,
   deleteWorktrees,
-  getWorktreesCloseSafety,
+  getWorktreeDeleteChecks,
   openInFileManager,
   pruneRemoteTracking,
   type BranchInfo,
@@ -20,7 +20,7 @@ import {
   type PoolFillFailure,
   type WorktreeInfo,
 } from '../../lib/tauri';
-import type { WorktreeCloseSafety } from '../../lib/worktreeClose';
+import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
 import { LoadingState, RefreshControl } from '../shared/Spinner';
 import { ProbeTabBody } from './ProbeTabBody';
 import { ProbeScopeNote, ProbeSection } from './ProbeSection';
@@ -106,11 +106,12 @@ const isRecommendedBranch = (b: BranchInfo) =>
   !b.checked_out_in_worktree &&
   (b.is_merged_into_main === true || b.is_orphan);
 
-function describeRisk(safety: WorktreeCloseSafety | undefined): string | null {
-  if (!safety || safety.worktree_path === null) return 'could not be checked';
+function describeRisk(check: WorktreeDeleteCheck): string | null {
+  if (check.state === 'branch_missing') return 'its branch no longer exists, so its files could not be compared';
+  if (check.state !== 'inspected') return null;
   const risks = [
-    safety.has_uncommitted ? 'uncommitted changes' : null,
-    safety.has_unpushed && safety.is_detached ? 'commits on no branch' : null,
+    check.has_uncommitted ? 'uncommitted changes' : null,
+    check.has_unpushed && check.is_detached ? 'commits on no branch' : null,
   ].filter(Boolean);
   return risks.length > 0 ? risks.join(' and ') : null;
 }
@@ -171,6 +172,7 @@ function RepositoryContents() {
   const [deleting, setDeleting] = useState(false);
   const [checkingRisk, setCheckingRisk] = useState(false);
   const [atRisk, setAtRisk] = useState<string[]>([]);
+  const [alreadyGone, setAlreadyGone] = useState<string[]>([]);
   // Issue #657 — per-repo in-flight flag for `prune_remote_tracking`, plus
   // a transient success message that auto-clears after 4s (matches the
   // `gitSync` pattern in `src/components/Sidebar/MeshItem.tsx`). The action
@@ -299,13 +301,20 @@ function RepositoryContents() {
   const requestDelete = async () => {
     setActionError(null);
     setAtRisk([]);
+    setAlreadyGone([]);
     if (worktreePaths.length > 0) {
       setCheckingRisk(true);
       try {
-        const safeties = await getWorktreesCloseSafety(worktreePaths);
+        const checks = await getWorktreeDeleteChecks(worktreePaths);
         if (!mountedRef.current) return;
+        const unchecked = worktreePaths.filter((_, index) => (checks[index]?.state ?? 'unreadable') === 'unreadable');
+        if (unchecked.length > 0) {
+          setActionError(`Nothing was deleted. These worktrees could not be checked for unsaved work: ${unchecked.map(pathDirname).join(', ')}. Deselect them to delete the rest.`);
+          return;
+        }
+        setAlreadyGone(worktreePaths.filter((_, index) => checks[index].state === 'missing').map(pathDirname));
         setAtRisk(worktreePaths.flatMap((path, index) => {
-          const risk = describeRisk(safeties[index]);
+          const risk = describeRisk(checks[index]);
           return risk ? [`${pathDirname(path)} (${risk})`] : [];
         }));
       } catch (e) {
@@ -329,10 +338,17 @@ function RepositoryContents() {
     if (branchCount > 0) parts.push(`${branchCount} branch${branchCount === 1 ? '' : 'es'}`);
     if (worktreeCount > 0) parts.push(`${worktreeCount} worktree${worktreeCount === 1 ? '' : 's'}`);
     const subject = activeMeshName ? ` from "${activeMeshName}"` : '';
-    const lost = atRisk.length > 0
-      ? `Deleting a worktree deletes its files. Check before you continue: ${atRisk.join(', ')}.`
-      : worktreeCount > 0 ? 'No unsaved work was found in those worktrees.' : '';
-    return `Delete ${parts.join(' and ')}${subject}? ${lost ? `${lost} ` : ''}Deleted branches can only be recovered through git reflog if it has not expired. This cannot be undone.`;
+    const notes: string[] = [];
+    if (atRisk.length > 0) {
+      notes.push(`Deleting a worktree deletes its files. Check before you continue: ${atRisk.join(', ')}.`);
+    } else if (worktreeCount > alreadyGone.length) {
+      notes.push('No uncommitted changes, or commits on no branch, were found in those worktrees.');
+    }
+    if (alreadyGone.length > 0) {
+      notes.push(`Folder already gone, so commits on no branch could not be checked for: ${alreadyGone.join(', ')}.`);
+    }
+    notes.push('Deleted branches can only be recovered through git reflog if it has not expired.', 'This cannot be undone.');
+    return `Delete ${parts.join(' and ')}${subject}? ${notes.join(' ')}`;
   };
 
   const handleDelete = async () => {

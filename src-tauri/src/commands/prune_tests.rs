@@ -1049,7 +1049,7 @@ fn remove_worktrees_removes_linked_worktree() {
 }
 
 #[test]
-fn worktrees_close_safety_reports_each_path_in_order() {
+fn worktree_delete_checks_tell_every_outcome_apart() {
     let dir = TempDir::new();
     let repo = init_repo(dir.path());
     let add = |name: &str| {
@@ -1068,16 +1068,61 @@ fn worktrees_close_safety_reports_each_path_in_order() {
     let dirty = add("dirty");
     std::fs::write(dirty.path().join("kept.txt"), "unsaved").unwrap();
 
-    let safety = worktrees_close_safety(&[
+    let broken = add("broken");
+    std::fs::write(broken.path().join(".git"), "gitdir: /nonexistent/admin").unwrap();
+    std::fs::write(broken.path().join("kept.txt"), "unsaved").unwrap();
+    let branch_deleted = add("branch-deleted");
+    repo.find_reference("refs/heads/branch-deleted")
+        .unwrap()
+        .delete()
+        .unwrap();
+
+    let checks = worktree_delete_checks(&[
         clean.path_str(),
-        "/nonexistent/worktree".to_string(),
+        clean
+            .path()
+            .join("already-gone")
+            .to_string_lossy()
+            .into_owned(),
+        broken.path_str(),
+        branch_deleted.path_str(),
         dirty.path_str(),
     ]);
 
-    assert_eq!(safety.len(), 3);
-    assert!(safety[0].worktree_path.is_some() && !safety[0].has_uncommitted);
-    assert!(safety[1].worktree_path.is_none(), "unreadable, not safe");
-    assert!(safety[2].has_uncommitted);
+    assert!(matches!(
+        checks[0],
+        WorktreeDeleteCheck::Inspected {
+            has_uncommitted: false,
+            ..
+        }
+    ));
+    assert_eq!(checks[1], WorktreeDeleteCheck::Missing);
+    assert_eq!(checks[2], WorktreeDeleteCheck::Unreadable);
+    assert_eq!(checks[3], WorktreeDeleteCheck::BranchMissing);
+    assert!(matches!(
+        checks[4],
+        WorktreeDeleteCheck::Inspected {
+            has_uncommitted: true,
+            ..
+        }
+    ));
+    assert_eq!(checks.len(), 5);
+
+    let info = collect_prune_info(&dir.path_str(), &[], &[], &no_pool_paths).unwrap();
+    let stale: Vec<_> = info.worktrees.iter().filter(|w| w.is_stale).collect();
+    assert!(
+        !stale.is_empty(),
+        "the deleted branch must leave a stale worktree"
+    );
+    for worktree in stale {
+        let check = &worktree_delete_checks(std::slice::from_ref(&worktree.path))[0];
+        assert_ne!(
+            *check,
+            WorktreeDeleteCheck::Unreadable,
+            "a worktree recommended for deletion must stay deletable: {}",
+            worktree.path
+        );
+    }
 }
 
 #[test]
