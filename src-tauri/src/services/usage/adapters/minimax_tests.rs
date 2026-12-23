@@ -262,3 +262,11 @@ fn a_signed_out_login_has_no_credential() {
     assert!(matches!(outcome, UsageOutcome::NoCredential { .. }));
     assert_eq!(request, "");
 }
+
+#[test]
+fn a_login_response_without_the_general_plan_shows_no_quota() {
+    let body = r#"{"model_remains":[{"model_name":"video","current_weekly_remaining_percent":1}]}"#;
+    let reading = parse_login_response(body).unwrap();
+    assert!(reading.windows.is_empty());
+    assert_eq!(reading.detail.as_deref(), Some(NO_QUOTAS));
+}

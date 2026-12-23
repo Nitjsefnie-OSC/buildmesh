@@ -249,24 +249,20 @@ fn parse_login_response(body: &str) -> Result<UsageReading, String> {
         }
         _ => {}
     }
-    let mut remains = resp
+    let general = resp
         .model_remains
-        .ok_or("MiniMax returned no plan usage for this login")?;
-    let index = remains
-        .iter()
-        .position(|entry| entry.remain.model_name == "general")
-        .unwrap_or(0);
-    let mut windows = Vec::new();
-    if index < remains.len() {
-        let mut entry = remains.swap_remove(index);
+        .ok_or("MiniMax returned no plan usage for this login")?
+        .into_iter()
+        .find(|entry| entry.remain.model_name == "general");
+    let windows = general.map_or_else(Vec::new, |mut entry| {
         if entry.current_interval_status == Some(UNLIMITED_STATUS) {
             entry.remain.current_interval_remaining_percent = None;
         }
         if entry.current_weekly_status == Some(UNLIMITED_STATUS) {
             entry.remain.current_weekly_remaining_percent = None;
         }
-        windows = quota_windows(&entry.remain);
-    }
+        quota_windows(&entry.remain)
+    });
     let detail = windows.is_empty().then(|| NO_QUOTAS.to_string());
     Ok(UsageReading {
         windows,
