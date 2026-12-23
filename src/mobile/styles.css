@@ -660,7 +660,7 @@ button {
 .sheet-wrap {
   position: absolute;
   inset: 0;
-  z-index: 100;
+  z-index: 350;
   display: flex;
   align-items: flex-end;
 }
@@ -728,7 +728,7 @@ button {
 
 .toast {
   position: absolute;
-  bottom: calc(16px + var(--safe-bottom));
+  bottom: calc(16px + var(--mobile-nav-height, var(--safe-bottom)));
   left: 16px;
   right: 16px;
   z-index: 300;
@@ -752,6 +752,25 @@ button {
 .toast.error {
   color: var(--red);
   border-color: var(--red-border-soft);
+}
+.toast-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px -12px -12px 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-faint);
+  font-size: calc(18px * var(--mobile-text-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+}
+.toast.success .toast-dismiss,
+.toast.error .toast-dismiss {
+  color: inherit;
 }
 
 /* --- Loading dots --------------------------------------------------------- */
@@ -1649,8 +1668,6 @@ button:disabled {
 }
 /* Pull request details also fit long branch names and titles on a phone. */
 .mobile-pulls { min-width: 0; }
-/* A create-PR success toast may still be open when confirming the merge. */
-.mobile-pulls .sheet-wrap { z-index: 400; }
 .pulls-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pulls-heading h2 { flex: 1; font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); }
 .pull-request-card { padding: 16px; margin-block: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow-wrap: anywhere; }
@@ -1678,7 +1695,6 @@ button:disabled {
 .circuit-need p { color: var(--text); }
 .circuit-need ul { margin: 0 0 8px; padding-left: 18px; font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1)); color: var(--text-dim); }
 .circuit-report { white-space: pre-wrap; }
-.circuit-run .sheet-wrap { z-index: 400; }
 
 .filter-chips {
   display: flex;

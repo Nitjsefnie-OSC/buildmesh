@@ -309,6 +309,17 @@ Naming is the `label` prop rather than `aria-labelledby` on the visible heading.
 heading label would announce the subject alone ("buildmesh") and drop the action
 context; `label` lets the name say both.
 
+### Toasts sit under sheets and above the navigation
+
+The browser client stacks its overlays as toast (300), `Sheet` (350), offline overlay
+(400). Every sheet uses the one `.sheet-wrap` level, so a toast that is still open can
+never cover a sheet's buttons, whichever screen opened it.
+
+A toast sits 16px above `MobileNav`. The bar's height follows the text size and the
+phone's safe area, so `MobileNav` measures itself and publishes `--mobile-nav-height`
+while it is mounted. On a screen without the bar the variable is absent and the toast
+falls back to the bottom safe area.
+
 ## Launch and resume visit ownership
 
 Creating an Agent Node from an Issue or resuming an archived session spawns a real
