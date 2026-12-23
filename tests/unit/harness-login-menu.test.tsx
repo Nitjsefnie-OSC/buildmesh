@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { GroupedProviderMenu } from '../../src/components/Providers/GroupedProviderMenu';
 import { offeredUnderLogin } from '../../src/components/Providers/SpawnConfigurationMenu';
-import { placeFlyout } from '../../src/components/Providers/flyoutPlacement';
+import { placeFlyout } from '../../src/lib/flyoutPlacement';
 import { __resetHarnessLoginsForTests } from '../../src/hooks/useHarnessLogins';
 import type { SpawnOption } from '../../src/lib/groups';
 import * as api from '../../src/lib/tauri/provider';
@@ -191,11 +191,24 @@ describe('the Codex login submenu', () => {
     expect(within(menu).queryByRole('button', { name: 'Spare configurations' })).toBeNull();
   });
 
-  it('flags a login signed in to the same ChatGPT account as another', async () => {
+  it('flags a login signed in to the same account as another', async () => {
     vi.mocked(api.listHarnessLogins).mockResolvedValue([DEFAULT, { ...WORK, same_account_as: 'Default' }]);
     render(<GroupedProviderMenu providers={[codex]} onSelect={vi.fn()} />);
     const menu = await openLogins();
-    expect(within(menu).getByRole('menuitem', { name: /^Work/ }).textContent).toContain('Same ChatGPT account as Default');
+    expect(within(menu).getByRole('menuitem', { name: /^Work/ }).textContent).toContain('Same account as Default');
+  });
+
+  it('asks only for a harness that has more than one login of its own', async () => {
+    const mcode: SpawnOption = { ...codex, id: 'mcode', label: 'MiniMax Code', harness_id: 'mcode', group_key: 'mcode', capabilities: HARNESS_CAPABILITIES.mcode };
+    const minimax = (id: string, label: string) => login(id, label, { harness_id: 'mcode' });
+    vi.mocked(api.listHarnessLogins).mockResolvedValue([DEFAULT, minimax('default', 'Default'), minimax('team', 'Team')]);
+    const onSelect = vi.fn();
+    render(<GroupedProviderMenu providers={[codex, mcode]} onSelect={onSelect} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'MiniMax Code logins' }));
+    expect(screen.queryByRole('button', { name: 'Codex logins' })).toBeNull();
+    const menu = await screen.findByRole('menu', { name: 'MiniMax Code logins' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Team/ }));
+    expect(onSelect).toHaveBeenCalledWith('mcode', false, undefined, 'team');
   });
 
   it('walks in and out with the arrow keys', async () => {
@@ -266,6 +279,8 @@ describe('login submenu helpers', () => {
     expect(placeFlyout({ ...row, left: 700, right: 900 }, 240, 100, 1000, 800).left).toBe(460);
     // No usable room below and more above: hang above the row instead.
     expect(placeFlyout({ ...row, top: 760, bottom: 780 }, 240, 100, 1000, 800)).toEqual({ left: 300, top: 680, maxHeight: 772 });
+    expect(placeFlyout({ ...row, top: 400, bottom: 420 }, 240, 600, 1000, 800)).toEqual({ left: 300, top: 192, maxHeight: 600 });
+    expect(placeFlyout({ ...row, left: 400, right: 600 }, 240, 100, 1000, 800, 'left').left).toBe(160);
   });
 
   it('aligns a stacked flyout with the disclosure in a narrow window', () => {

@@ -32,6 +32,7 @@ pub(crate) mod identity_capture;
 pub(crate) mod interruption_recovery;
 pub mod legacy_retirement;
 pub(crate) mod machine_load;
+mod mcode_login;
 pub mod mcode_session;
 pub mod mesh;
 /// The "this mesh's folder is gone" marker shared by the Git commands and
@@ -52,6 +53,7 @@ pub mod pool_worker;
 pub mod provider_verification;
 pub mod relay;
 pub mod relay_rollup;
+pub mod repo_activity;
 pub mod session_recovery;
 pub mod state_recovery;
 #[cfg(any(debug_assertions, feature = "dev-tools"))]

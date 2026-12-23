@@ -21,6 +21,7 @@ import { useFeedRowSpawn } from '../../hooks/useFeedRowSpawn';
 import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
 import { useUIStore } from '../../stores/uiStore';
 import { dropdownId } from '../../lib/dropdownId';
+import { MergeMethodMenu } from './MergeMethodMenu';
 import { SpawnButtonCluster } from '../Sidebar/SpawnButtonCluster';
 import { ProbeRow } from './ProbeRow';
 import { ContributorPill } from './ContributorPill';
@@ -301,6 +302,7 @@ export function GitPullRequestsTab() {
   const spawn = useFeedRowSpawn<number>({ logLabel: 'Failed to spawn PR agent:' });
   const providerList = useProviderList();
   const [mergeMethodDropdown, setMergeMethodDropdown] = useState<number | null>(null);
+  const mergeMethodTriggerRef = useRef<HTMLButtonElement>(null);
   // Client-side search over the loaded list — mirrors GitIssuesTab and
   // ArchivedNodesTab. Matches title, body, and head_ref so a branch name
   // finds its PR. No debounce needed; the list is in memory.
@@ -321,7 +323,7 @@ export function GitPullRequestsTab() {
   // Mirror of GitIssuesTab's hook call; both tabs share the same
   // per-mesh cache so the IPC is deduped when the user toggles
   // between the two probes on the same mesh.
-  const { url: githubUrl } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
+  const { url: githubUrl, noGitHubRemote } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
   const pullsListUrl = githubUrl ? `${githubUrl}/pulls` : '';
 
   // Client-side filter over the loaded list. Matches title, body, and
@@ -607,6 +609,11 @@ export function GitPullRequestsTab() {
           <LoadingState label="Loading pull requests..." />
         ) : error ? (
           <ErrorState title="Failed to load pull requests" detail={error} />
+        ) : prs.length === 0 && noGitHubRemote ? (
+          <EmptyState
+            label="No GitHub remote"
+            hint="Pull requests need a repository whose origin remote is on GitHub."
+          />
         ) : filteredPrs.length === 0 ? (
           <EmptyState
             label={prs.length === 0 ? `No ${stateFilter} pull requests` : 'No matches'}
@@ -786,6 +793,7 @@ export function GitPullRequestsTab() {
                               </button>
                               <button
                                 type="button"
+                                ref={mergeMethodDropdown === pr.number ? mergeMethodTriggerRef : undefined}
                                 onClick={() =>
                                   setMergeMethodDropdown(
                                     mergeMethodDropdown === pr.number ? null : pr.number,
@@ -801,30 +809,18 @@ export function GitPullRequestsTab() {
                                 ▾
                               </button>
                               {mergeMethodDropdown === pr.number && (
-                                <div
-                                  role="menu"
-                                  aria-label={`Merge strategy for pull request #${pr.number}`}
-                                  className="absolute right-0 top-full z-50 mt-1 min-w-[160px] rounded-md border border-border-subtle bg-bg-card py-1 shadow-lg"
-                                >
-                                  {MERGE_METHODS.map((m) => (
-                                    <button
-                                      key={m.value}
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={() => {
-                                        setMergeMethodByPr((prev) => ({
-                                          ...prev,
-                                          [pr.number]: m.value,
-                                        }));
-                                        setMergeMethodDropdown(null);
-                                        setConfirming(pr.number);
-                                      }}
-                                      className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
-                                    >
-                                      {m.label}
-                                    </button>
-                                  ))}
-                                </div>
+                                <MergeMethodMenu
+                                  label={`Merge strategy for pull request #${pr.number}`}
+                                  methods={MERGE_METHODS}
+                                  anchorRef={mergeMethodTriggerRef}
+                                  dropdownKey={dropdownId('pr-method', pr.number)}
+                                  onClose={() => setMergeMethodDropdown(null)}
+                                  onSelect={(method) => {
+                                    setMergeMethodByPr((prev) => ({ ...prev, [pr.number]: method }));
+                                    setMergeMethodDropdown(null);
+                                    setConfirming(pr.number);
+                                  }}
+                                />
                               )}
                             </div>
                           ) : status.kind === 'checking' ? (

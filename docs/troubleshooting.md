@@ -32,6 +32,16 @@ moving a CLI. If it appears in the Spawn Menu but does not start, report the CLI
 name/version, macOS version and the redacted `logs/buildmesh.log` from **Settings
 → Data & Diagnostics → Open data folder**.
 
+## Agent fails to start with an `add_item` Git error
+
+On Windows, an error naming a Git under an MSYS2 folder, such as
+`devkitPro\msys2\usr\bin\git.exe: *** fatal error - add_item`, means that
+copy's MSYS runtime stopped before Git ran. Buildmesh uses a native Git from
+your `PATH` or a standard Git for Windows location instead, and falls back to
+the MSYS2 copy only when it finds no other. Install Git for Windows, restart
+Buildmesh, then select **Retry** on the node. **Copy error** puts the complete
+message on the clipboard for a report.
+
 ## WSL worktree launch fails with an ownership error
 
 On Windows, `repository path ... is not owned by current user` can mean Git
@@ -59,6 +69,25 @@ values, and check that the profile's config file is accessible. Removing that
 profile's include revokes its derived grants; a later launch may recreate it
 after verifying the repository and worktree again. See
 [the trust policy](adr/0046-wsl-linked-worktree-trust.md).
+
+## Worktree launch fails with "gitfile does not point to a valid repository"
+
+On Windows, this means the worktree's `.git` file holds a path such as
+`/f/src/project/...`, written by an MSYS2 Git (devkitPro and MSYS2 both ship
+one). Git for Windows cannot follow that path. Buildmesh prefers Git for
+Windows and repairs these links on pre-warmed worktrees when it uses them, so
+retry the node first.
+
+If the error persists, repair the worktree in PowerShell from the repository
+root, using the folder named in the error:
+
+```powershell
+git worktree repair .worktrees/<name>
+```
+
+This rewrites the link and leaves the worktree's files and commits alone. If
+new worktrees keep getting such paths, run `where.exe git` and check that Git
+for Windows is installed and listed first, then restart Buildmesh.
 
 ## macOS blocks the app at first launch
 

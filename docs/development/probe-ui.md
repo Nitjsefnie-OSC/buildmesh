@@ -36,8 +36,9 @@ React surfaces read that answer through `useScope` (`src/hooks/useScope.ts`). Th
   status line for a change no lifecycle event observed; `buildDigest` in
   `src/lib/meshChatDigest.ts` is the one definition of "what happened since",
   shared by the recap card and the header's merged-today count. Merges come
-  from the closed pull request feed's `merged_at`, because that feed reports
-  a merge and a close as the same state. The unread marker is per Mesh and
+  from `merged_at`, in the closed pull request feed or, for an open card that
+  neither feed lists, in a lookup of that pull request, because both report a
+  merge and a close as the same state. The unread marker is per Mesh and
   per device, and never moves backwards. It advances only while the
   conversation is at the bottom of a visible window, and the sidebar badge
   loads a Mesh's saved room itself, so it does not depend on chat being opened.

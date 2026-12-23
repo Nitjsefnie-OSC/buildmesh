@@ -222,7 +222,7 @@ export default function UsageScreen({ onAuthFailed, onNavigate }: { onAuthFailed
         ? <CenterNote>Loading usage…</CenterNote>
         : <CenterNote title="Could not load usage">Tap Refresh to try again.</CenterNote>)
         : rows.length === 0 ? <CenterNote title="No usage meters available">Enable providers and sign in on the desktop.</CenterNote>
-        : <div className="usage-list">{rows.map(row => <UsageCard key={row.meter.provider} row={row} />)}</div>}
+        : <div className="usage-list">{rows.map(row => <UsageCard key={`${row.meter.provider}:${row.meter.login?.id ?? ''}`} row={row} />)}</div>}
     </div>
     <MobileNav current="usage" onSelect={onNavigate} />
   </div>;

@@ -1565,3 +1565,59 @@ fn closed_port() -> u16 {
     drop(taken);
     port
 }
+
+#[test]
+fn a_harness_login_selects_its_data_directory() {
+    use crate::agent::launch_routing::PreparedLaunchRouting;
+    let config = ResolvedAgentConfig {
+        model: None,
+        effort: None,
+        extra_args: None,
+        permission_mode: None,
+        agent: None,
+        display_mode: None,
+    };
+    let environment = |home: Option<&str>, session| {
+        let routing = PreparedLaunchRouting::Native {
+            executable: None,
+            harness_home: home.map(str::to_string),
+        };
+        MCODE
+            .prepare_launch(HarnessLaunchInput {
+                routing: Some(&routing),
+                node_id: None,
+                platform: Platform::Windows,
+                runtime: EnvType::Windows,
+                session,
+                config: &config,
+                prefill: None,
+                sandbox: false,
+            })
+            .environment
+    };
+    let home = r"C:\Users\u\.minimax-accounts\work";
+    for session in [
+        SessionIdModeRef::None,
+        SessionIdModeRef::Resume {
+            id: "mvs_1",
+            cause: crate::agent::spawn::ResumeCause::Startup,
+        },
+    ] {
+        let work = environment(Some(home), session);
+        assert_eq!(
+            work.env_set,
+            [("MINIMAX_DATA_DIR".to_string(), home.to_string())]
+        );
+        assert_eq!(
+            work.env_remove,
+            [
+                "MAVIS_DATA_DIR",
+                "MINIMAX_API_KEY",
+                "MINIMAX_CN_API_KEY",
+                "MAVIS_ACCESS_TOKEN"
+            ]
+        );
+    }
+    let default = environment(None, SessionIdModeRef::None);
+    assert!(default.env_set.is_empty() && default.env_remove.is_empty());
+}

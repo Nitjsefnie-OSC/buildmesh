@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -15,8 +15,10 @@ use crate::models::{
     RoomPullRequestState, SessionStatus,
 };
 use crate::services::github::wire::GitHubPullRequest;
+use crate::services::github::PullRequestMergeState;
 use crate::services::mesh_room::{self, RoomError};
 use crate::services::node_glance::{self, NodeGlance};
+use crate::services::repo_activity::RepoWatches;
 use crate::services::{relay, relay_rollup};
 
 #[cfg(test)]
@@ -25,14 +27,13 @@ mod tests;
 
 pub const ACTIVITY_BACKFILL_MS: i64 = 72 * 60 * 60 * 1000;
 
-pub(crate) const PULL_REQUEST_FEEDS: [&str; 2] = ["open", "closed"];
-
 const LOCAL_SWEEP_INTERVAL: Duration = Duration::from_secs(120);
 const GITHUB_CHECK_SPACING: Duration = Duration::from_secs(60);
 const GITHUB_SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 const TRANSCRIPT_SETTLE_DELAY: Duration = Duration::from_secs(5);
 const CIRCUIT_RUN_SCAN_LIMIT: i64 = 100;
 const MAX_CATCH_UP: usize = 8;
+const MAX_CARD_LOOKUPS: usize = 5;
 const SUBSTANTIVE_CHARS: usize = 120;
 const FINDING_CHARS: usize = 40;
 
@@ -94,6 +95,20 @@ pub(crate) struct ClosedPullRequest {
     pub title: String,
     pub author: String,
     pub merged_at: Option<String>,
+    pub closed_at: Option<String>,
+}
+
+impl From<&GitHubPullRequest> for ClosedPullRequest {
+    fn from(pr: &GitHubPullRequest) -> Self {
+        Self {
+            number: pr.number,
+            url: pr.url.clone(),
+            title: pr.title.clone(),
+            author: pr.author.clone(),
+            merged_at: pr.merged_at.clone(),
+            closed_at: None,
+        }
+    }
 }
 
 pub(crate) struct NodeBranch {
@@ -305,24 +320,35 @@ fn is_open_card(id: &str, number: i64) -> bool {
     !node.is_empty() && node.bytes().all(|byte| byte.is_ascii_digit()) && pr == number.to_string()
 }
 
+fn is_closed_card(id: &str, number: i64) -> bool {
+    id == format!("pr-closed/{number}")
+}
+
+fn is_replaced_by_merge(id: &str, number: i64) -> bool {
+    is_open_card(id, number) || is_closed_card(id, number)
+}
+
 pub(crate) fn open_pull_request_message(
     node: &AgentNode,
     pr: &OpenPullRequest,
     room: &[RoomMessage],
     now_ms: i64,
-) -> Option<RoomMessage> {
-    let settled = [
-        format!("pr-merged/{}", pr.number),
-        format!("pr-closed/{}", pr.number),
-    ];
-    if room.iter().any(|message| settled.contains(&message.id)) {
+) -> Option<(RoomMessage, Vec<String>)> {
+    let merged = format!("pr-merged/{}", pr.number);
+    if room.iter().any(|message| message.id == merged) {
         return None;
     }
+    let dropped: Vec<String> = room
+        .iter()
+        .filter(|message| is_closed_card(&message.id, pr.number))
+        .map(|message| message.id.clone())
+        .collect();
     let id = format!("pr/{}/{}", node.id, pr.number);
     let existing = room.iter().find(|message| message.id == id);
-    if existing
-        .and_then(|message| message.pr.as_ref())
-        .is_some_and(|known| known.draft == Some(pr.draft) && known.title == pr.title)
+    if dropped.is_empty()
+        && existing
+            .and_then(|message| message.pr.as_ref())
+            .is_some_and(|known| known.draft == Some(pr.draft) && known.title == pr.title)
     {
         return None;
     }
@@ -346,7 +372,7 @@ pub(crate) fn open_pull_request_message(
         state: RoomPullRequestState::Open,
         draft: Some(pr.draft),
     });
-    Some(message)
+    Some((message, dropped))
 }
 
 pub(crate) fn closed_pull_request_message(
@@ -354,10 +380,15 @@ pub(crate) fn closed_pull_request_message(
     room: &[RoomMessage],
     observed_at_ms: i64,
 ) -> Option<(RoomMessage, Vec<String>)> {
+    let merged = pr.merged_at.is_some();
+    let is_replaced = if merged {
+        is_replaced_by_merge
+    } else {
+        is_open_card
+    };
     let opened = room
         .iter()
-        .find(|message| message.node_id.is_some() && is_open_card(&message.id, pr.number));
-    let merged = pr.merged_at.is_some();
+        .find(|message| message.node_id.is_some() && is_replaced(&message.id, pr.number));
     if !merged && opened.is_none() {
         return None;
     }
@@ -369,7 +400,7 @@ pub(crate) fn closed_pull_request_message(
     let id = format!("pr-{}/{}", state.as_str(), pr.number);
     let dropped: Vec<String> = room
         .iter()
-        .filter(|message| is_open_card(&message.id, pr.number))
+        .filter(|message| is_replaced(&message.id, pr.number))
         .map(|message| message.id.clone())
         .collect();
     if dropped.is_empty() && room.iter().any(|message| message.id == id) {
@@ -404,6 +435,7 @@ pub(crate) fn closed_pull_request_message(
         ),
         pr.merged_at
             .as_deref()
+            .or(pr.closed_at.as_deref())
             .and_then(ledger_timestamp_ms)
             .unwrap_or(observed_at_ms),
     );
@@ -529,11 +561,11 @@ pub(crate) fn post_open_pull_request(
     room: &mut Vec<RoomMessage>,
     now_ms: i64,
 ) -> Result<bool, RoomError> {
-    let Some(message) = open_pull_request_message(node, pr, room, now_ms) else {
+    let Some((message, dropped)) = open_pull_request_message(node, pr, room, now_ms) else {
         return Ok(false);
     };
-    writer.post(node.mesh_id, message.clone(), true, Vec::new())?;
-    room.retain(|known| known.id != message.id);
+    writer.post(node.mesh_id, message.clone(), true, dropped.clone())?;
+    room.retain(|known| known.id != message.id && !dropped.contains(&known.id));
     room.push(message);
     Ok(true)
 }
@@ -559,10 +591,10 @@ pub(crate) fn record_pull_requests(
     mesh_id: i64,
     branches: &[NodeBranch],
     open: &[GitHubPullRequest],
-    closed: &[GitHubPullRequest],
+    closed: &[ClosedPullRequest],
+    horizon_ms: i64,
     now_ms: i64,
 ) -> Result<(), RoomError> {
-    let horizon = now_ms - ACTIVITY_BACKFILL_MS;
     let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
     for candidate in branches {
         if candidate.node.mesh_id != mesh_id || candidate.node.status == SessionStatus::Archived {
@@ -572,6 +604,13 @@ pub(crate) fn record_pull_requests(
         else {
             continue;
         };
+        if closed.iter().any(|listed| listed.number == pr.number)
+            && room
+                .iter()
+                .any(|message| is_closed_card(&message.id, pr.number))
+        {
+            continue;
+        }
         let opened = OpenPullRequest {
             number: pr.number,
             url: pr.url.clone(),
@@ -582,20 +621,71 @@ pub(crate) fn record_pull_requests(
     }
     for pr in closed {
         if let Some(merged_at) = pr.merged_at.as_deref() {
-            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon) {
+            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon_ms)
+                && !room
+                    .iter()
+                    .any(|message| is_replaced_by_merge(&message.id, pr.number))
+            {
                 continue;
             }
         }
+        post_closed_pull_request(writer, mesh_id, pr, &mut room, now_ms)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn settle_unlisted_cards(
+    writer: &dyn RoomWriter,
+    mesh_id: i64,
+    open: &[GitHubPullRequest],
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
+    answered: &mut HashSet<i64>,
+    last_looked_up: &mut Option<i64>,
+    now_ms: i64,
+) -> Result<bool, RoomError> {
+    let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
+    let mut unlisted: Vec<RoomPullRequest> = Vec::new();
+    for message in room.iter().filter(|message| message.node_id.is_some()) {
+        let Some(pr) = &message.pr else {
+            continue;
+        };
+        if is_open_card(&message.id, pr.number)
+            && !open.iter().any(|listed| listed.number == pr.number)
+            && !answered.contains(&pr.number)
+            && !unlisted.iter().any(|known| known.number == pr.number)
+        {
+            unlisted.push(pr.clone());
+        }
+    }
+    let mut complete = unlisted.len() <= MAX_CARD_LOOKUPS;
+    unlisted.sort_by_key(|pr| pr.number);
+    let start = last_looked_up.map_or(0, |last| unlisted.partition_point(|pr| pr.number <= last));
+    unlisted.rotate_left(start);
+    for pr in unlisted.into_iter().take(MAX_CARD_LOOKUPS) {
+        *last_looked_up = Some(pr.number);
+        let found = match lookup(pr.number) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::debug!(mesh_id, pr_number = pr.number, %error, "Mesh Channel could not look up a pull request");
+                complete = false;
+                continue;
+            }
+        };
+        answered.insert(pr.number);
+        if found.state != "closed" {
+            continue;
+        }
         let summary = ClosedPullRequest {
             number: pr.number,
-            url: pr.url.clone(),
-            title: pr.title.clone(),
-            author: pr.author.clone(),
-            merged_at: pr.merged_at.clone(),
+            url: pr.url,
+            title: pr.title,
+            author: String::new(),
+            merged_at: found.merged_at,
+            closed_at: None,
         };
         post_closed_pull_request(writer, mesh_id, &summary, &mut room, now_ms)?;
     }
-    Ok(())
+    Ok(complete)
 }
 
 fn record_finished_run(
@@ -932,81 +1022,29 @@ fn sweep_local(app: &AppHandle, full: bool) {
     }
 }
 
-pub(crate) fn github_sweep_scope(nodes: &[AgentNode], with_open_cards: &[i64]) -> Vec<i64> {
-    let mut meshes: BTreeSet<i64> = nodes
-        .iter()
-        .filter(|node| relay_rollup::is_live(node.status))
-        .map(|node| node.mesh_id)
-        .collect();
-    meshes.extend(with_open_cards.iter().copied());
-    meshes.into_iter().collect()
-}
-
 fn github_sweep_meshes() -> Vec<i64> {
-    github_sweep_scope(
-        &read_or_warn("Agent Nodes", db::list_agent_nodes()),
-        &read_or_warn(
-            "Meshes with open pull request cards",
-            db::meshes_with_open_pull_request_cards(),
-        ),
-    )
+    read_or_warn("Meshes", db::list_meshes())
+        .into_iter()
+        .map(|mesh| mesh.id)
+        .collect()
 }
 
 fn run_github(app: &AppHandle, queue: Receiver<i64>) {
     let mut schedule = GithubSchedule::new(GITHUB_CHECK_SPACING, GITHUB_SWEEP_INTERVAL);
+    let mut watches = RepoWatches::default();
     loop {
         for mesh_id in schedule.take_due(Instant::now(), &github_sweep_meshes) {
-            if let Err(error) = check_mesh_pull_requests(app, mesh_id) {
-                tracing::debug!(mesh_id, %error, "Mesh Channel skipped a pull request check");
+            if let Err(error) = watches.check(app, mesh_id) {
+                tracing::debug!(mesh_id, %error, "Relay skipped a GitHub check");
             }
         }
         match queue.recv_timeout(schedule.next_wake(Instant::now())) {
-            Ok(mesh_id) => schedule.want(mesh_id),
+            Ok(mesh_id) => {
+                watches.ask(mesh_id);
+                schedule.want(mesh_id);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-}
-
-fn cloud_node_branch(node: AgentNode, (owner, repo): (String, String)) -> Option<NodeBranch> {
-    use crate::services::claude_cloud::pull_requests;
-    let session = pull_requests::cloud_session_of(&node)?;
-    let client = crate::services::github::GitHubClient::new().ok()?;
-    let pr = pull_requests::find_open_pr_of_session(&client, &owner, &repo, session)
-        .map_err(|error| tracing::debug!(%error, "Mesh Channel skipped a cloud node"))
-        .ok()??;
-    Some(NodeBranch {
-        node,
-        branch: pr.head_ref,
-        owner: Some(owner),
-    })
-}
-
-fn check_mesh_pull_requests(writer: &dyn RoomWriter, mesh_id: i64) -> Result<(), String> {
-    use crate::services::github::{feeds, repository};
-    let [open, closed] = PULL_REQUEST_FEEDS.map(|state| {
-        feeds::get_repo_pulls_blocking(mesh_id, state.to_string(), None).map(|feed| feed.items)
-    });
-    let (open, closed) = (open?, closed?);
-    let branches: Vec<NodeBranch> = db::list_agent_nodes_by_mesh(mesh_id)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|node| node.status != SessionStatus::Archived)
-        .filter_map(|node| {
-            let info = repository::repo_info(&crate::env::node_git_path(&node).host_path).ok()?;
-            if crate::agent::provider::resolve_node_provider(&node)
-                .adapter()
-                .descriptor()
-                .remote_session
-            {
-                return cloud_node_branch(node, info.owner_repo?);
-            }
-            Some(NodeBranch {
-                owner: info.owner_repo.map(|(owner, _)| owner),
-                branch: info.branch,
-                node,
-            })
-        })
-        .collect();
-    record_pull_requests(writer, mesh_id, &branches, &open, &closed, now_ms()).map_err(String::from)
 }

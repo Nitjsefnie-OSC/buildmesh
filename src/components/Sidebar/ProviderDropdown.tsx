@@ -4,7 +4,7 @@ import { GroupedProviderMenu, type GroupedProviderMenuProps } from '../Providers
 import { SafeLink } from '../shared/SafeLink';
 import { hasSpawnableAgent, type SpawnOption } from '../../lib/groups';
 import { PREREQUISITES_URL } from '../../lib/urls';
-import { useViewportClamp } from '../../hooks/useViewportClamp';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { useAnchoredPosition } from '../../hooks/useAnchoredPosition';
 
 // `SpawnOption` is the frontend view of the Spawn Option wire shape
@@ -53,8 +53,7 @@ interface ProviderDropdownProps {
    * it without supplying a value.
    */
   menuId?: string;
-  /** Escape a Probe's scroll clipping while retaining the shared menu. */
-  anchorRef?: RefObject<HTMLElement | null>;
+  anchorRef: RefObject<HTMLElement | null>;
 }
 
 export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, menuId, mode, footer, leadingAction, anchorRef }: ProviderDropdownProps) {
@@ -73,10 +72,9 @@ export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, me
   // if limited, spawn — so this augments rather than replaces the menu.
   const noAgent = !hasSpawnableAgent(providers);
   const menuRef = useRef<HTMLDivElement>(null);
-  const unusedRef = useRef<HTMLDivElement>(null);
-  useViewportClamp(anchorRef ? unusedRef : menuRef);
-  useAnchoredPosition(anchorRef ?? unusedRef, menuRef, !!anchorRef, { align: 'end' });
-  const dropdown = (
+  const dialog = anchorRef.current?.closest('[role="dialog"]') ?? null;
+  useAnchoredPosition(anchorRef, menuRef, true, { align: 'end', topLayer: dialog !== null });
+  return createPortal(
     <div
       ref={menuRef}
       id={menuId}
@@ -95,7 +93,9 @@ export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, me
       // surface, with the inner `GroupedProviderMenu` adding its own
       // label for the menu itself.
       aria-label="Select a provider"
-      className={`${anchorRef ? 'fixed z-[100]' : 'absolute right-0 top-full mt-1 z-50'} bg-bg-overlay border border-border-default rounded-md shadow-md min-w-[200px] max-w-[calc(100vw-8px)] max-h-[400px] overflow-y-auto animate-scale-in origin-top-right`}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      style={TOP_LAYER_STYLE}
+      className="z-[100] bg-bg-overlay border border-border-default rounded-md shadow-md min-w-[200px] max-w-[calc(100vw-8px)] max-h-[400px] overflow-y-auto animate-scale-in origin-top-right"
     >
       {noAgent && (
         <div
@@ -125,7 +125,7 @@ export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, me
           keyboard handler (Escape → close) calls the same callback the
           parent's `useClickOutside` and outside-mousedown paths call. */}
       <GroupedProviderMenu providers={providers} onSelect={onSelect} onClose={onClose} mode={mode} footer={footer} leadingAction={leadingAction} />
-    </div>
+    </div>,
+    dialog ?? document.body,
   );
-  return anchorRef ? createPortal(dropdown, document.body) : dropdown;
 }

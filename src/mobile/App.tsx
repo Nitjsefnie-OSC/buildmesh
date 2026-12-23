@@ -683,14 +683,7 @@ export default function App() {
           <button
             onClick={() => setPrCreatedUrl(null)}
             aria-label="Dismiss"
-            style={{
-              background: "transparent",
-              border: "none",
-              color: "inherit",
-              fontSize: textSize(18),
-              cursor: "pointer",
-              padding: "0 4px",
-            }}
+            className="toast-dismiss"
           >
             ×
           </button>

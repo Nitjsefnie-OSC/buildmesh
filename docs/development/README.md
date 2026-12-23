@@ -255,8 +255,7 @@ when a path named in a skill does not exist.
   scrolls inside the panel instead of running off the edge. A panel inside a
   scrolling ancestor is clipped by that ancestor whatever its z-index, so
   portal it out first. `src/lib/overlayLayout.ts` owns that geometry and
-  `useAnchoredPosition({ constrainToViewport: true })` applies it to a
-  portalled menu.
+  `useAnchoredPosition` applies it to a portalled menu.
 - Run `npm run check:docs` and the product checks appropriate to the boundary.
 - A workflow whose operation outlives its surface — a clone that keeps
   running after its dialog closes — owns that operation in a store ABOVE the

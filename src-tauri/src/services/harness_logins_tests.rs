@@ -54,6 +54,15 @@ fn the_auth_url_is_found_in_codex_login_output() {
         None
     );
     assert_eq!(auth_url_in("see https://example.com/help"), None);
+    assert_eq!(auth_url_in("https://example.com/?next=openai.com"), None);
+}
+
+#[test]
+fn the_auth_url_is_found_in_mcode_login_output() {
+    let url = "https://account.minimax.io/oauth-authorize?user_code=AAAA-BBBB&client_surface=tui";
+    assert_eq!(auth_url_in(&format!("Open: {url}")).as_deref(), Some(url));
+    assert!(auth_url_in("Open: https://account.minimax.cn/oauth-authorize?user_code=A").is_some());
+    assert_eq!(auth_url_in("Code: AAAA-BBBB"), None);
 }
 
 #[test]
@@ -106,12 +115,14 @@ fn add_rename_and_remove_write_preferences_and_keep_the_folder() {
     // `add_blocking` places the folder under the user's home; point it at the
     // temp directory for this thread.
     let default_home = root.path().join(".codex");
-    let added = add_in_from(&store, &user_home, &default_home, "Work").unwrap();
+    let added = add_in_from(&store, &model::CODEX, &user_home, &default_home, "Work").unwrap();
     assert_eq!(added.id, "work");
     assert!(std::path::Path::new(&added.home).is_dir());
-    assert!(add_in_from(&store, &user_home, &default_home, "work")
-        .unwrap_err()
-        .contains("already exists"));
+    assert!(
+        add_in_from(&store, &model::CODEX, &user_home, &default_home, "work")
+            .unwrap_err()
+            .contains("already exists")
+    );
 
     let renamed = rename_blocking_from(&store, "work", "Work Pro").unwrap();
     assert_eq!(renamed.label, "Work Pro");
@@ -177,10 +188,11 @@ fn the_list_polls_the_sign_in_before_reading_auth_json() {
     let reads_before_poll = std::cell::Cell::new(0);
     let list = list_with(
         &prefs,
-        std::path::Path::new("C:/u/.codex"),
+        |harness| std::path::Path::new("C:/u").join(harness.id),
         || {
             polled.set(true);
             Some((
+                "codex",
                 "work".to_string(),
                 SignInState {
                     running: false,
@@ -189,7 +201,7 @@ fn the_list_polls_the_sign_in_before_reading_auth_json() {
                 },
             ))
         },
-        |_home| {
+        |_harness, _home| {
             if !polled.get() {
                 reads_before_poll.set(reads_before_poll.get() + 1);
             }
@@ -222,6 +234,7 @@ fn a_finished_sign_in_error_is_reported_until_dismissed() {
     child.wait().expect("the process exits");
     let id = "dismiss-test";
     *lock() = Some(SignInSession {
+        harness_id: "codex",
         login_id: id.into(),
         child,
         #[cfg(target_os = "windows")]
@@ -235,11 +248,103 @@ fn a_finished_sign_in_error_is_reported_until_dismissed() {
     });
 
     for _ in 0..2 {
-        let (login, state) = poll_sign_in().expect("the failure is reported");
-        assert_eq!(login, id);
+        let (harness, login, state) = poll_sign_in().expect("the failure is reported");
+        assert_eq!((harness, login.as_str()), ("codex", id));
         assert!(!state.running);
         assert_eq!(state.error.as_deref(), Some("Login failed"));
     }
-    cancel_sign_in_blocking(id).unwrap();
+    cancel_sign_in_blocking("mcode", id).unwrap();
+    assert!(poll_sign_in().is_some(), "another harness's sign-in stays");
+    cancel_sign_in_blocking("codex", id).unwrap();
     assert!(poll_sign_in().is_none(), "a dismissed sign-in is gone");
+}
+
+#[test]
+fn a_minimax_login_is_separate_from_codex_and_from_the_default_credentials() {
+    let root = tempfile::tempdir().unwrap();
+    let store = crate::preferences::PreferencesStore::new(root.path().join("prefs"));
+    let user_home = root.path().join("home");
+    let default_home = root.path().join(".minimax");
+    std::fs::create_dir_all(default_home.join("auth")).unwrap();
+    for name in [
+        "config.yaml",
+        "local-runtime.auth.json",
+        "mcp.json",
+        "AGENTS.md",
+    ] {
+        std::fs::write(default_home.join(name), "x").unwrap();
+    }
+    let codex = add_in_from(&store, &model::CODEX, &user_home, &default_home, "Work").unwrap();
+    let added = add_in_from(&store, &model::MCODE, &user_home, &default_home, "Work").unwrap();
+    assert_eq!(added.harness_id, "mcode");
+    assert_ne!(added.id, codex.id);
+    let home = std::path::Path::new(&added.home);
+    assert!(home.starts_with(user_home.join(".minimax-accounts")));
+    let mut copied: Vec<_> = std::fs::read_dir(home)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    copied.sort();
+    assert_eq!(copied, ["AGENTS.md"]);
+
+    let error = rename_blocking_from(&store, "gone", "X").unwrap_err();
+    assert!(error.contains("no longer exists"), "{error}");
+    assert!(
+        add_in_from(&store, &model::MCODE, &user_home, &default_home, "work")
+            .unwrap_err()
+            .contains("MiniMax Code login named")
+    );
+    assert!(add_blocking("claude", "Work").is_err());
+}
+
+#[test]
+fn each_harness_lists_its_own_default_and_sign_in() {
+    let prefs = crate::preferences::AppPreferences {
+        harness_logins: vec![HarnessLogin {
+            id: "work".into(),
+            harness_id: "mcode".into(),
+            label: "Work".into(),
+            home: "/u/.minimax-accounts/work".into(),
+        }],
+        ..Default::default()
+    };
+    let list = list_with(
+        &prefs,
+        |harness| std::path::Path::new("/u").join(harness.id),
+        || {
+            Some((
+                "mcode",
+                DEFAULT_LOGIN_ID.to_string(),
+                SignInState {
+                    running: true,
+                    url: None,
+                    error: None,
+                },
+            ))
+        },
+        |_harness, _home| LoginIdentity {
+            signed_in: true,
+            subscription: Some("same".into()),
+            ..Default::default()
+        },
+    );
+    let rows: Vec<_> = list
+        .iter()
+        .map(|login| {
+            (
+                login.harness_id.as_str(),
+                login.id.as_str(),
+                login.sign_in.is_some(),
+                login.same_account_as.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("codex", "default", false, None),
+            ("mcode", "default", true, Some("Work")),
+            ("mcode", "work", false, Some("Default")),
+        ]
+    );
 }

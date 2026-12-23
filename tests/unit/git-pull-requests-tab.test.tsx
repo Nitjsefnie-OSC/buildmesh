@@ -425,6 +425,17 @@ describe('GitPullRequestsTab', () => {
     expect(screen.queryByRole('button', { name: 'Load older pull requests' })).toBeNull();
   });
 
+  it('says the mesh has no GitHub remote instead of claiming it has no PRs', async () => {
+    mockBackend({ open: [] });
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_github_url_for_mesh' ? Promise.resolve(null) : backend(cmd, args));
+    render(<GitPullRequestsTab />);
+
+    expect(await screen.findByText('No GitHub remote')).toBeTruthy();
+    expect(screen.queryByText('No open pull requests')).toBeNull();
+  });
+
   it('shows a friendly empty state per filter when there are no PRs', async () => {
     mockBackend({ open: [] });
     render(<GitPullRequestsTab />);
@@ -502,6 +513,11 @@ describe('GitPullRequestsTab', () => {
       (el) => el.textContent,
     );
     expect(items).toEqual(['Squash and merge', 'Create a merge commit', 'Rebase and merge']);
+    expect(menu.parentElement).toBe(document.body);
+    expect(document.activeElement?.textContent).toBe('Squash and merge');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Merge strategy for pull request #201' })).toBeNull();
+    expect(document.activeElement).toBe(strategyBtn);
   });
 
   it('arms the confirm for the picked strategy and merges with it', async () => {

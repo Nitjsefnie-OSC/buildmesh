@@ -13,9 +13,7 @@ import { isMac, isWindows } from '../../lib/platform';
 import { TerminalRegistry, type TerminalInstance } from './TerminalRegistry';
 import { useAsyncEffect } from '../../hooks/useAsyncEffect';
 import { shouldAdoptTerminalFocus, terminalRemainsCovered, type DeferredTerminalFocus } from './terminalFocus';
-import { useClickOutside } from '../../hooks/useClickOutside';
-import { useEscapeKey } from '../../hooks/useEscapeKey';
-import { dropdownId } from '../../lib/dropdownId';
+import { useContextMenu } from '../../hooks/useContextMenu';
 import { registerAttachedTerminalCounter } from '../../lib/diagnostics/rendererHealthCounters';
 import type { AgentNode } from '../../types/generated/AgentNode';
 
@@ -140,11 +138,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
   // `handleContextMenu`) rather than through a subscription — subscribing this
   // pane to `nodesById` would re-render every terminal on every unrelated node
   // fetch and defeat the per-node selector below (issue #1384).
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    targets: HandoverTargets;
-  } | null>(null);
+  const [handoverPicker, setHandoverPicker] = useState<HandoverTargets | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [atBottom, setAtBottom] = useState(true);
@@ -177,19 +171,22 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
     }
   }, []);
 
+  const contextMenu = useContextMenu({
+    surface: 'terminal',
+    id: nodeId,
+    returnFocusRef: containerRef,
+    contentKey: handoverProviderLabel,
+  });
+
   const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
     e.stopPropagation();
+    contextMenu.openAt(e);
     // Snapshot the handover candidates at open time. A node spawned while the
     // menu is up is simply not offered — the menu is transient and any
     // interaction outside it dismisses it. See the state comment above for why
     // this is an imperative read instead of a store subscription.
     const { nodesById, circuitOwnerships } = useAgentNodeStore.getState();
-    setContextMenu({
-      x: e.clientX,
-      y: e.clientY,
-      targets: handoverTargets(nodeId, nodesById, circuitOwnerships, useNodeActivityStore.getState().groups),
-    });
+    setHandoverPicker(handoverTargets(nodeId, nodesById, circuitOwnerships, useNodeActivityStore.getState().groups));
   };
 
   const handleCopy = () => {
@@ -197,37 +194,39 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
     if (inst && inst.term.hasSelection()) {
       navigator.clipboard.writeText(inst.term.getSelection()).catch(console.error);
     }
-    setContextMenu(null);
+    contextMenu.close();
   };
 
   const handlePaste = () => {
     terminalManager.pasteClipboard(nodeId).catch(console.error);
-    setContextMenu(null);
+    contextMenu.close();
   };
 
   const handleSelectAll = () => {
     const inst = terminalManager.getInstance(nodeId);
     if (inst) inst.term.selectAll();
-    setContextMenu(null);
+    contextMenu.close();
   };
 
   const handleFind = () => {
-    setContextMenu(null);
+    contextMenu.close({ returnFocus: false });
     setSearchOpen(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
   const handleClear = () => {
     const inst = terminalManager.getInstance(nodeId);
     if (inst) inst.term.clear();
-    setContextMenu(null);
+    contextMenu.close();
   };
 
   const handleHandover = async () => {
+    contextMenu.close();
     const inst = terminalManager.getInstance(nodeId);
-    if (!inst || !inst.term.hasSelection()) { setContextMenu(null); return; }
+    if (!inst || !inst.term.hasSelection()) return;
     const selection = inst.term.getSelection();
-    if (!selection.trim()) { setContextMenu(null); return; }
-    if (!node) { setContextMenu(null); return; }
+    if (!selection.trim()) return;
+    if (!node) return;
     try {
       await useAgentNodeStore.getState().spawnHandoverAgent(
         node.mesh_id, selection, undefined,
@@ -235,7 +234,6 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
     } catch (e) {
       console.error('[AgentTerminal] handover failed:', e);
     }
-    setContextMenu(null);
   };
 
   // Hand this terminal's selection to an *existing* node. The paste-and-submit
@@ -245,27 +243,10 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
   const handleHandoverTo = (targetNodeId: number) => {
     const inst = terminalManager.getInstance(nodeId);
     const selection = inst?.term.getSelection() ?? '';
-    setContextMenu(null);
+    contextMenu.close();
     if (!selection.trim()) return;
     void useAgentNodeStore.getState().handoverToNode(targetNodeId, selection);
   };
-
-  // Dismiss context menu — issue #814 converged on the shared
-  // `useClickOutside` hook (#492) for the outside-mousedown path.
-  // `nodeId` scopes the selector (`[data-dropdown-for="<nodeId>"]`)
-  // so two terminals with open context menus wouldn't interfere. The
-  // Escape handler is separate — `useClickOutside` doesn't cover keys,
-  // and `useEscapeKey` (issue #649) handles that now. Gated on
-  // `contextMenu !== null` so the listener only arms while the menu
-  // is visible; if a modal opens above the terminal, the modal owns
-  // Escape via the LIFO stack.
-  //
-  // Issue #1264 — prefix with the surface tag so a terminal-keyed
-  // context menu can't collide with a mesh- or node-keyed menu that
-  // shares the same numeric id (mesh and node ids both autoincrement
-  // from the same SQLite sequence, so collisions are routine).
-  useClickOutside<string>(contextMenu ? dropdownId('terminal', nodeId) : null, () => setContextMenu(null));
-  useEscapeKey(() => setContextMenu(null), contextMenu !== null);
 
   // Focus search input when opened
   useEffect(() => {
@@ -522,16 +503,15 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
     })();
   }, [node?.mesh_id]);
 
-  const handoverPicker = contextMenu?.targets ?? null;
-
   return (
+    <>
     <div
       ref={containerRef}
       data-node-id={nodeId}
       className="h-full w-full relative outline-none"
       style={{ padding: '4px' }}
       tabIndex={0}
-      onFocus={() => instRef.current?.term.focus()}
+      onFocus={(e) => { if (e.target === e.currentTarget) instRef.current?.term.focus(); }}
       onKeyDown={(e) => {
         if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey) {
           e.preventDefault();
@@ -542,7 +522,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
       onWheel={handleWheel}
     >
       {isDragging && (
-        <div className="absolute inset-0 bg-accent-cyan/10 border-2 border-dashed border-accent-cyan rounded-lg flex items-center justify-center z-50 pointer-events-none">
+        <div className="absolute inset-0 bg-accent-cyan/10 border-2 border-dashed border-accent-cyan rounded-lg flex items-center justify-center z-40 pointer-events-none">
           <span className="text-accent-cyan text-meta font-medium">Drop file to paste path</span>
         </div>
       )}
@@ -562,7 +542,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
       )}
 
       {searchOpen && (
-        <div className="absolute top-1 right-1 z-50 flex items-center gap-1 bg-bg-card border border-border-default rounded-md px-2 py-1 shadow-md animate-fade-in">
+        <div className="absolute top-1 right-1 z-40 flex items-center gap-1 bg-bg-card border border-border-default rounded-md px-2 py-1 shadow-md animate-fade-in">
           <input
             ref={searchInputRef}
             type="text"
@@ -578,6 +558,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
         </div>
       )}
 
+    </div>
       {/* Issue #1291 — portaled to `document.body` so `position:fixed`
           stays in viewport coordinates. The terminal pane nests inside
           the GridNodeHeader / GridSplitter hierarchy, and xterm's own
@@ -585,47 +566,60 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
           apply `transform`/`will-change` for the renderer). Without the
           portal, `top`/`left` in viewport pixels anchored to the wrong
           box and the menu drifted on grid resize / split transitions. */}
-      {contextMenu && createPortal(
+      {contextMenu.isOpen && createPortal(
         <div
-          data-dropdown-for={dropdownId('terminal', nodeId)}
-          className="fixed bg-bg-card border border-border-default rounded-md shadow-md z-[100] py-1 min-w-[160px] animate-scale-in origin-top-left"
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+          {...contextMenu.menuProps}
+          aria-label="Terminal actions"
+          className="fixed bg-bg-overlay border border-border-default rounded-md shadow-md z-[100] py-1 min-w-[160px] animate-scale-in origin-top-left"
         >
           <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
             onClick={handleCopy}
             disabled={!instRef.current?.term.hasSelection()}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors disabled:text-text-muted disabled:cursor-default disabled:hover:bg-transparent"
+            className={MENU_ROW_CLASS}
           >
-            Copy <span className="float-right text-text-muted">{isMac ? '⌘C' : 'Ctrl+Shift+C'}</span>
+            Copy <span className="text-text-muted">{isMac ? '⌘C' : 'Ctrl+Shift+C'}</span>
           </button>
           <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
             onClick={handlePaste}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
+            className={MENU_ROW_CLASS}
           >
-            Paste <span className="float-right text-text-muted">{isMac ? '⌘V' : 'Ctrl+Shift+V'}</span>
+            Paste <span className="text-text-muted">{isMac ? '⌘V' : 'Ctrl+Shift+V'}</span>
           </button>
-          <div className="border-t border-border-default my-0.5" />
+          <div role="separator" className="border-t border-border-default my-0.5" />
           <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
             onClick={handleSelectAll}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
+            className={MENU_ROW_CLASS}
           >
-            Select All <span className="float-right text-text-muted">{isMac ? '⌘A' : 'Ctrl+Shift+A'}</span>
+            Select All <span className="text-text-muted">{isMac ? '⌘A' : 'Ctrl+Shift+A'}</span>
           </button>
           <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
             onClick={handleFind}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
+            className={MENU_ROW_CLASS}
           >
-            Find... <span className="float-right text-text-muted">{isMac ? '⌘F' : 'Ctrl+Shift+F'}</span>
+            Find... <span className="text-text-muted">{isMac ? '⌘F' : 'Ctrl+Shift+F'}</span>
           </button>
           {handoverProviderLabel !== null && (
             <>
-              <div className="border-t border-border-default my-0.5" />
+              <div role="separator" className="border-t border-border-default my-0.5" />
               <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
                 onClick={handleHandover}
                 disabled={!instRef.current?.term.hasSelection()}
-                className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors disabled:text-text-muted disabled:cursor-default disabled:hover:bg-transparent"
+                className={MENU_ROW_CLASS}
               >
                 Handover to new Node [{handoverProviderLabel}]
               </button>
@@ -633,11 +627,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
           )}
           {handoverPicker && (handoverPicker.sameActivity.length > 0 || handoverPicker.others.length > 0) && (
             <>
-              <div className="border-t border-border-default my-0.5" />
-              {/* Flat rows, not a flyout submenu: the target set is one Mesh's
-                  agents, and keeping every item in this menu a plain sibling
-                  button means the rows stay reachable with Tab/Enter — this
-                  menu has no roving-tabindex or submenu keyboard contract. */}
+              <div role="separator" className="border-t border-border-default my-0.5" />
               <div role="presentation" className="px-3 pt-1 pb-0.5 text-micro uppercase tracking-wider text-text-muted">
                 Handover to node
               </div>
@@ -651,7 +641,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
                 />
               ))}
               {handoverPicker.sameActivity.length > 0 && handoverPicker.others.length > 0 && (
-                <div className="border-t border-border-default my-0.5" />
+                <div role="separator" className="border-t border-border-default my-0.5" />
               )}
               {handoverPicker.others.map(target => (
                 <HandoverTargetItem
@@ -663,19 +653,24 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
               ))}
             </>
           )}
-          <div className="border-t border-border-default my-0.5" />
+          <div role="separator" className="border-t border-border-default my-0.5" />
           <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
             onClick={handleClear}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
+            className={MENU_ROW_CLASS}
           >
-            Clear Terminal <span className="float-right text-text-muted">{isMac ? '⌘+Shift+K' : 'Ctrl+Shift+L'}</span>
+            Clear Terminal <span className="text-text-muted">{isMac ? '⌘+Shift+K' : 'Ctrl+Shift+L'}</span>
           </button>
         </div>,
         document.body,
       )}
-    </div>
+    </>
   );
 }
+
+const MENU_ROW_CLASS = 'flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-card-hover focus:bg-bg-selection focus:outline-none disabled:text-text-muted disabled:cursor-default disabled:hover:bg-transparent';
 
 /**
  * One "Handover to node" row: the target agent's name with its status, so the
@@ -694,11 +689,13 @@ function HandoverTargetItem({ node, disabled, title, onPick }: {
   return (
     <button
       type="button"
+      role="menuitem"
+      tabIndex={-1}
       data-handover-target={node.id}
       onClick={() => onPick(node.id)}
       disabled={disabled}
       title={title}
-      className="flex w-full max-w-[260px] items-center gap-2 px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors disabled:text-text-muted disabled:cursor-default disabled:hover:bg-transparent"
+      className={`${MENU_ROW_CLASS} max-w-[260px]`}
     >
       <span className="min-w-0 flex-1 truncate">{node.name}</span>
       <span className="shrink-0 text-text-secondary">{getStatusConfig(node.status).label}</span>

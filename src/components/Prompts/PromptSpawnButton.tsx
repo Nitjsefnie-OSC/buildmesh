@@ -12,7 +12,7 @@ interface MenuState {
   pending: { providerId?: string; configurationId?: string; loginId?: string } | null;
 }
 
-export function PromptSpawnButton({ meshId, meshes, promptId, name, providers, busy, disabled, portalMenu = true, onSpawn }: {
+export function PromptSpawnButton({ meshId, meshes, promptId, name, providers, busy, disabled, onSpawn }: {
   meshId: number | null;
   meshes: Mesh[];
   promptId: string;
@@ -20,7 +20,6 @@ export function PromptSpawnButton({ meshId, meshes, promptId, name, providers, b
   providers: SpawnOption[];
   busy: boolean;
   disabled: boolean;
-  portalMenu?: boolean;
   onSpawn: (providerId?: string, configurationId?: string, loginId?: string, mesh?: Mesh) => void | Promise<void>;
 }) {
   const [menu, setMenu] = useState<MenuState>({ meshId, providersOpen: false, pending: null });
@@ -71,7 +70,7 @@ export function PromptSpawnButton({ meshId, meshes, promptId, name, providers, b
   }}>
     <SpawnButtonCluster key={meshId ?? 'none'} providers={providers} dropdownKey={key}
       primaryAriaLabel={`Spawn ${name}`} isOpen={open}
-      onToggleDropdown={() => setMenu(current => ({ meshId, providersOpen: !current.providersOpen, pending: null }))} portalMenu={portalMenu}
+      onToggleDropdown={() => setMenu(current => ({ meshId, providersOpen: !current.providersOpen, pending: null }))}
       isSpawning={busy} disabled={disabled} getDefaultProvider={meshId === null ? undefined : () => getDefaultProvider(meshId)}
       onSpawnDefault={() => requestSpawn()}
       onSelectProvider={(providerId, _altKey, configurationId, loginId) => {

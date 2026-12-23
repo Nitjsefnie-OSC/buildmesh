@@ -127,8 +127,6 @@ interface SpawnButtonClusterProps {
    *  passes when `mesh.use_worktree` is true). Omitted everywhere else. */
   menuFooter?: ReactNode;
   menuLeadingAction?: GroupedProviderMenuProps['leadingAction'];
-  /** Portals the picker for surfaces inside clipped scroll regions. */
-  portalMenu?: boolean;
   compact?: boolean;
 }
 
@@ -148,7 +146,6 @@ export function SpawnButtonCluster({
   mode = 'spawn',
   menuFooter,
   menuLeadingAction,
-  portalMenu = false,
   compact = false,
 }: SpawnButtonClusterProps) {
   // Cache the default provider id for the tooltip + quick-spawn icon so
@@ -307,7 +304,7 @@ export function SpawnButtonCluster({
           // the id onto its outer div — the menu's accessible name comes
           // from its `aria-label`, which is the user-facing contract).
           menuId={menuId}
-          anchorRef={portalMenu ? triggerRef : undefined}
+          anchorRef={triggerRef}
         />
       )}
     </div>

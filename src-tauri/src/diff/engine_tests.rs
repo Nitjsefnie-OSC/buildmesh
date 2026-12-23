@@ -803,6 +803,8 @@ fn count_file_changes_matches_the_line_diff_counts() {
         ("one\nlast", "one\nlast\n"),
         ("one\nlast\n", "one\nlast"),
         ("one\r\ntwo\r\n", "one\r\nTWO\r\n"),
+        ("a\n\nb\nc\n", "a\n\nX\nc\n"),
+        ("a\nb\n", "a\n\nb\n"),
     ] {
         let lines = compute_file_diff(old, new);
         let additions = lines.iter().filter(|line| line.line_type == "add").count();
@@ -1357,7 +1359,7 @@ fn a_mixed_change_set_renders_the_pinned_diff() {
         vec![
             "blob.bin [untracked] +0 -0 old=None binary=true hunks=[]".to_string(),
             "drop.txt [deleted] +0 -1 old=None binary=false hunks=[@1+1..0+0 rgone]".to_string(),
-            "edit.txt [modified] +1 -1 old=None binary=false hunks=[@1+1..1+1 cone|rtwo|aTWO|cthree|cfour|cfive]".to_string(),
+            "edit.txt [modified] +1 -1 old=None binary=false hunks=[@1+5..1+5 cone|rtwo|aTWO|cthree|cfour|cfive]".to_string(),
             "new.txt [added] +2 -0 old=None binary=false hunks=[@0+0..1+2 anew|alines]".to_string(),
             "renamed.txt [renamed] +0 -0 old=Some(\"rename-me.txt\") binary=false hunks=[]".to_string(),
         ]
@@ -1945,5 +1947,51 @@ fn bench_large_file_default_reads() {
                 "bounded payload stays metadata-sized, got {payload_bytes}"
             );
         }
+    }
+}
+
+#[test]
+fn build_hunk_header_counts_span_the_whole_hunk() {
+    let lines = compute_file_diff("a\nb\nc\nd\ne\n", "a\nb\nC\nC2\nd\ne\n");
+    let groups = group_into_hunks(&lines, 1);
+    let hunk = build_hunk(&groups[0], "x.txt");
+    assert_eq!((hunk.old_start, hunk.old_lines), (2, 3));
+    assert_eq!((hunk.new_start, hunk.new_lines), (2, 4));
+}
+
+#[test]
+fn compute_file_diff_keeps_blank_lines_and_rebuilds_both_sides() {
+    for (old, new) in [
+        ("a\n\nb\nc\n", "a\n\nX\nc\n"),
+        ("a\nb\n", "a\n\nb\n"),
+        ("a\n\nb\n", "a\nb\n"),
+        ("a\n", "a\n\n"),
+        ("a\n\n\nb", "\n\na\n\nb\n\n"),
+        ("a\n", "a\n\nb"),
+        ("a\n\nb", "a\n"),
+        ("", "\n"),
+        ("\n", ""),
+        ("\n\n", "x\n\n"),
+        ("a\r\n\r\nb\r\n", "a\r\n\r\nc\r\n"),
+    ] {
+        let lines = compute_file_diff(old, new);
+        let side = |skip: &str| -> Vec<String> {
+            lines
+                .iter()
+                .filter(|line| line.line_type != skip)
+                .map(|line| line.content.clone())
+                .collect()
+        };
+        let expected = |text: &str| -> Vec<String> { text.lines().map(String::from).collect() };
+        assert_eq!(side("add"), expected(old), "old side of {old:?} -> {new:?}");
+        assert_eq!(
+            side("remove"),
+            expected(new),
+            "new side of {old:?} -> {new:?}"
+        );
+        let old_nums: Vec<usize> = lines.iter().filter_map(|line| line.old_num).collect();
+        let new_nums: Vec<usize> = lines.iter().filter_map(|line| line.new_num).collect();
+        assert_eq!(old_nums, (1..=old.lines().count()).collect::<Vec<_>>());
+        assert_eq!(new_nums, (1..=new.lines().count()).collect::<Vec<_>>());
     }
 }

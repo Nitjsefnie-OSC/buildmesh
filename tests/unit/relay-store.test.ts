@@ -86,7 +86,8 @@ describe('Relay stream state', () => {
     expect(filed('blocked')).toEqual(['needs_you']);
     expect(filed('progress')).toEqual(['updates']);
     expect(filed('check_in')).toEqual(['updates']);
-    expect(filed('pr_merged')).toEqual(['merged']);
+    expect(filed('pr_merged')).toEqual(['merged', 'github']);
+    for (const category of ['pr_opened', 'pr_closed', 'issue_opened', 'issue_closed'] as const) expect(filed(category)).toEqual(['github']);
     expect(filed('circuit_outcome')).toEqual(['circuits']);
     expect(filed('failed')).toEqual(['failed']);
     expect(filed('reply')).toEqual(['updates', 'messages']);

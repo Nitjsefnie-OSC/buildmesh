@@ -15,6 +15,8 @@ import { useProviderList } from '../../hooks/useProviderList';
 import { useRegenerateAction } from '../../hooks/useRegenerateAction';
 import { useSubmenu, useSubmenuArrows } from '../../hooks/useSubmenu';
 import { useAriaMenu } from '../../hooks/useAriaMenu';
+import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { useAnchoredPosition } from '../../hooks/useAnchoredPosition';
 import { getNodeGitPath } from '../../lib/paths';
 import { nodeIdentity } from '../../lib/nodeIdentity';
@@ -27,6 +29,8 @@ import { StalledInputBadge } from '../shared/StalledInputBadge';
 import type { SpawnOption } from '../../lib/groups';
 import { getMeshColor } from '../../lib/meshColors';
 import type { CircuitAgentOwnership } from '../../types/generated/CircuitAgentOwnership';
+import { isPageNode, useBrowserStore } from '../../stores/browserStore';
+import { BrowserIcon } from '../shared/BrowserIcon';
 import { ProviderIcon } from '../Providers/ProviderIcon';
 import { RegenerateProviderMenu } from '../Providers/RegenerateProviderMenu';
 import { InlineEditableText } from '../shared/InlineEditableText';
@@ -107,6 +111,7 @@ export const HEADER_TIER_BREAKPOINTS = {
 
 export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attentionOutcome, onReveal, onBuildRun, onOpenBrowser, dragHandleProps }: GridNodeHeaderProps) {
   const node = useAgentNodeStore(s => s.nodesById[nodeId]);
+  const showsOnlyPage = useBrowserStore(s => isPageNode(nodeId, s));
   const titleNode = useAgentNodeStore(s => s.nodesById[titleNodeId]);
   const renameAgentNode = useAgentNodeStore(s => s.renameAgentNode);
   const deleteAgentNode = useAgentNodeStore(s => s.deleteAgentNode);
@@ -212,7 +217,8 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
         <NodeStatusGlyph shape={statusGlyphShape} colorClass={statusGlyphColor}
           statusLabel={statusGlyphLabel} statusTitle={statusGlyphTitle}
           circuit={circuitPresentation} action={circuitRunAction} />
-        {!activity && <ProviderIcon providerId={node.provider} title={limitedLiveStatus ? `${providerHoverTitle}: limited live status` : providerHoverTitle} className="h-3.5 w-3.5 shrink-0" />}
+        {!activity && showsOnlyPage && <BrowserIcon title="Web page" className="h-3.5 w-3.5 text-text-secondary" />}
+        {!activity && !showsOnlyPage && <ProviderIcon providerId={node.provider} title={limitedLiveStatus ? `${providerHoverTitle}: limited live status` : providerHoverTitle} className="h-3.5 w-3.5 shrink-0" />}
         <span onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
           title={showTitleIdentity ? `${titleNode.name} — branch ${titleIdentity.worktreeSlug}` : titleNode.name}
           className="min-w-0 truncate text-label font-semibold text-text-primary">
@@ -423,7 +429,8 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
     activeIndex,
     setActiveIndex,
     onClose: closeAndReturnFocus,
-    enabled: open && !regenSubmenu.submenuOpen,
+    enabled: open,
+    submenuContainsFocus: regenSubmenu.submenuContainsFocus,
     itemSelector: '[data-aria-menu-item]',
     skipDisabled: true,
   });
@@ -433,6 +440,14 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
   // Fixed-menu anchoring, viewport clamping, and scroll tracking are shared
   // with the PR pill so both title-bar menus follow the same positioning rules.
   useAnchoredPosition(triggerRef, popoverRef, open, { align: 'end' });
+  const regenTriggerRef = useRef<HTMLButtonElement>(null);
+  useFlyoutPosition({
+    panelRef: regenSubmenu.submenuRef,
+    getAnchor: () => regenTriggerRef.current,
+    open: regenSubmenu.submenuOpen,
+    side: 'left',
+    overlap: 8,
+  });
 
 
   return (
@@ -463,26 +478,11 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
           // menu's per-instance `menuId` ensures sibling kebabs (one per
           // agent node in the grid) don't share the selector.
           data-dropdown-for={menuId}
-          className="fixed bg-bg-overlay border border-border-default rounded-md shadow-md animate-scale-in origin-top-right z-[100] py-1"
+          className="fixed overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md animate-scale-in origin-top-right z-[100] py-1"
           style={{ top: 0, left: 0, minWidth: KEBAB_MIN_WIDTH, width: HEADER_TIER_BREAKPOINTS.menuWidth, maxWidth: 'calc(100vw - 16px)' }}
         >
           <div data-testid="grid-node-details" className="mb-1 border-b border-border-subtle px-3 py-2 text-meta">{details}</div>
           <div ref={menuRef} role="menu" aria-label="Agent node actions">
-          {/* Issue #1502 — Regenerate row (first, mirrors the sidebar
-              context-menu order). Hover or ArrowRight/click opens the
-              provider picker submenu pinned with `Current (<label>)` on
-              top for in-place kick-start. The submenu opens to the LEFT
-              (`right-full`) so it does not cover Maximize/Close on the
-              trailing edge. Same `data-dropdown-for` scoping as the parent so
-              `useClickOutside` treats both as "inside".
-
-              PR #1796 (diagonal-cursor UX) — the wrapper binds the
-              shared `useSubmenu` hover handlers (arm gate + 120 ms
-              cancellable close delay) and the picker below uses a
-              wider `-mr-2` overlap (mirror of the sidebar's `-ml-2`)
-              so a diagonal cursor path into a higher picker row
-              rarely trips `mouseleave` in the first place. The
-              earlier bridge element was removed after review. */}
           <div
             role="presentation"
             className="relative"
@@ -491,6 +491,7 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
             onMouseLeave={regenSubmenu.onMouseLeave}
           >
             <button
+              ref={regenTriggerRef}
               role="menuitem" data-aria-menu-item
               aria-haspopup="dialog"
               aria-expanded={regenSubmenu.submenuOpen}
@@ -507,7 +508,7 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
                     : 'Pick a Model Provider for this node (including current to kick-start)'
               }
               data-testid="grid-regenerate-trigger"
-              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
@@ -525,14 +526,8 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
                 aria-label="Choose a launch option to regenerate"
                 data-testid="grid-regenerate-submenu"
                 data-dropdown-for={menuId}
-                // PR #1796 — wider overlap (`-mr-2`, 8 px) absorbs a
-                // shallow horizontal cursor wobble from the trigger
-                // into the picker without crossing the wrapper's
-                // hit-area edge. Mirror of the sidebar picker's
-                // `-ml-2`. Negative margin-right pulls the picker's
-                // right edge 8 px to the RIGHT of `right-full`, into
-                // the trigger's area.
-                className="absolute right-full top-0 -mr-2 min-w-[200px] bg-bg-overlay border border-border-default rounded-md shadow-md py-1 z-[101]"
+                style={TOP_LAYER_STYLE}
+                className="min-w-[200px] max-w-[calc(100vw-16px)] overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md py-1 z-[101]"
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <RegenerateProviderMenu
@@ -549,7 +544,7 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
           <button
             role="menuitem" data-aria-menu-item
             onClick={(e) => { closeAndReturnFocus(); onOpenInExplorer(e); }}
-            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2"
+            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2"
           >
             <FolderOpenIcon className="w-3 h-3" />
             Open in file explorer
@@ -558,17 +553,17 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
             role="menuitem" data-aria-menu-item
             aria-pressed={isPinned}
             onClick={(e) => { closeAndReturnFocus(); onTogglePin(e); }}
-            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2"
+            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2"
           >
             <PinIcon filled={isPinned} />
             {isPinned ? 'Unpin node' : 'Pin node'}
           </button>
           <button type="button" role="menuitem" data-aria-menu-item
             onClick={() => { closeAndReturnFocus(); onDetails(); }}
-            className="w-full border-t border-border-subtle px-3 py-1.5 text-left text-label text-text-secondary hover:bg-bg-card-hover">Agent node details</button>
+            className="w-full border-t border-border-subtle px-3 py-1.5 text-left text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none">Agent node details</button>
           <button type="button" role="menuitem" data-aria-menu-item
             onClick={() => { closeAndReturnFocus(); onChanges(); }}
-            className="w-full px-3 py-1.5 text-left text-label text-text-secondary hover:bg-bg-card-hover">View changes</button>
+            className="w-full px-3 py-1.5 text-left text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none">View changes</button>
           {/* Circuit ownership link: opens the Circuits Probe on this exact
               run. Rendered as a menu item (not the old static pill)
               so it is keyboard-reachable and closes the menu on activation. */}
@@ -580,7 +575,7 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
                 closeAndReturnFocus();
                 onOpenCircuitRun(circuitRun.runId);
               }}
-              className={`w-full border-t border-border-subtle px-3 py-1.5 text-left text-label hover:bg-bg-card-hover ${circuitRun.className}`}
+              className={`w-full border-t border-border-subtle px-3 py-1.5 text-left text-label hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none ${circuitRun.className}`}
             >
               {circuitRun.label}
             </button>

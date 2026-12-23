@@ -12,6 +12,10 @@ pub enum RelayCategory {
     Blocked,
     Failed,
     PrMerged,
+    PrOpened,
+    PrClosed,
+    IssueOpened,
+    IssueClosed,
     CircuitOutcome,
     CheckIn,
     Progress,
@@ -28,6 +32,10 @@ impl RelayCategory {
             Self::Blocked => "blocked",
             Self::Failed => "failed",
             Self::PrMerged => "pr_merged",
+            Self::PrOpened => "pr_opened",
+            Self::PrClosed => "pr_closed",
+            Self::IssueOpened => "issue_opened",
+            Self::IssueClosed => "issue_closed",
             Self::CircuitOutcome => "circuit_outcome",
             Self::CheckIn => "check_in",
             Self::Progress => "progress",
@@ -44,6 +52,10 @@ impl RelayCategory {
             "blocked" => Self::Blocked,
             "failed" => Self::Failed,
             "pr_merged" => Self::PrMerged,
+            "pr_opened" => Self::PrOpened,
+            "pr_closed" => Self::PrClosed,
+            "issue_opened" => Self::IssueOpened,
+            "issue_closed" => Self::IssueClosed,
             "circuit_outcome" => Self::CircuitOutcome,
             "check_in" => Self::CheckIn,
             "progress" => Self::Progress,
@@ -58,6 +70,19 @@ impl RelayCategory {
     pub fn resolvable(self) -> bool {
         matches!(self, Self::NeedsYou | Self::Blocked)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "RelayIssue.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct RelayIssue {
+    #[ts(as = "i32")]
+    pub number: i64,
+    pub url: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub state_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -76,6 +101,9 @@ pub struct RelayMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub resolved_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub issue: Option<RelayIssue>,
     pub message: RoomMessage,
 }
 

@@ -1,7 +1,6 @@
 
 import { CloseIcon } from '../../icons';
 import type { AgentNode } from '../../api';
-import { textSize } from "../../textSize";
 
 export function NodeListNotices({ staleNotice, setStaleNotice, error, setError, committed, setCommitted, onOpenNode }: {
   staleNotice: boolean; setStaleNotice: (value: boolean) => void; error: string | null; setError: (value: string | null) => void;
@@ -16,15 +15,7 @@ export function NodeListNotices({ staleNotice, setStaleNotice, error, setError, 
           <button
             onClick={() => setStaleNotice(false)}
             aria-label="Dismiss"
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--text-faint)",
-              cursor: "pointer",
-              fontSize: textSize(18),
-              lineHeight: 1,
-              padding: 0,
-            }}
+            className="toast-dismiss"
           >
             <CloseIcon size={18} />
           </button>
@@ -47,14 +38,7 @@ export function NodeListNotices({ staleNotice, setStaleNotice, error, setError, 
               setCommitted(null);
             }}
             aria-label="Dismiss"
-            style={{
-              background: "transparent",
-              border: "none",
-              color: "inherit",
-              fontSize: textSize(18),
-              cursor: "pointer",
-              padding: "0 4px",
-            }}
+            className="toast-dismiss"
           >
             <CloseIcon size={18} />
           </button>

@@ -15,6 +15,7 @@ import { fileDiffStatusMeta } from "../../lib/status";
 import { nodeIdentity } from "../../lib/nodeIdentity";
 import { groupChangedFiles, reviewForFiles, type ReviewGroup } from "../../lib/changeSetReview";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
+import { FILE_DIFF_BADGE_COLORS } from "../statusColors";
 import { textSize } from "../textSize";
 
 type Props = {
@@ -133,9 +134,9 @@ export default function ChangesScreen({
             {summary && (
               <>
                 {" · "}
-                <span style={{ color: "var(--green)" }}>+{summary.added}</span>{" "}
-                <span style={{ color: "var(--amber)" }}>~{summary.modified}</span>{" "}
-                <span style={{ color: "var(--red)" }}>-{summary.deleted}</span>
+                <span style={{ color: "var(--green-strong)" }}>+{summary.added}</span>{" "}
+                <span style={{ color: "var(--amber-strong)" }}>~{summary.modified}</span>{" "}
+                <span style={{ color: "var(--red-strong)" }}>-{summary.deleted}</span>
               </>
             )}
           </>
@@ -175,7 +176,7 @@ export default function ChangesScreen({
           <div
             data-testid="changes-error"
             style={{
-              color: "var(--red)",
+              color: "var(--red-strong)",
               fontSize: textSize(13),
               padding: 16,
               textAlign: "center",
@@ -198,7 +199,7 @@ export default function ChangesScreen({
           <div
             data-testid="changes-truncated"
             style={{
-              color: "var(--amber)",
+              color: "var(--amber-strong)",
               fontSize: textSize(12),
               padding: "0 0 6px",
             }}
@@ -227,13 +228,13 @@ export default function ChangesScreen({
               {!status.truncated && review.reading_additions > 0 && (
                 <>
                   {" "}
-                  <span style={{ color: "var(--green)" }}>+{review.reading_additions}</span>
+                  <span style={{ color: "var(--green-strong)" }}>+{review.reading_additions}</span>
                 </>
               )}
               {!status.truncated && review.reading_deletions > 0 && (
                 <>
                   {" "}
-                  <span style={{ color: "var(--red)" }}>-{review.reading_deletions}</span>
+                  <span style={{ color: "var(--red-strong)" }}>-{review.reading_deletions}</span>
                 </>
               )}
             </div>
@@ -243,13 +244,13 @@ export default function ChangesScreen({
               {!status.truncated && review.mechanical_additions > 0 && (
                 <>
                   {" "}
-                  <span style={{ color: "var(--green)" }}>+{review.mechanical_additions}</span>
+                  <span style={{ color: "var(--green-strong)" }}>+{review.mechanical_additions}</span>
                 </>
               )}
               {!status.truncated && review.mechanical_deletions > 0 && (
                 <>
                   {" "}
-                  <span style={{ color: "var(--red)" }}>-{review.mechanical_deletions}</span>
+                  <span style={{ color: "var(--red-strong)" }}>-{review.mechanical_deletions}</span>
                 </>
               )}
             </div>
@@ -296,7 +297,7 @@ export default function ChangesScreen({
               <span
                 role="alert"
                 data-testid="changes-split-error"
-                style={{ color: "var(--red)", fontSize: textSize(12) }}
+                style={{ color: "var(--red-strong)", fontSize: textSize(12) }}
               >
                 {splitError}
               </span>
@@ -390,10 +391,8 @@ export default function ChangesScreen({
 }
 
 function StatusBadge({ code }: { code: string }) {
-  // Letters and colours come from the canonical diff vocabulary
-  // (fileDiffStatusMeta, src/lib/status.ts) — never re-derived locally.
-  // Mobile renders the badge as a translucent chip: token hex + accent wash.
   const meta = fileDiffStatusMeta(code);
+  const badge = FILE_DIFF_BADGE_COLORS[meta.letter];
   return (
     <span
       style={{
@@ -403,8 +402,8 @@ function StatusBadge({ code }: { code: string }) {
         width: 22,
         height: 22,
         borderRadius: 4,
-        background: meta.hexBg,
-        color: meta.hex,
+        background: badge.wash,
+        color: badge.text,
         fontSize: textSize(11),
         fontWeight: 700,
         flexShrink: 0,

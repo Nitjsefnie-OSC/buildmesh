@@ -22,6 +22,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { mapBackendProviders, type SpawnOption } from '../../lib/groups';
 import { listSpawnConfigurations } from '../../lib/tauri/provider';
+import { useAnchoredPosition } from '../../hooks/useAnchoredPosition';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { GroupedProviderMenu } from './GroupedProviderMenu';
 
 /**
@@ -116,7 +118,6 @@ export function SpawnOptionPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [position, setPosition] = useState({ left: 0, top: 0, width: 240 });
   // Stable key mirrored onto the panel's `data-dropdown-for`. The nested
   // `SpawnConfigurationMenu` (and its editor) portal outside this panel and
   // inherit the same key, so the outside-click guard below can recognise
@@ -148,24 +149,9 @@ export function SpawnOptionPicker({
     return () => document.removeEventListener('mousedown', handler);
   }, [open, menuKey]);
 
+  useAnchoredPosition(triggerRef, panelRef, open, { topLayer: true, minWidth: 240, margin: 8 });
   useLayoutEffect(() => {
-    if (!open) return;
-    // Escapes animated/scrolling ancestors while the DOM stays inside the
-    // surrounding dialog's focus trap (same trick `SpawnConfigurationMenu` uses).
-    panelRef.current?.showPopover?.();
-    searchRef.current?.focus({ preventScroll: true });
-    const place = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      setPosition({ left: rect.left, top: rect.bottom + 4, width: Math.max(rect.width, 240) });
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
+    if (open) searchRef.current?.focus({ preventScroll: true });
   }, [open]);
 
   const close = () => {
@@ -207,18 +193,11 @@ export function SpawnOptionPicker({
         createPortal(
           <div
             ref={panelRef}
-            popover={typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
             data-testid="spawn-option-picker-menu"
             data-dropdown-for={menuKey}
             style={{
-              position: 'fixed',
-              margin: 0,
-              right: 'auto',
-              bottom: 'auto',
-              left: position.left,
-              top: position.top,
-              width: position.width,
-              maxHeight: 'min(60vh, calc(100vh - 16px))',
+              ...TOP_LAYER_STYLE,
+              maxHeight: '60vh',
               zIndex: 1000,
             }}
             className="overflow-y-auto rounded-md border border-border-default bg-bg-overlay shadow-md"

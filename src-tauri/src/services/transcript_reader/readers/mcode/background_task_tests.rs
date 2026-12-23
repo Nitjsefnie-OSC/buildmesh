@@ -44,8 +44,43 @@ fn native_spawn_keeps_the_supplied_data_directory_separate_from_the_worktree() {
     );
     publish(&transcript, &[launch("bg_pending", 100)]);
     assert_eq!(
-        count_pending_background_tasks_for_spawn("mvs_owned", spawn_path, dir.path().to_path_buf()),
+        count_pending_background_tasks_for_spawn(
+            "mvs_owned",
+            &session_data_dirs_with(spawn_path, dir.path().to_path_buf(), Vec::new)
+        ),
         Some(1)
+    );
+}
+
+#[test]
+fn a_session_in_an_additional_login_is_found_after_the_default_directory() {
+    let default = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let (work, transcript) = fixture();
+    publish(&transcript, &[launch("bg_work", 100)]);
+    let dirs = session_data_dirs_with("/repo", default.path().to_path_buf(), || {
+        vec![
+            other.path().to_path_buf(),
+            work.path().to_path_buf(),
+            default.path().to_path_buf(),
+        ]
+    });
+    if cfg!(windows) {
+        assert_eq!(dirs.len(), 1, "a guest path never reads a native login");
+        return;
+    }
+    assert_eq!(dirs, [default.path(), other.path(), work.path()]);
+    for _ in 0..2 {
+        assert_eq!(find_session(&dirs, "mvs_owned"), Some(transcript.clone()));
+    }
+    assert_eq!(
+        count_pending_background_tasks_for_spawn("mvs_owned", &dirs),
+        Some(1)
+    );
+    assert_eq!(
+        find_session(&dirs[..2], "mvs_owned"),
+        None,
+        "a remembered directory is used only when it is a candidate"
     );
 }
 
@@ -55,15 +90,18 @@ fn native_spawn_does_not_fall_back_to_a_repository_session_store() {
     publish(&transcript, &[launch("bg_repository", 100)]);
     let native_store = tempfile::tempdir().unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", worktree.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[worktree.path().to_path_buf()]),
         Some(1),
         "the repository contains a valid pending session that a fallback would find"
     );
     assert_eq!(
         count_pending_background_tasks_for_spawn(
             "mvs_owned",
-            worktree.path().to_str().unwrap(),
-            native_store.path().to_path_buf()
+            &session_data_dirs_with(
+                worktree.path().to_str().unwrap(),
+                native_store.path().to_path_buf(),
+                Vec::new
+            )
         ),
         None,
         "an empty native store must not borrow the repository's pending session"
@@ -95,15 +133,15 @@ fn production_counter_locates_only_the_requested_session_in_the_data_directory()
     publish(&pending, &[launch("bg_pending", 100)]);
 
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(0)
     );
     assert_eq!(
-        count_pending_background_tasks("mvs_pending", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_pending", &[dir.path().to_path_buf()]),
         Some(1)
     );
     assert_eq!(
-        count_pending_background_tasks("mvs_absent", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_absent", &[dir.path().to_path_buf()]),
         None
     );
 }
@@ -152,7 +190,7 @@ fn stop_and_wake_reconcile_summary_success_plus_native_failed_or_lost_task() {
         )
         .unwrap();
         assert_eq!(
-            count_pending_background_tasks("mvs_owned", dir.path()),
+            count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
             Some(0)
         );
         assert_eq!(wake(), Some("bg_success".into()), "{status}");
@@ -164,7 +202,7 @@ fn stop_and_wake_reconcile_summary_success_plus_native_failed_or_lost_task() {
         )
         .unwrap();
         assert_eq!(
-            count_pending_background_tasks("mvs_owned", dir.path()),
+            count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
             Some(1)
         );
         assert_eq!(wake(), None, "{status}");
@@ -175,7 +213,7 @@ fn stop_and_wake_reconcile_summary_success_plus_native_failed_or_lost_task() {
     )
     .unwrap();
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(1)
     );
     assert_eq!(
@@ -196,7 +234,7 @@ fn stop_and_wake_reconcile_summary_success_plus_native_failed_or_lost_task() {
     );
     publish(&transcript, &foreground);
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         None
     );
     assert_eq!(
@@ -220,7 +258,7 @@ fn a_native_lost_tool_receipt_settles_without_a_database() {
         ],
     );
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         Some(0)
     );
     assert_eq!(
@@ -242,7 +280,7 @@ fn a_missing_native_table_leaves_stop_and_wake_unavailable() {
     drop(rusqlite::Connection::open(database).unwrap());
     publish(&transcript, &[launch("bg_task", 100), assistant(200)]);
     assert_eq!(
-        count_pending_background_tasks("mvs_owned", dir.path()),
+        count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
         None
     );
     assert_eq!(
@@ -283,7 +321,7 @@ fn a_summary_does_not_authorize_a_wake_when_an_existing_registry_is_unavailable(
             drop(rusqlite::Connection::open(&database).unwrap());
         }
         assert_eq!(
-            count_pending_background_tasks("mvs_owned", dir.path()),
+            count_pending_background_tasks_for_spawn("mvs_owned", &[dir.path().to_path_buf()]),
             None
         );
         assert_eq!(McodeAdapter.stalled_background_task(&lines, &transcript, i64::MAX), None,

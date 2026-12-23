@@ -175,6 +175,19 @@ pub(crate) fn cached_codex_login_outcome_and_usage(
     })
 }
 
+pub(crate) fn cached_minimax_login_outcome_and_usage(
+    home: &std::path::Path,
+    force_refresh: bool,
+) -> CachedReading {
+    let identity = super::adapter::UsageIdentityFingerprint::new(
+        "minimax_login",
+        home.to_string_lossy().as_bytes(),
+    );
+    cached_with_identity(MINIMAX_ADAPTER.id(), identity, force_refresh, || {
+        super::adapters::minimax::minimax_usage_for_home(home)
+    })
+}
+
 /// The cache read, single-flight join and fetch shared by every reading.
 fn cached_with_identity(
     provider_id_static: &'static str,

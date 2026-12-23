@@ -238,18 +238,6 @@ const ARCHIVED_NODES = read('src/components/Probe/ArchivedNodesTab.tsx');
 const CIRCUIT_GRAPH_MODEL = read('src/components/Circuits/circuitGraphModel.ts');
 const CIRCUIT_NODE_CARD = read('src/components/Circuits/CircuitNodeCard.tsx');
 
-/** The violet text of the Companion pill in the title bar. */
-const companionPillToken = foregroundToken(
-  COMPANION_PILL,
-  /text-micro text-(accent-violet(?:-strong)?)/,
-  'the Companion pill class',
-);
-/** The violet text of the Companion mode (the "Ask" action). */
-const companionAskToken = foregroundToken(
-  COMPANION_MODE,
-  /className="text-(accent-violet(?:-strong)?) disabled:opacity-50" onClick=\{\(\) => void execute\(prompt\)\}/,
-  'the Companion "Ask" button',
-);
 /** The violet link inside a Companion answer. */
 const companionLinkToken = foregroundToken(
   COMPANION_RESPONSE,
@@ -602,16 +590,6 @@ describe('the violet labels on the other surfaces (#2737)', () => {
     surface: (tokens: Map<string, string>) => Rgb;
   }> = [
     {
-      name: 'the Companion pill in the title bar',
-      tokenName: companionPillToken,
-      surface: tokens => token(tokens, 'bg-surface'),
-    },
-    {
-      name: 'the Companion "Ask" action in the omnibar',
-      tokenName: companionAskToken,
-      surface: tokens => token(tokens, 'bg-overlay'),
-    },
-    {
       name: 'the Companion answer link in the omnibar',
       tokenName: companionLinkToken,
       surface: tokens => token(tokens, 'bg-overlay'),
@@ -647,6 +625,50 @@ describe('the violet labels on the other surfaces (#2737)', () => {
   it.each(SITES)('$name uses the text-safe violet step', ({ tokenName }) => {
     expect(tokenName).not.toBe('accent-violet');
   });
+});
+
+describe('the Companion buttons on their own fills', () => {
+  const buttonClasses = (source: string, label: string): string => {
+    const end = source.indexOf(`>${label}`);
+    const tag = source.slice(source.lastIndexOf('<button', end), end);
+    const value = /className=(?:"([^"]*)"|\{([^}]*(?:\$\{\w+\}[^}]*)*)\})/.exec(tag);
+    return (value?.[1] ?? value?.[2] ?? '').replace(/\b[A-Z][A-Z_]+\b/g, name =>
+      capture(source, new RegExp(`const ${name} =\\s*'([^']*)'`), name));
+  };
+  const textToken = (classes: string) => /(?:^|[\s`])text-((?:accent|status)-[a-z-]+)/.exec(classes)?.[1];
+  const wash = (classes: string, state: '' | 'hover:') => {
+    const match = new RegExp(`(?:^|[\\s\`}])${state}bg-([a-z-]+)/(\\d+)`).exec(classes);
+    return match && { token: match[1], alpha: Number(match[2]) / 100 };
+  };
+  const footerSurface = /className="[^"]*justify-between[^"]*?bg-(bg-[a-z-]+)/.exec(COMPANION_MODE)?.[1] ?? 'bg-overlay';
+
+  const BUTTONS = [
+    { name: 'Ask', source: COMPANION_MODE, label: 'Ask<', surface: 'bg-overlay', filled: true },
+    { name: 'Confirm execution', source: COMPANION_MODE, label: 'Confirm execution', surface: 'bg-overlay', filled: true },
+    { name: 'the pill label', source: COMPANION_PILL, label: '{label}', surface: 'bg-surface', filled: true },
+    { name: 'the pill cancel glyph', source: COMPANION_PILL, label: '×', surface: 'bg-surface', filled: true },
+    { name: 'Cancel task', source: COMPANION_MODE, label: 'Cancel task', surface: footerSurface, filled: false },
+  ].map(button => ({ ...button, classes: buttonClasses(button.source, button.label) }));
+
+  for (const theme of ['dark', 'light'] as const) {
+    it.each(BUTTONS)(`${theme}: $name clears 4.5:1 at rest and on hover`, ({ name, classes, surface, filled }) => {
+      const tokens = theme === 'dark' ? DARK : LIGHT;
+      const foreground = textToken(classes);
+      expect(foreground, `${name} names its text colour`).toBeDefined();
+      const behind = token(tokens, surface);
+      const rest = wash(classes, '');
+      expect(rest !== null, `${name} has a resting fill`).toBe(filled);
+      const hover = wash(classes, 'hover:');
+      for (const [state, fill] of [['rest', rest], ['hover', hover]] as const) {
+        const background = fill ? over(token(tokens, fill.token), fill.alpha, behind) : behind;
+        const ratio = contrastRatio(token(tokens, foreground!), background);
+        expect(ratio, `${theme}: ${name} at ${state} on ${rgbToHex(background)}, ${ratio.toFixed(2)}:1`)
+          .toBeGreaterThanOrEqual(AA_BODY_TEXT);
+      }
+      expect(hover, `${name} has a hover fill`).not.toBeNull();
+      if (filled) expect(hover!.alpha).toBeGreaterThan(rest!.alpha);
+    });
+  }
 });
 
 describe('the Agent History worktree name (#2745)', () => {
