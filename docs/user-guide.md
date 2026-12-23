@@ -2658,7 +2658,8 @@ Tapping an agent opens its detail screen, with current status, a **Right now**
 summary of what it is doing ([see what an agent is doing](#see-what-an-agent-is-doing)), base reference,
 **Review changes**, **Open terminal**, **Start review…**, and a reply field
 that stays at the bottom of the screen. Replies send text
-and Enter to an idle or waiting agent; delivery confirmation means the text
+and Enter to an agent whose status is **Ready**, **Idle** or **Needs attention**,
+or that asks for an answer or permission; delivery confirmation means the text
 reached the terminal, not that the agent completed the request. Inspect the
 agent's actual request before answering it. Longer replies belong in the
 terminal. Changes still supports file diffs and pull request creation. The

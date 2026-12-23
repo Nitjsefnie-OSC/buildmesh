@@ -177,7 +177,7 @@ export default function NodeOverview({
   const seq = `${draft.trim()}\r`;
   const fits = new TextEncoder().encode(JSON.stringify({ seq })).length <= 1024;
   const canReply =
-    !missing && (node.status === "idle" || node.status === "awaiting_input");
+    !missing && (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input");
   const request = nodeInputRequest(node);
   const showRestart = canRestartNode(node, providers);
   const showResume = canResumeNode(node, providers);
@@ -579,7 +579,7 @@ export default function NodeOverview({
             disabled={busy || !canReply}
             aria-describedby="agent-reply-hint"
             onChange={(e) => updateDraft(e.target.value)}
-            placeholder={canReply ? "Tell the agent what to do next…" : "Available when idle or waiting"}
+            placeholder={canReply ? "Tell the agent what to do next…" : "Available when Ready or Idle"}
           />
           <button
             className="btn-primary"
@@ -591,7 +591,7 @@ export default function NodeOverview({
         <p id="agent-reply-hint" className="visually-hidden">
           {canReply
             ? "Sends text followed by Enter to this agent's terminal."
-            : "Replies become available when the agent is idle or waiting for input."}
+            : "Replies become available when the status is Ready, Idle or Needs attention."}
         </p>
       </form>
     </div>

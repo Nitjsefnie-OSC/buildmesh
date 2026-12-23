@@ -228,7 +228,7 @@ class NativeActionsTest {
         val node = Json.parseToJsonElement("""{"id":9,"mesh_id":0,"name":"Running agent","branch":"task","provider":"terminal","status":"running"}""").obj()
         withDesktop({ MockResponse().setResponseCode(404) }) { vm, _ ->
             compose.setContent { BuildmeshTheme { NodeScreen(node, vm, {}, {}, {}) } }
-            compose.onNodeWithText("Available when idle or waiting").assertIsDisplayed()
+            compose.onNodeWithText("Available when Ready or Idle").assertIsDisplayed()
             compose.onNodeWithText("Send reply").assertIsNotEnabled()
         }
     }
