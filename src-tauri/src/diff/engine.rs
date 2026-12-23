@@ -49,7 +49,7 @@ enum LineChange {
 fn for_each_line_change(
     old_content: &str,
     new_content: &str,
-    mut visit: impl FnMut(LineChange, &str),
+    mut visit: impl FnMut(LineChange, &str, bool),
 ) {
     let old_pieces = old_content.split('\n').count();
     let new_pieces = new_content.split('\n').count();
@@ -64,15 +64,20 @@ fn for_each_line_change(
         for piece in text.split('\n') {
             old_seen += usize::from(in_old);
             new_seen += usize::from(in_new);
-            let in_old = in_old && !(piece.is_empty() && old_seen == old_pieces);
-            let in_new = in_new && !(piece.is_empty() && new_seen == new_pieces);
-            let change = match (in_old, in_new) {
-                (true, true) => LineChange::Context,
-                (false, true) => LineChange::Add,
-                (true, false) => LineChange::Remove,
-                (false, false) => continue,
-            };
-            visit(change, piece.strip_suffix('\r').unwrap_or(piece));
+            let old_no_eol = old_seen == old_pieces;
+            let new_no_eol = new_seen == new_pieces;
+            let in_old = in_old && !(piece.is_empty() && old_no_eol);
+            let in_new = in_new && !(piece.is_empty() && new_no_eol);
+            if in_old && in_new && old_no_eol == new_no_eol {
+                visit(LineChange::Context, piece, old_no_eol);
+                continue;
+            }
+            if in_old {
+                visit(LineChange::Remove, piece, old_no_eol);
+            }
+            if in_new {
+                visit(LineChange::Add, piece, new_no_eol);
+            }
         }
     }
 }
@@ -83,7 +88,8 @@ pub fn compute_file_diff(old_content: &str, new_content: &str) -> Vec<DiffLine> 
     let mut old_num = 0usize;
     let mut new_num = 0usize;
 
-    for_each_line_change(old_content, new_content, |change, content| {
+    for_each_line_change(old_content, new_content, |change, piece, no_eol| {
+        let without_cr = piece.strip_suffix('\r');
         let in_old = change != LineChange::Add;
         let in_new = change != LineChange::Remove;
         old_num += usize::from(in_old);
@@ -95,9 +101,11 @@ pub fn compute_file_diff(old_content: &str, new_content: &str) -> Vec<DiffLine> 
                 LineChange::Remove => "remove",
             }
             .to_string(),
-            content: content.to_string(),
+            content: without_cr.unwrap_or(piece).to_string(),
             old_num: in_old.then_some(old_num),
             new_num: in_new.then_some(new_num),
+            cr: without_cr.map(|_| true),
+            no_eol: no_eol.then_some(true),
         });
     });
     lines
@@ -107,7 +115,7 @@ pub fn compute_file_diff(old_content: &str, new_content: &str) -> Vec<DiffLine> 
 pub fn count_file_changes(old_content: &str, new_content: &str) -> (usize, usize) {
     let mut additions = 0usize;
     let mut deletions = 0usize;
-    for_each_line_change(old_content, new_content, |change, _| match change {
+    for_each_line_change(old_content, new_content, |change, _, _| match change {
         LineChange::Context => {}
         LineChange::Add => additions += 1,
         LineChange::Remove => deletions += 1,

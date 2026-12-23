@@ -195,6 +195,12 @@ pub struct DiffLine {
     pub old_num: Option<usize>,
     #[ts(as = "Option<i32>")]
     pub new_num: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cr: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub no_eol: Option<bool>,
 }
 
 /// Per-repo git prune info — branches, worktrees, and remote-tracking refs.

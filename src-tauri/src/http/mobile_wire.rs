@@ -386,6 +386,8 @@ fn git_diff() -> crate::models::DiffResult {
                     content: "    let mesh = Mesh::default();".to_string(),
                     old_num: None,
                     new_num: Some(11),
+                    cr: None,
+                    no_eol: None,
                 }],
                 lines_highlighted: Vec::new(),
             }],

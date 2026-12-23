@@ -42,7 +42,8 @@ function filePatchLines(f: FileDiff): string[] {
     lines.push(`@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`);
     for (const l of h.lines) {
       const marker = l.line_type === 'add' ? '+' : l.line_type === 'remove' ? '-' : ' ';
-      lines.push(`${marker}${l.content}`);
+      lines.push(`${marker}${l.content}${l.cr ? '\r' : ''}`);
+      if (l.no_eol) lines.push('\\ No newline at end of file');
     }
   }
   return lines;
