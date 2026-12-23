@@ -637,6 +637,15 @@ tells the screen whether the desktop is reachable, and `onLine === false` is a h
 rather than proof. Polling never pauses a live request on the strength of a browser
 hint alone.
 
+## Pull to refresh
+
+`usePullToRefresh` writes the pull distance into `--pull-y` on the browser's list region
+(`.pull-region`) once per animation frame, never into React state. The list and the
+indicator above it both move by that distance with `transform`, so the indicator fills
+the space the list has just left and no frame costs a render or a layout. `--pull-y`
+is registered as non-inheriting, and those two elements read it from the region
+explicitly; otherwise each frame would also recalculate the style of every row.
+
 ## Phone issue triage
 
 Both phone clients filter open issues by title, number or label. Cards show

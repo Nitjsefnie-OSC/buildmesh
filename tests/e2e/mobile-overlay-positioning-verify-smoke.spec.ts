@@ -184,3 +184,54 @@ test('the PR-created toast follows the screen it is shown on', async ({ page }) 
   await expect(page.getByTestId('offline-overlay')).toBeVisible();
   expect(await paintedOver(toast, '[data-testid="offline-overlay"]'), 'the offline overlay should cover the toast').toBe(true);
 });
+
+test('the pull indicator stays between the app bar and the list', async ({ page }) => {
+  const list = page.getByTestId('node-list');
+  const indicator = page.getByTestId('pull-indicator');
+  const strip = page.getByTestId('summary-strip');
+  const search = page.getByRole('searchbox', { name: 'Search agents' });
+  const appBar = page.locator('.appbar');
+  const atRest = await settledBox(strip);
+
+  const expectIndicatorInItsOwnSpace = async () => {
+    const box = await settledBox(indicator);
+    const bar = (await appBar.boundingBox())!;
+    expect(box.y, 'the indicator should start below the app bar').toBeGreaterThanOrEqual(bar.y + bar.height);
+    for (const [name, content] of [['list', list], ['summary strip', strip], ['search field', search]] as const) {
+      expect(box.y + box.height, `the indicator should end above the ${name}`).toBeLessThanOrEqual((await content.boundingBox())!.y);
+    }
+    return box;
+  };
+
+  const cdp = await page.context().newCDPSession(page);
+  const start = { x: 195, y: 400 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  const tops: number[] = [];
+  for (let distance = 20; distance <= 190; distance += 10) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...start, y: start.y + distance }] });
+    tops.push((await settledBox(strip)).y);
+    if (await indicator.isVisible()) await expectIndicatorInItsOwnSpace();
+  }
+  await expect(indicator).toHaveText('Release to refresh');
+  const steps = tops.slice(1).map((top, index) => top - tops[index]);
+  expect(Math.max(...steps), 'the list should follow the finger without a jump').toBeLessThanOrEqual(5);
+  expect(Math.min(...steps), 'the list should never move back during the pull').toBeGreaterThanOrEqual(0);
+
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/nodes', async route => {
+    await answered;
+    await route.fallback();
+  });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(indicator.getByLabel('Loading')).toBeVisible();
+  const refreshing = await expectIndicatorInItsOwnSpace();
+
+  await list.evaluate(element => { element.scrollTop = 200; });
+  expect(await settledBox(indicator), 'the indicator should not scroll with the list').toEqual(refreshing);
+  await list.evaluate(element => { element.scrollTop = 0; });
+
+  answer();
+  await expect(indicator).toHaveCount(0);
+  expect(await settledBox(strip), 'the list should return to its place').toEqual(atRest);
+});

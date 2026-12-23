@@ -436,10 +436,9 @@ export default function NodeList({
           />
         </div>
       ) : (
-        <>
+        <div ref={pullToRefresh.bindRegion} className="pull-region">
           {(pullToRefresh.isPastThreshold || pullToRefresh.refreshing) && (
             <div
-              ref={pullToRefresh.bindIndicator}
               data-testid="pull-indicator"
               className="pull-indicator"
             >
@@ -524,7 +523,7 @@ export default function NodeList({
               })}
             </div>
           )}
-        </>
+        </div>
       )}
       <MobileNav
         current={activeView}
