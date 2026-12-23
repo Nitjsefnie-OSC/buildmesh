@@ -123,7 +123,7 @@ internal fun formatUsageAmount(value: Double, unit: String): String {
 
 internal fun formatUsageRelativeAge(thenMs: Long, nowMs: Long): String {
     val seconds = Math.max(0L, Math.floorDiv(nowMs - thenMs, 1000L))
-    if (seconds < 30) return "just now"
+    if (seconds < 60) return "just now"
     val minutes = seconds / 60
     if (minutes < 60) return "${minutes}m ago"
     val hours = minutes / 60

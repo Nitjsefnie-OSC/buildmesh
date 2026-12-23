@@ -76,7 +76,7 @@ export function formatRelativeAge(
   options: FormatOptions = {},
 ): string {
   const granularity = options.granularity ?? 'minute';
-  const justNowBelow = options.justNowBelowSeconds ?? DEFAULT_JUST_NOW_BELOW;
+  const justNowBelow = Math.max(options.justNowBelowSeconds ?? DEFAULT_JUST_NOW_BELOW, granularity === 'minute' ? 60 : 0);
   const seconds = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 1000));
   if (seconds < justNowBelow) return 'just now';
   if (granularity === 'second' && seconds < 60) return `${seconds}s ago`;

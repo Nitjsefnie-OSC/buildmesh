@@ -9,12 +9,37 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { formatListTimestamp, formatResetCountdown, formatResetDuration, parseSqliteTimestamp } from '../../src/lib/time';
+import { formatListTimestamp, formatRelativeAge, formatResetCountdown, formatResetDuration, parseSqliteTimestamp } from '../../src/lib/time';
 
 const NOW = new Date('2026-10-18T12:00:00.000Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 
+describe('formatRelativeAge', () => {
+  it.each([
+    [0, 'just now'],
+    [29, 'just now'],
+    [30, 'just now'],
+    [59, 'just now'],
+    [60, '1m ago'],
+  ])('reads %i s at minute granularity as "%s"', (seconds, label) => {
+    expect(formatRelativeAge(new Date(ago(seconds * 1000)), NOW)).toBe(label);
+  });
+
+  it.each([
+    [29, 'just now'],
+    [35, '35s ago'],
+    [60, '1m ago'],
+  ])('reads %i s at second granularity as "%s"', (seconds, label) => {
+    expect(formatRelativeAge(new Date(ago(seconds * 1000)), NOW, { granularity: 'second' })).toBe(label);
+  });
+});
+
 describe('formatListTimestamp', () => {
+  it('reads as "just now" through the whole first minute', () => {
+    expect(formatListTimestamp(ago(45_000), NOW)).toBe('just now');
+    expect(formatListTimestamp(ago(60_000), NOW)).toBe('1m ago');
+  });
+
   it('reads as a relative age while the timestamp is young', () => {
     expect(formatListTimestamp(ago(5 * 60_000), NOW)).toBe('5m ago');
     expect(formatListTimestamp(ago(3 * 3_600_000), NOW)).toBe('3h ago');
