@@ -1984,9 +1984,11 @@ With more than one login, hovering **MiniMax Code** in a spawn menu shows a logi
 submenu. Choosing a login, pinning one in a Launch Configuration, resuming and
 removing work as they do for [Codex logins](#use-more-than-one-codex-login).
 
-**Sign in again** signs the login out of its current account first. Agents
-running on that login lose access until you finish signing in, so Buildmesh asks
-before it continues.
+To use another account alongside the ones you have, add another login; the
+existing logins stay signed in. **Switch account** is for replacing the account in
+one login. It signs that login out first, so agents running on it lose access
+until you finish signing in, and Buildmesh asks before it continues. Agents on
+your other logins are not affected.
 
 MiniMax Code does not record an email or plan, so a login shows only its name and
 whether it is signed in. A login that uses only an API key shows as not signed

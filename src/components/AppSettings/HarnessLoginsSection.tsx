@@ -75,7 +75,7 @@ const LOGIN_HARNESSES: LoginHarnessCopy[] = [
       launches keep their own default login.
     </>,
     signInHint: 'Signing in opens your browser on whichever MiniMax account it is already signed in to. Switch accounts there first, or open the sign-in link in a private window.',
-    switchWarning: 'MiniMax Code signs out of its current account before it can sign in to another. Agents running on this login lose access until you finish signing in.',
+    switchWarning: 'To use both accounts at the same time, add another login instead. Switching replaces the account in this login only: MiniMax Code signs out of it first, so agents running on this login lose access until you finish signing in. Other logins are not affected.',
   },
 ];
 
@@ -160,6 +160,7 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
   const [confirmSwitch, setConfirmSwitch] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const newLabelInput = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -192,6 +193,7 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
           {logins.map((login) => {
             const signIn = login.sign_in;
             const isRenaming = renaming?.id === login.id;
+            const switches = login.signed_in && harness.switchWarning !== undefined;
             return (
               <li key={loginKey(login)} className="px-3 py-2.5" data-login-id={login.id}>
                 <div className="flex items-start gap-3">
@@ -214,7 +216,7 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
                     <p className="truncate text-micro text-text-muted" title={login.home}>{login.home}</p>
                     {login.same_account_as && (
                       <p role="note" className="text-meta text-status-warning">
-                        Signed in to the same {harness.id === 'codex' ? 'ChatGPT' : 'MiniMax'} account as {login.same_account_as}. Sign in again with the other account.
+                        Signed in to the same {harness.id === 'codex' ? 'ChatGPT' : 'MiniMax'} account as {login.same_account_as}. {switches ? 'Switch account on one of them to use the other.' : 'Sign in again with the other account.'}
                       </p>
                     )}
                   </div>
@@ -224,12 +226,12 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
                         <button type="button" className={secondaryButton} disabled={busy}
                           onClick={() => void run(() => api.cancelSignIn(harness.id, login.id))}>Cancel sign-in</button>
                       ) : (
-                        <button type="button" className={primaryButton} disabled={busy || signingIn}
+                        <button type="button" className={switches ? secondaryButton : primaryButton} disabled={busy || signingIn}
                           onClick={() => {
-                            if (login.signed_in && harness.switchWarning) setConfirmSwitch(login.id);
+                            if (switches) setConfirmSwitch(login.id);
                             else void run(() => api.startSignIn(harness.id, login.id));
                           }}>
-                          {login.signed_in ? 'Sign in again' : 'Sign in'}
+                          {switches ? 'Switch account' : login.signed_in ? 'Sign in again' : 'Sign in'}
                         </button>
                       )}
                       {!login.is_default && <>
@@ -264,15 +266,20 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
                   </div>
                 )}
                 {confirmSwitch === login.id && (
-                  <div className="mt-2 rounded-md border border-border-subtle px-2.5 py-2 text-meta text-text-secondary" role="group" aria-label={`Sign in to ${login.label} again`}>
+                  <div className="mt-2 rounded-md border border-border-subtle px-2.5 py-2 text-meta text-text-secondary" role="group" aria-label={`Switch account for ${login.label}`}>
                     {harness.switchWarning}
                     <div className="mt-2 flex gap-2">
-                      <button type="button" className={primaryButton} disabled={busy || signingIn}
+                      <button type="button" className={primaryButton}
+                        onClick={() => {
+                          setConfirmSwitch(null);
+                          newLabelInput.current?.focus();
+                        }}>Add another login</button>
+                      <button type="button" className={secondaryButton} disabled={busy || signingIn}
                         onClick={() => {
                           setConfirmSwitch(null);
                           void run(() => api.startSignIn(harness.id, login.id));
-                        }}>Sign out and continue</button>
-                      <button type="button" className={secondaryButton} onClick={() => setConfirmSwitch(null)}>Keep</button>
+                        }}>Sign out and switch</button>
+                      <button type="button" className={secondaryButton} onClick={() => setConfirmSwitch(null)}>Cancel</button>
                     </div>
                   </div>
                 )}
@@ -296,7 +303,7 @@ function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, 
         const label = newLabel;
         void run(async () => { await api.add(harness.id, label); setNewLabel(''); });
       }}>
-        <input aria-label={`New ${harness.name} login name`} placeholder="Login name, e.g. Work" className={inputClass} maxLength={40}
+        <input ref={newLabelInput} aria-label={`New ${harness.name} login name`} placeholder="Login name, e.g. Work" className={inputClass} maxLength={40}
           value={newLabel} onChange={(e) => setNewLabel(e.target.value)} />
         <button type="submit" className={secondaryButton} disabled={busy || !newLabel.trim()}>Add login</button>
       </form>

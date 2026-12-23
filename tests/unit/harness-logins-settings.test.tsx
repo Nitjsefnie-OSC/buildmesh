@@ -154,12 +154,22 @@ describe('Settings › Launch Configurations › MiniMax Code logins', () => {
     const rows = within(await screen.findByRole('list', { name: 'MiniMax Code logins' })).getAllByRole('listitem');
     await userEvent.click(within(rows[1]).getByRole('button', { name: 'Sign in' }));
     expect(api.startSignIn).toHaveBeenCalledExactlyOnceWith('mcode', 'team');
-    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Sign in again' }));
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'Switch account' }));
     expect(api.startSignIn).toHaveBeenCalledTimes(1);
-    const confirm = within(rows[0]).getByRole('group', { name: 'Sign in to Default again' });
-    expect(confirm.textContent).toContain('Agents running on this login lose access');
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Sign out and continue' }));
+    const confirm = within(rows[0]).getByRole('group', { name: 'Switch account for Default' });
+    expect(confirm.textContent).toContain('Other logins are not affected');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Sign out and switch' }));
     expect(api.startSignIn).toHaveBeenLastCalledWith('mcode', 'default');
+  });
+
+  it('offers another login instead of replacing an account', async () => {
+    const api = fakeApi([[MM_DEFAULT, MM_TEAM]]);
+    render(<HarnessLoginsSection harnessIds={['mcode']} api={api} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Switch account' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add another login' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('New MiniMax Code login name'));
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(api.startSignIn).not.toHaveBeenCalled();
   });
 
   it('holds back every sign-in while another harness waits for the browser', async () => {

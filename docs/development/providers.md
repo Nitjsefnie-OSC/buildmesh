@@ -1212,7 +1212,7 @@ Code except:
 - **Sign-in.** `services::mcode_login::prepare_sign_in` first runs
   `mcode provider list` when `config.yaml` is missing, because `mcode` writes that
   file on first use and Full Access is pinned only in an existing one. `mcode
-  login` keeps an account that is already signed in, so signing in again runs
+  login` keeps an account that is already signed in, so **Switch account** runs
   `mcode logout` first; Settings asks before doing so. `mcode logout` signs out
   one region per run, so it is repeated until the signed-in regions stop
   changing. A run that succeeds and changes nothing does not block signing in.
