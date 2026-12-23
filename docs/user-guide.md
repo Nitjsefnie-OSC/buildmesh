@@ -2137,7 +2137,8 @@ or the command palette (search for "machine", "cpu" or "memory").
   lowest available memory, and 10% of each is kept in reserve. A typical agent
   is the average of your agents' own busiest moments, and an agent counts its
   builds, test runs and dev servers. The line under it says whether CPU or
-  memory runs out first.
+  memory runs out first. The note after it is a reminder: an agent that
+  works harder than yours did needs more.
 - **CPU and Memory bars** split what is in use now: each Mesh in its own
   colour, Buildmesh itself, the WSL virtual machine (hatched, Windows only),
   and other apps. The empty part is free. CPU is counted in cores, so

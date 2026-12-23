@@ -11,8 +11,13 @@ export const LOAD_WINDOWS = [
 export type LoadWindowId = (typeof LOAD_WINDOWS)[number]['id'];
 export const DEFAULT_LOAD_WINDOW: LoadWindowId = '900';
 
+export function formatCoreNumber(cores: number): string {
+  const value = cores.toFixed(1);
+  return cores > 0 && value === '0.0' ? '<0.1' : value;
+}
+
 export function formatCores(cores: number): string {
-  const value = cores >= 10 ? cores.toFixed(0) : cores.toFixed(1);
+  const value = cores >= 10 ? cores.toFixed(0) : formatCoreNumber(cores);
   return `${value} ${value === '1.0' ? 'core' : 'cores'}`;
 }
 
@@ -43,6 +48,7 @@ export interface HeadroomCopy {
   headline: string;
   detail: string;
   explain: string;
+  assumption: string | null;
   status: string;
   tone: VerdictTone;
 }
@@ -68,6 +74,7 @@ export function headroomCopy(load: MachineLoad): HeadroomCopy {
       headline: `${formatCores(headroom.spare_cpu_cores)} and ${formatBytes(headroom.spare_memory_bytes)} spare`,
       detail: `${warming}No agents ran in this window`,
       explain: `With no agent to measure there is no per-agent cost to estimate from. ${spare}`,
+      assumption: null,
       ...verdict,
     };
   }
@@ -81,6 +88,7 @@ export function headroomCopy(load: MachineLoad): HeadroomCopy {
     headline,
     detail: `${warming}${limit} runs out first · ${agentCores}, ${agentMemory} per agent`,
     explain: `A typical agent here peaks around ${agentCores} and ${agentMemory}, builds and dev servers included. ${spare}`,
+    assumption: 'Assumes a new agent peaks about as high as your average agent did in this window; a busier one needs more.',
     ...verdict,
   };
 }
