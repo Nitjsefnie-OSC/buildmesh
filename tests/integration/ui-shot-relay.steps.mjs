@@ -65,7 +65,17 @@ function scenario() {
     id: `pr-merged/${number}`, at: now - minutesAgo * minute, event: 'pr', text: `Pull request #${number} merged`,
     ...(known ? { author: work[meshIndex], nodeId: 100 + meshIndex, kind: 'node' } : { author: 'octocat', kind: 'system' }),
     pr: { number, url: `https://github.com/octo/${names[meshIndex]}/pull/${number}`, title, state: 'merged' } });
+  const onGitHub = (seq, category, minutesAgo, number, title, extra = {}) => {
+    const item = { number, url: `https://github.com/octo/${names[11]}/${category.startsWith('issue') ? 'issues' : 'pull'}/${number}`, title };
+    return { seq, category, meshId: 12, ...(category.startsWith('issue') ? { issue: { ...item, ...extra } } : {}),
+      message: { id: `github/12/${category}/${number}`, at: now - minutesAgo * minute, author: 'octocat', kind: 'system', text: title,
+        ...(category.startsWith('pr') ? { event: 'pr', pr: { ...item, state: category === 'pr_opened' ? 'open' : 'closed', ...extra } } : {}) } };
+  };
   const stream = [
+    onGitHub(17, 'issue_opened', 8, 381, 'Webhook retries never back off'),
+    onGitHub(18, 'issue_closed', 7, 355, 'Support IE11 checkout', { stateReason: 'not_planned' }),
+    onGitHub(19, 'pr_opened', 6, 382, 'fix(payments): back off between webhook retries'),
+    onGitHub(20, 'pr_closed', 5, 340, 'chore: try the new formatter'),
     mergedPr(1, 5, 95, 812, 'feat(auth): rotate signing keys'),
     mergedPr(11, 11, 94, 377, 'fix(payments): retry a webhook that timed out', false),
     mergedPr(12, 13, 92, 64, 'feat(cli): complete flags in fish'),
@@ -168,7 +178,7 @@ export default async function ({ page }) {
   assert.equal(await attention.getByRole('list', { name: 'Stalled or at risk' }).getByRole('listitem').count(), 2);
   const stream = page.getByRole('log', { name: 'Relay messages' });
   const rows = stream.locator('[data-category]');
-  assert.equal(await rows.count(), 16);
+  assert.equal(await rows.count(), 20);
   assert.equal(await page.getByText(/merged in the last 24 hours/).count(), 0, 'merges are listed once, in the timeline');
   assert.equal(await stream.getByText(/no turn, transcript or status change/).count(), 0, 'a stalled node is not a timeline row');
   assert.doesNotMatch(await desk.innerText(), /500[78]/, 'no run number is on screen');
@@ -219,7 +229,7 @@ export default async function ({ page }) {
     assert.ok(narrow.mesh.x >= narrow.node.x + narrow.node.width && Math.abs(narrow.mesh.y - narrow.node.y) < 4, 'the Mesh is beside the node name when Relay is narrow');
   }
   if (['dark', 'light', 'narrow'].includes(shot)) {
-    console.log(`PASS: Relay (${shot}) - Needs You, Stalled, working count, one timeline of 16 events, Probe`);
+    console.log(`PASS: Relay (${shot}) - Needs You, Stalled, working count, one timeline of 20 events, Probe`);
     return;
   }
 
@@ -228,6 +238,18 @@ export default async function ({ page }) {
   assert.equal(await rows.count(), 3);
   await kind('updates').click();
   assert.equal(await rows.count(), 7, 'event types add up');
+  await kind('merged').click();
+  await kind('updates').click();
+  await kind('github').click();
+  assert.equal(await rows.count(), 7, 'GitHub shows merges with the issues and pull requests opened and closed');
+  assert.equal(await stream.getByTitle('Open issue #381 on GitHub').getAttribute('href'), 'https://github.com/octo/payments/issues/381');
+  if (shot === 'github') {
+    console.log('PASS: Relay narrows to GitHub activity');
+    return;
+  }
+  await kind('github').click();
+  await kind('merged').click();
+  await kind('updates').click();
   if (shot === 'filtered') {
     console.log('PASS: Relay narrows to merges and updates');
     return;
@@ -269,7 +291,7 @@ export default async function ({ page }) {
   await page.evaluate(() => {
     const at = Date.now();
     ['progress', 'needs_you', 'progress'].forEach((category, index) => window.__BUILDMESH_MOCK__.emit('relay-message', { message: {
-      seq: 18 + index, category, meshId: 1,
+      seq: 22 + index, category, meshId: 1,
       message: { id: `rail-${index}`, at: at + index, author: 'fix-login', nodeId: 100, kind: 'node', text: `Rail ${index}`,
         event: category === 'needs_you' ? 'question' : 'transcript' },
     } }));

@@ -21,6 +21,7 @@ has no Mesh list of its own.
 | Wire types | `src-tauri/src/models/relay.rs` (camelCase on the wire) |
 | Tables, retention, cursors, unread counts | `src-tauri/src/db/relay.rs` |
 | Promotion, resolution, sending, check-ins, events | `src-tauri/src/services/relay.rs` |
+| GitHub issues and pull requests | `src-tauri/src/services/repo_activity.rs`; the request is `services/github/activity.rs` |
 | Fleet Rollup, stall detection, digest, Companion baseline | `src-tauri/src/services/relay_rollup.rs` |
 | Tauri commands | `src-tauri/src/commands/relay.rs` |
 | HTTP routes | `src-tauri/src/http/routes/relay.rs`, table in `http/router.rs` |
@@ -63,6 +64,7 @@ Every Channel write passes through `relay::observe_channel`, which asks
 | `blocked` | A Circuit Run paused for the operator |
 | `failed` | A node's status became `error` or `lost` |
 | `pr_merged` | A pull request card whose state is merged |
+| `issue_opened`, `issue_closed`, `pr_opened`, `pr_closed` | The repository on GitHub (see [GitHub activity](#github-activity)) |
 | `circuit_outcome` | A Circuit Run finished, failed or was cancelled |
 | `progress` | A substantive message from a node (see [Progress updates](#progress-updates)) |
 | `check_in` | A check-in posted through the check-in route |
@@ -70,8 +72,8 @@ Every Channel write passes through `relay::observe_channel`, which asks
 | `reply` | The first thing a node says after a Relay directive |
 | `companion`, `action` | A Relay Companion answer and its action cards |
 
-Ordinary status changes, short messages, opened pull requests and Channel
-conversation stay in the Channel. A stalled node is not written to the stream
+Ordinary status changes, short messages, pull request cards that are not merged
+and Channel conversation stay in the Channel. A stalled node is not written to the stream
 (`category_of` has no category for it); it exists only in the Fleet Rollup.
 
 A `needs_you` or `blocked` row is resolved, not removed. A later status for the
@@ -102,6 +104,35 @@ characters, or at least 40 with a word that reports a finding (`found`, `root
 cause`, `fixed` and similar). A message that ends with a colon introduces a tool
 call and is not promoted. A `progress` row is left out of the Relay unread count
 and of Companion's recent milestones.
+
+## GitHub activity
+
+`repo_activity::check_repo` reads what changed in a Mesh's repository and writes
+`issue_opened`, `issue_closed`, `pr_opened` and `pr_closed` rows straight to
+Relay, not to the Channel, so none of them count as unread there. A merge keeps its one `pr_merged` row, promoted from the
+Channel card. Each row's `at` is GitHub's `created_at` or `closed_at`, so a late
+check still files it in the right place. Ids carry the number, and for a closing
+its time, so repeats change nothing and a second closing gets its own row. A row
+is left out of the unread count and of Companion's recent milestones.
+
+One request covers issues and pull requests: `GET /repos/{owner}/{repo}/issues`
+with `state=all`, oldest change first, `since` the start of the window. It carries
+the last `ETag`. GitHub answers 304 when nothing changed, and a 304 does not count
+against the rate limit. `ActivityCursor` keeps `since` fixed so that the `ETag`
+stays valid, and moves it once the window holds more than 20 items.
+
+| Result | Further requests |
+|---|---|
+| Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
+| A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. |
+| First check of a Mesh since start | The open feed if it has a live node, and the closed feed once if a pull request card is still open |
+| The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work, the closed feed for one with an open card. No rows from this section, only merges. |
+
+The cursor is held in memory and advances only after the rows are stored. The
+first check after a start goes back 72 hours (`ACTIVITY_BACKFILL_MS`). Two Meshes on
+one repository each write their own rows. The sweep reuses the repository it
+resolved before, so it does not open an idle Mesh's folder again; a turn that
+ends in the Mesh, or a restart, resolves it afresh, including a remote added later.
 
 ## Fleet Rollup
 
@@ -186,9 +217,10 @@ one of them, so the message just sent is shown.
 
 The Channel recorder in `services/mesh_room_activity.rs` sweeps every two
 minutes. The first sweep after start is full. Later sweeps cover only Meshes
-with a live node or a live Circuit Run (`sweep_scope`), and the GitHub sweep
-covers only Meshes with a live node or an open pull request card
-(`github_sweep_scope`). `mesh_room_activity_tests.rs` pins both scopes.
+with a live node or a live Circuit Run (`sweep_scope`, pinned by
+`mesh_room_activity_tests.rs`). The GitHub sweep covers every Mesh each ten
+minutes, and a turn that ends asks for a check of its Mesh, at most one a
+minute. `repo_activity_tests.rs` pins the requests each check makes.
 
 ## Companion in Relay
 

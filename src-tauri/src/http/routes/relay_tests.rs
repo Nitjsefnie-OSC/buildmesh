@@ -9,6 +9,7 @@ fn entry(id: &str, at: i64) -> RelayMessage {
         mesh_id: Some(3),
         source_message_id: None,
         resolved_at: None,
+        issue: None,
         message: RoomMessage {
             id: id.to_string(),
             author: "fix-login".to_string(),

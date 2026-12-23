@@ -1,0 +1,410 @@
+use std::collections::{HashMap, HashSet};
+
+use tauri::AppHandle;
+
+use crate::db;
+use crate::models::{
+    AgentNode, RelayCategory, RelayIssue, RelayMessage, RoomEvent, RoomMessage, RoomMessageKind,
+    RoomPullRequest, RoomPullRequestState, SessionStatus,
+};
+use crate::services::github::activity::{ActivityCursor, RepoActivity, RepoItem};
+use crate::services::github::wire::GitHubPullRequest;
+use crate::services::github::{feeds, repository, GitHubClient};
+use crate::services::mesh_room::{self, now_ms, RoomError};
+use crate::services::mesh_room_activity::{
+    ledger_timestamp_ms, record_pull_requests, ClosedPullRequest, NodeBranch, RoomWriter,
+    ACTIVITY_BACKFILL_MS,
+};
+use crate::services::{relay, relay_rollup};
+
+#[cfg(test)]
+#[path = "repo_activity_tests.rs"]
+mod tests;
+
+type Repo = (String, String);
+
+pub(crate) trait RelayWriter: RoomWriter {
+    fn relay(&self, entry: RelayMessage) -> Result<(), RoomError>;
+}
+
+impl RelayWriter for AppHandle {
+    fn relay(&self, entry: RelayMessage) -> Result<(), RoomError> {
+        relay::record(self, entry, false).map(|_| ())
+    }
+}
+
+pub(crate) trait RepoSource {
+    fn activity(&self, cursor: &ActivityCursor) -> Result<RepoActivity, String>;
+    fn pulls(&self, state: &str) -> Result<Vec<GitHubPullRequest>, String>;
+    fn is_cloud(&self, node: &AgentNode) -> bool;
+    fn local_branch(&self, node: &AgentNode) -> Option<Branch>;
+    fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String>;
+}
+
+struct GitHubSource {
+    mesh_id: i64,
+    repo: Repo,
+    client: GitHubClient,
+}
+
+impl RepoSource for GitHubSource {
+    fn activity(&self, cursor: &ActivityCursor) -> Result<RepoActivity, String> {
+        self.client
+            .repo_activity(&self.repo.0, &self.repo.1, cursor)
+            .map_err(|error| error.to_string())
+    }
+
+    fn pulls(&self, state: &str) -> Result<Vec<GitHubPullRequest>, String> {
+        feeds::get_repo_pulls_blocking(self.mesh_id, state.to_string(), None).map(|feed| feed.items)
+    }
+
+    fn is_cloud(&self, node: &AgentNode) -> bool {
+        crate::agent::provider::resolve_node_provider(node)
+            .adapter()
+            .descriptor()
+            .remote_session
+    }
+
+    fn local_branch(&self, node: &AgentNode) -> Option<Branch> {
+        let info = repository::repo_info(&crate::env::node_git_path(node).host_path).ok()?;
+        Some(Branch {
+            name: info.branch,
+            owner: info.owner_repo.map(|(owner, _)| owner),
+        })
+    }
+
+    fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String> {
+        use crate::services::claude_cloud::pull_requests;
+        let session =
+            pull_requests::cloud_session_of(node).ok_or("the cloud session has not started")?;
+        let (owner, repo) =
+            repository::repo_info(&crate::env::node_git_path(node).host_path)?.owner_repo()?;
+        let pull = pull_requests::find_open_pr_of_session(&self.client, &owner, &repo, session)
+            .map_err(|error| error.to_string())?;
+        Ok(pull.map(|pull| Branch {
+            name: pull.head_ref,
+            owner: Some(owner),
+        }))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Branch {
+    name: String,
+    owner: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RepoWatch {
+    cursor: ActivityCursor,
+    open: Option<Vec<GitHubPullRequest>>,
+    cloud: HashMap<i64, Option<Branch>>,
+    awaiting_feed: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct RepoWatches {
+    repos: HashMap<i64, Option<Repo>>,
+    watches: HashMap<i64, RepoWatch>,
+    asked: HashSet<i64>,
+}
+
+impl RepoWatches {
+    pub(crate) fn ask(&mut self, mesh_id: i64) {
+        self.asked.insert(mesh_id);
+    }
+
+    fn repo(&mut self, mesh_id: i64, asked: bool) -> Result<Option<Repo>, String> {
+        if let Some(known) = self.repos.get(&mesh_id).filter(|_| !asked) {
+            return Ok(known.clone());
+        }
+        let mesh = db::get_mesh_by_id(mesh_id).map_err(|error| error.to_string())?;
+        let repo = repository::resolve_owner_repo(&mesh.path)?;
+        if self.repos.insert(mesh_id, repo.clone()) != Some(repo.clone()) {
+            self.watches.remove(&mesh_id);
+        }
+        Ok(repo)
+    }
+
+    pub(crate) fn check(&mut self, writer: &dyn RelayWriter, mesh_id: i64) -> Result<(), String> {
+        let asked = self.asked.remove(&mesh_id);
+        let Some(repo) = self.repo(mesh_id, asked)? else {
+            return Ok(());
+        };
+        let source = GitHubSource {
+            mesh_id,
+            repo,
+            client: GitHubClient::new().map_err(|error| error.to_string())?,
+        };
+        let known = self.watches.get(&mesh_id);
+        let next = check_repo(writer, &source, mesh_id, known, asked, now_ms())?;
+        self.watches.insert(mesh_id, next);
+        Ok(())
+    }
+}
+
+pub(crate) fn check_repo(
+    writer: &dyn RelayWriter,
+    source: &dyn RepoSource,
+    mesh_id: i64,
+    known: Option<&RepoWatch>,
+    asked: bool,
+    now_ms: i64,
+) -> Result<RepoWatch, String> {
+    let cursor = known.map_or_else(
+        || ActivityCursor::starting_at(now_ms - ACTIVITY_BACKFILL_MS),
+        |watch| watch.cursor.clone(),
+    );
+    let horizon = ledger_timestamp_ms(&cursor.since)
+        .map_or(now_ms - ACTIVITY_BACKFILL_MS, |since| {
+            since.min(now_ms - ACTIVITY_BACKFILL_MS)
+        });
+    let nodes: Vec<AgentNode> = db::list_agent_nodes_by_mesh(mesh_id)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|node| node.status != SessionStatus::Archived)
+        .collect();
+    let active = asked || nodes.iter().any(|node| relay_rollup::is_live(node.status));
+    let (fresh, next, listed) = match source.activity(&cursor)? {
+        RepoActivity::Unchanged => (Vec::new(), cursor, true),
+        RepoActivity::Changed { fresh, next } => (fresh, next, true),
+        RepoActivity::Unavailable => (Vec::new(), cursor, false),
+    };
+    let pulls_changed = fresh.iter().any(|item| item.pull_request.is_some());
+    let has_card = has_open_card(mesh_id).map_err(String::from)?;
+    let awaiting_feed = known.is_some_and(|watch| watch.awaiting_feed);
+    let engaged = active || awaiting_feed || (pulls_changed && has_card);
+
+    let mut closed: Vec<ClosedPullRequest> = fresh.iter().filter_map(closed_pull_request).collect();
+    if (known.is_none() || !listed) && (has_card || (active && !listed)) {
+        closed.extend(source.pulls("closed")?.iter().map(ClosedPullRequest::from));
+    }
+
+    let current = listed && !pulls_changed && !awaiting_feed;
+    let mut open = known
+        .and_then(|watch| watch.open.clone())
+        .filter(|_| current);
+    let mut cloud = known
+        .filter(|_| current)
+        .map(|watch| watch.cloud.clone())
+        .unwrap_or_default();
+    let mut branches = Vec::new();
+    let mut unmatched_cloud = false;
+    for node in nodes {
+        let branch = if !source.is_cloud(&node) {
+            (engaged || pulls_changed)
+                .then(|| source.local_branch(&node))
+                .flatten()
+        } else if let Some(held) = cloud.get(&node.id) {
+            held.clone()
+        } else if engaged {
+            match source.cloud_branch(&node) {
+                Ok(found) => {
+                    unmatched_cloud |= found.is_none();
+                    cloud.insert(node.id, found.clone());
+                    found
+                }
+                Err(error) => {
+                    tracing::debug!(node_id = node.id, %error, "Relay skipped a cloud node");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        branches.extend(branch.map(|branch| NodeBranch {
+            node,
+            branch: branch.name,
+            owner: branch.owner,
+        }));
+    }
+    if open.is_none() && !branches.is_empty() {
+        open = Some(source.pulls("open")?);
+    }
+    if !branches.is_empty() || !closed.is_empty() {
+        record_pull_requests(
+            writer,
+            mesh_id,
+            &branches,
+            open.as_deref().unwrap_or_default(),
+            &closed,
+            horizon,
+            now_ms,
+        )
+        .map_err(String::from)?;
+    }
+    if !fresh.is_empty() {
+        let room = db::list_room_messages(mesh_id).map_err(|error| error.to_string())?;
+        for entry in fresh
+            .iter()
+            .flat_map(|item| relay_entries(mesh_id, item, &room))
+            .filter(|entry| entry.message.at >= horizon)
+        {
+            writer.relay(entry).map_err(String::from)?;
+        }
+    }
+    let lagging = fresh
+        .iter()
+        .filter(|item| item.pull_request.is_some() && item.closed_at.is_none())
+        .any(|item| {
+            unmatched_cloud
+                || open
+                    .as_ref()
+                    .is_some_and(|open| !open.iter().any(|pr| pr.number == item.number))
+        });
+    Ok(RepoWatch {
+        cursor: next,
+        open,
+        cloud,
+        awaiting_feed: lagging,
+    })
+}
+
+fn has_open_card(mesh_id: i64) -> Result<bool, RoomError> {
+    db::latest_room_message_with_prefix(mesh_id, "pr/")
+        .map(|card| card.is_some())
+        .map_err(mesh_room::db_error)
+}
+
+fn closed_pull_request(item: &RepoItem) -> Option<ClosedPullRequest> {
+    let pull = item.pull_request.as_ref()?;
+    item.closed_at.as_ref()?;
+    Some(ClosedPullRequest {
+        number: item.number,
+        url: item.html_url.clone(),
+        title: item.title.clone(),
+        author: item.author().to_string(),
+        merged_at: pull.merged_at.clone(),
+        closed_at: item.closed_at.clone(),
+    })
+}
+
+fn closing_words(reason: Option<&str>) -> &'static str {
+    match reason {
+        Some("not_planned") => "was closed as not planned",
+        Some("duplicate") => "was closed as a duplicate",
+        _ => "was closed",
+    }
+}
+
+pub(crate) fn relay_entries(
+    mesh_id: i64,
+    item: &RepoItem,
+    room: &[RoomMessage],
+) -> Vec<RelayMessage> {
+    let opened = ledger_timestamp_ms(&item.created_at);
+    let closed = item.closed_at.as_deref().and_then(ledger_timestamp_ms);
+    let entry = |category, step: String, what: String, at| {
+        github_entry(mesh_id, item, room, category, &step, &what, at)
+    };
+    let number = item.number;
+    let mut entries = Vec::new();
+    match &item.pull_request {
+        None => {
+            entries.extend(opened.map(|at| {
+                entry(
+                    RelayCategory::IssueOpened,
+                    format!("issue-opened/{number}"),
+                    format!("Issue #{number} was opened"),
+                    at,
+                )
+            }));
+            entries.extend(closed.map(|at| {
+                entry(
+                    RelayCategory::IssueClosed,
+                    format!("issue-closed/{number}/{at}"),
+                    format!(
+                        "Issue #{number} {}",
+                        closing_words(item.state_reason.as_deref())
+                    ),
+                    at,
+                )
+            }));
+        }
+        Some(pull) => {
+            entries.extend(opened.map(|at| {
+                entry(
+                    RelayCategory::PrOpened,
+                    format!("pr-opened/{number}"),
+                    format!("Pull request #{number} was opened"),
+                    at,
+                )
+            }));
+            entries.extend(closed.filter(|_| pull.merged_at.is_none()).map(|at| {
+                entry(
+                    RelayCategory::PrClosed,
+                    format!("pr-closed/{number}/{at}"),
+                    format!("Pull request #{number} was closed without merging"),
+                    at,
+                )
+            }));
+        }
+    }
+    entries
+}
+
+fn github_entry(
+    mesh_id: i64,
+    item: &RepoItem,
+    room: &[RoomMessage],
+    category: RelayCategory,
+    step: &str,
+    what: &str,
+    at: i64,
+) -> RelayMessage {
+    let is_pull = item.pull_request.is_some();
+    let raised_by = room.iter().find(|message| {
+        is_pull
+            && message.node_id.is_some()
+            && message
+                .pr
+                .as_ref()
+                .is_some_and(|pr| pr.number == item.number)
+    });
+    let author = match (raised_by, item.author()) {
+        (Some(message), _) => message.author.clone(),
+        (None, "") => "GitHub".to_string(),
+        (None, author) => author.to_string(),
+    };
+    let kind = if raised_by.is_some() {
+        RoomMessageKind::Node
+    } else {
+        RoomMessageKind::System
+    };
+    let mut message = relay::line(
+        format!("github/{mesh_id}/{step}"),
+        &author,
+        kind,
+        format!("{what}: {} — {}", item.title, item.html_url),
+        at,
+    );
+    message.node_id = raised_by.and_then(|message| message.node_id);
+    if is_pull {
+        message.event = Some(RoomEvent::Pr);
+        message.pr = Some(RoomPullRequest {
+            number: item.number,
+            url: item.html_url.clone(),
+            title: item.title.clone(),
+            state: if category == RelayCategory::PrOpened {
+                RoomPullRequestState::Open
+            } else {
+                RoomPullRequestState::Closed
+            },
+            draft: item
+                .draft
+                .filter(|_| category == RelayCategory::PrOpened && item.closed_at.is_none()),
+        });
+    }
+    RelayMessage {
+        issue: (!is_pull).then(|| RelayIssue {
+            number: item.number,
+            url: item.html_url.clone(),
+            title: item.title.clone(),
+            state_reason: item
+                .state_reason
+                .clone()
+                .filter(|_| category == RelayCategory::IssueClosed),
+        }),
+        ..relay::entry(category, Some(mesh_id), message)
+    }
+}

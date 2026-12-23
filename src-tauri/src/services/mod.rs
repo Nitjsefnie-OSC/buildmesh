@@ -52,6 +52,7 @@ pub mod pool_worker;
 pub mod provider_verification;
 pub mod relay;
 pub mod relay_rollup;
+pub mod repo_activity;
 pub mod session_recovery;
 pub mod state_recovery;
 #[cfg(any(debug_assertions, feature = "dev-tools"))]

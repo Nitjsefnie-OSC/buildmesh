@@ -17,6 +17,7 @@ use crate::models::{
 use crate::services::github::wire::GitHubPullRequest;
 use crate::services::mesh_room::{self, RoomError};
 use crate::services::node_glance::{self, NodeGlance};
+use crate::services::repo_activity::RepoWatches;
 use crate::services::{relay, relay_rollup};
 
 #[cfg(test)]
@@ -24,8 +25,6 @@ use crate::services::{relay, relay_rollup};
 mod tests;
 
 pub const ACTIVITY_BACKFILL_MS: i64 = 72 * 60 * 60 * 1000;
-
-pub(crate) const PULL_REQUEST_FEEDS: [&str; 2] = ["open", "closed"];
 
 const LOCAL_SWEEP_INTERVAL: Duration = Duration::from_secs(120);
 const GITHUB_CHECK_SPACING: Duration = Duration::from_secs(60);
@@ -94,6 +93,20 @@ pub(crate) struct ClosedPullRequest {
     pub title: String,
     pub author: String,
     pub merged_at: Option<String>,
+    pub closed_at: Option<String>,
+}
+
+impl From<&GitHubPullRequest> for ClosedPullRequest {
+    fn from(pr: &GitHubPullRequest) -> Self {
+        Self {
+            number: pr.number,
+            url: pr.url.clone(),
+            title: pr.title.clone(),
+            author: pr.author.clone(),
+            merged_at: pr.merged_at.clone(),
+            closed_at: None,
+        }
+    }
 }
 
 pub(crate) struct NodeBranch {
@@ -404,6 +417,7 @@ pub(crate) fn closed_pull_request_message(
         ),
         pr.merged_at
             .as_deref()
+            .or(pr.closed_at.as_deref())
             .and_then(ledger_timestamp_ms)
             .unwrap_or(observed_at_ms),
     );
@@ -559,10 +573,10 @@ pub(crate) fn record_pull_requests(
     mesh_id: i64,
     branches: &[NodeBranch],
     open: &[GitHubPullRequest],
-    closed: &[GitHubPullRequest],
+    closed: &[ClosedPullRequest],
+    horizon_ms: i64,
     now_ms: i64,
 ) -> Result<(), RoomError> {
-    let horizon = now_ms - ACTIVITY_BACKFILL_MS;
     let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
     for candidate in branches {
         if candidate.node.mesh_id != mesh_id || candidate.node.status == SessionStatus::Archived {
@@ -582,18 +596,11 @@ pub(crate) fn record_pull_requests(
     }
     for pr in closed {
         if let Some(merged_at) = pr.merged_at.as_deref() {
-            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon) {
+            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon_ms) {
                 continue;
             }
         }
-        let summary = ClosedPullRequest {
-            number: pr.number,
-            url: pr.url.clone(),
-            title: pr.title.clone(),
-            author: pr.author.clone(),
-            merged_at: pr.merged_at.clone(),
-        };
-        post_closed_pull_request(writer, mesh_id, &summary, &mut room, now_ms)?;
+        post_closed_pull_request(writer, mesh_id, pr, &mut room, now_ms)?;
     }
     Ok(())
 }
@@ -932,81 +939,29 @@ fn sweep_local(app: &AppHandle, full: bool) {
     }
 }
 
-pub(crate) fn github_sweep_scope(nodes: &[AgentNode], with_open_cards: &[i64]) -> Vec<i64> {
-    let mut meshes: BTreeSet<i64> = nodes
-        .iter()
-        .filter(|node| relay_rollup::is_live(node.status))
-        .map(|node| node.mesh_id)
-        .collect();
-    meshes.extend(with_open_cards.iter().copied());
-    meshes.into_iter().collect()
-}
-
 fn github_sweep_meshes() -> Vec<i64> {
-    github_sweep_scope(
-        &read_or_warn("Agent Nodes", db::list_agent_nodes()),
-        &read_or_warn(
-            "Meshes with open pull request cards",
-            db::meshes_with_open_pull_request_cards(),
-        ),
-    )
+    read_or_warn("Meshes", db::list_meshes())
+        .into_iter()
+        .map(|mesh| mesh.id)
+        .collect()
 }
 
 fn run_github(app: &AppHandle, queue: Receiver<i64>) {
     let mut schedule = GithubSchedule::new(GITHUB_CHECK_SPACING, GITHUB_SWEEP_INTERVAL);
+    let mut watches = RepoWatches::default();
     loop {
         for mesh_id in schedule.take_due(Instant::now(), &github_sweep_meshes) {
-            if let Err(error) = check_mesh_pull_requests(app, mesh_id) {
-                tracing::debug!(mesh_id, %error, "Mesh Channel skipped a pull request check");
+            if let Err(error) = watches.check(app, mesh_id) {
+                tracing::debug!(mesh_id, %error, "Relay skipped a GitHub check");
             }
         }
         match queue.recv_timeout(schedule.next_wake(Instant::now())) {
-            Ok(mesh_id) => schedule.want(mesh_id),
+            Ok(mesh_id) => {
+                watches.ask(mesh_id);
+                schedule.want(mesh_id);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-}
-
-fn cloud_node_branch(node: AgentNode, (owner, repo): (String, String)) -> Option<NodeBranch> {
-    use crate::services::claude_cloud::pull_requests;
-    let session = pull_requests::cloud_session_of(&node)?;
-    let client = crate::services::github::GitHubClient::new().ok()?;
-    let pr = pull_requests::find_open_pr_of_session(&client, &owner, &repo, session)
-        .map_err(|error| tracing::debug!(%error, "Mesh Channel skipped a cloud node"))
-        .ok()??;
-    Some(NodeBranch {
-        node,
-        branch: pr.head_ref,
-        owner: Some(owner),
-    })
-}
-
-fn check_mesh_pull_requests(writer: &dyn RoomWriter, mesh_id: i64) -> Result<(), String> {
-    use crate::services::github::{feeds, repository};
-    let [open, closed] = PULL_REQUEST_FEEDS.map(|state| {
-        feeds::get_repo_pulls_blocking(mesh_id, state.to_string(), None).map(|feed| feed.items)
-    });
-    let (open, closed) = (open?, closed?);
-    let branches: Vec<NodeBranch> = db::list_agent_nodes_by_mesh(mesh_id)
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|node| node.status != SessionStatus::Archived)
-        .filter_map(|node| {
-            let info = repository::repo_info(&crate::env::node_git_path(&node).host_path).ok()?;
-            if crate::agent::provider::resolve_node_provider(&node)
-                .adapter()
-                .descriptor()
-                .remote_session
-            {
-                return cloud_node_branch(node, info.owner_repo?);
-            }
-            Some(NodeBranch {
-                owner: info.owner_repo.map(|(owner, _)| owner),
-                branch: info.branch,
-                node,
-            })
-        })
-        .collect();
-    record_pull_requests(writer, mesh_id, &branches, &open, &closed, now_ms()).map_err(String::from)
 }

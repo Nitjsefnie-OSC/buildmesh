@@ -9,6 +9,7 @@ use crate::db::test_support::isolated;
 use crate::models::{RoomEvent, RoomMessageKind, RoomPullRequestState, SessionStatus};
 use crate::services::transcript_reader::TranscriptGlance;
 
+const MOST_REQUESTS_PER_CHECK: usize = 2;
 const REPO: &str = "https://github.com/alondero/buildmesh";
 
 type Post = (i64, RoomMessage, bool, Vec<String>);
@@ -158,6 +159,7 @@ fn closed_pull(number: i64, merged_at: Option<&str>, author: &str) -> ClosedPull
         title: format!("PR {number}"),
         author: author.to_string(),
         merged_at: merged_at.map(str::to_string),
+        closed_at: None,
     }
 }
 
@@ -684,12 +686,21 @@ fn a_repository_check_reports_openings_and_recent_merges_only() {
     }];
     let open = vec![feed_pull(42, "fix-parser", "alondero", None)];
     let closed = vec![
-        feed_pull(10, "x", "alondero", Some("2026-12-14T11:00:00Z")),
-        feed_pull(11, "x", "alondero", Some("2026-12-01T11:00:00Z")),
-        feed_pull(12, "x", "alondero", None),
+        closed_pull(10, Some("2026-12-14T11:00:00Z"), "alondero"),
+        closed_pull(11, Some("2026-12-01T11:00:00Z"), "alondero"),
+        closed_pull(12, None, "alondero"),
     ];
 
-    record_pull_requests(&writer, 1, &branches, &open, &closed, now).unwrap();
+    record_pull_requests(
+        &writer,
+        1,
+        &branches,
+        &open,
+        &closed,
+        now - ACTIVITY_BACKFILL_MS,
+        now,
+    )
+    .unwrap();
 
     let mut stored = ids(1);
     stored.sort();
@@ -876,7 +887,8 @@ fn a_migrated_local_room_gets_no_duplicate_cards_from_the_recorder() {
         mesh.id,
         &branches,
         &[open],
-        &[merged],
+        &[ClosedPullRequest::from(&merged)],
+        ms("2026-12-14T12:00:00Z") - ACTIVITY_BACKFILL_MS,
         ms("2026-12-14T12:00:00Z"),
     )
     .unwrap();
@@ -942,9 +954,9 @@ fn github_requests_per_minute_stay_bounded_for_many_busy_meshes() {
             }
             checks += schedule.take_due(now, &meshes).len();
         }
-        let requests_per_minute = (checks * PULL_REQUEST_FEEDS.len()) as f64 / minutes as f64;
+        let requests_per_minute = (checks * MOST_REQUESTS_PER_CHECK) as f64 / minutes as f64;
         let bound = mesh_count as f64
-            * PULL_REQUEST_FEEDS.len() as f64
+            * MOST_REQUESTS_PER_CHECK as f64
             * if turn_every.is_some() {
                 1.0
             } else {
@@ -1024,18 +1036,6 @@ fn a_periodic_sweep_reads_only_meshes_with_live_work() {
         sweep_scope(&nodes[1..3], &[], &all, false),
         Vec::<i64>::new()
     );
-}
-
-#[test]
-fn pull_request_feeds_are_fetched_only_for_live_nodes_and_open_cards() {
-    let nodes = [
-        node_in(1, SessionStatus::Running),
-        node_in(2, SessionStatus::Idle),
-        node_in(3, SessionStatus::Completed),
-    ];
-
-    assert_eq!(github_sweep_scope(&nodes, &[3, 9]), [1, 3, 9]);
-    assert_eq!(github_sweep_scope(&nodes[1..], &[]), Vec::<i64>::new());
 }
 
 #[test]

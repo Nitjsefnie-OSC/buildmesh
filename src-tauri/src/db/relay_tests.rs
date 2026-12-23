@@ -30,6 +30,7 @@ fn entry(id: &str, at: i64, category: RelayCategory, mesh_id: Option<i64>) -> Re
         mesh_id,
         source_message_id: Some(format!("source/{id}")),
         resolved_at: None,
+        issue: None,
         message: message(id, at),
     }
 }

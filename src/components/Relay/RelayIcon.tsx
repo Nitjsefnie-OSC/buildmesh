@@ -2,13 +2,17 @@ import type { ReactNode } from 'react';
 import { getStatusConfig } from '../../lib/status';
 import { StatusGlyphCore } from '../shared/NodeStatusGlyph';
 
-export type RelayIconKind = 'waiting' | 'asked' | 'failed' | 'merged' | 'circuit' | 'update' | 'you' | 'companion' | 'quiet';
+export type RelayIconKind = 'waiting' | 'asked' | 'failed' | 'merged' | 'pr_opened' | 'pr_closed' | 'issue_opened' | 'issue_closed' | 'circuit' | 'update' | 'you' | 'companion' | 'quiet';
 
 const LABEL: Record<RelayIconKind, string> = {
   waiting: 'Needs you',
   asked: 'Answered',
   failed: 'Failed',
   merged: 'Merged',
+  pr_opened: 'Pull request opened',
+  pr_closed: 'Pull request closed',
+  issue_opened: 'Issue opened',
+  issue_closed: 'Issue closed',
   circuit: 'Circuit',
   update: 'Update',
   you: 'From you',
@@ -21,6 +25,10 @@ const COLOR: Record<RelayIconKind, string> = {
   asked: 'text-text-muted',
   failed: 'status-error',
   merged: 'text-accent-green',
+  pr_opened: 'text-text-secondary',
+  pr_closed: 'text-text-muted',
+  issue_opened: 'text-text-secondary',
+  issue_closed: 'text-text-muted',
   circuit: 'text-text-secondary',
   update: 'text-text-muted',
   you: 'text-text-primary',
@@ -33,6 +41,10 @@ const DRAWING: Record<RelayIconKind, ReactNode> = {
   failed: <StatusGlyphCore shape={getStatusConfig('error').glyph} className="" />,
   asked: <path d="m7 12.5 3.5 3.5L17 8.5" />,
   merged: <><circle cx="8" cy="6.5" r="2" /><circle cx="8" cy="17.5" r="2" /><circle cx="16.5" cy="13" r="2" /><path d="M8 8.5v7M8 8.5c0 3 2.5 4.5 6.5 4.5" /></>,
+  pr_opened: <><circle cx="7.5" cy="6.5" r="2" /><circle cx="7.5" cy="17.5" r="2" /><circle cx="16.5" cy="17.5" r="2" /><path d="M7.5 8.5v7M16.5 15.5V9a2.5 2.5 0 0 0-2.5-2.5h-2M13.5 4.5l-2 2 2 2" /></>,
+  pr_closed: <><circle cx="7.5" cy="6.5" r="2" /><circle cx="7.5" cy="17.5" r="2" /><circle cx="16.5" cy="17.5" r="2" /><path d="M7.5 8.5v7M16.5 15.5V12M14.5 5l4 4M18.5 5l-4 4" /></>,
+  issue_opened: <><circle cx="12" cy="12" r="6" /><path d="M12 9v6M9 12h6" /></>,
+  issue_closed: <><circle cx="12" cy="12" r="6" /><path d="m9.5 12.2 1.8 1.8 3.4-3.6" /></>,
   circuit: <><path d="M17.5 9.5A6 6 0 0 0 7 8.5M6.5 14.5A6 6 0 0 0 17 15.5" /><path d="M7 5.5v3h3M17 18.5v-3h-3" /></>,
   update: <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />,
   you: <path d="M6 12h11M13 8l4 4-4 4" />,
