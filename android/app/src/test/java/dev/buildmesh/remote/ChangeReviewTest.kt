@@ -57,7 +57,7 @@ class ChangeReviewTest {
         assertEquals(1, deriveReview(window.files).readingFiles)
     }
 
-    @Test fun keepsWhetherAFileIsBinaryOrASymlink() {
+    @Test fun namesBinaryFilesAndSymlinksInPlaceOfTheCounts() {
         val body = Json.parseToJsonElement(
             """[
                 {"path":"loose.md","status":"untracked","additions":3,"deletions":0},
@@ -66,10 +66,33 @@ class ChangeReviewTest {
             ]"""
         )
 
-        val rows = parseChangesWindow(body, Headers.Builder().build()).files.map { it.toString() }
+        val rows = parseChangesWindow(body, Headers.Builder().build()).files.map(::changeDetail)
 
-        assertEquals(listOf(false, true, false), rows.map { "binary=true" in it })
-        assertEquals(listOf(false, false, true), rows.map { "symlink=true" in it })
+        assertEquals(listOf("untracked · +3 −0", "deleted · binary", "added · symlink"), rows)
+    }
+
+    @Test fun diffNamesTheKindOfTheFileThatIsThereNow() {
+        fun word(vararg files: String) =
+            parseDiffView(Json.parseToJsonElement("""{"files":[${files.joinToString(",")}]}""")).word
+
+        assertNull(word())
+        assertNull(word("""{"status":"modified","binary":false,"hunks":[]}"""))
+        assertEquals("binary", word("""{"status":"deleted","binary":true,"hunks":[]}"""))
+        assertEquals(
+            "symlink",
+            word("""{"status":"deleted","binary":true,"hunks":[]}""", """{"status":"added","binary":false,"symlink":true,"hunks":[]}"""),
+        )
+    }
+
+    @Test fun diffKeepsEveryHunkWithItsLines() {
+        val body = Json.parseToJsonElement(
+            """{"files":[{"hunks":[{"old_start":0,"new_start":1,"lines":[{"line_type":"add","content":"releases/v2"}]}]}]}"""
+        )
+
+        val (hunk, lines) = parseDiffView(body).hunks.single()
+
+        assertEquals(1L, hunk.number("new_start"))
+        assertEquals("releases/v2", lines.single().text("content"))
     }
 
     @Test fun groupsOrderSourceTestsBeforeCollapsedMechanicalGroups() {

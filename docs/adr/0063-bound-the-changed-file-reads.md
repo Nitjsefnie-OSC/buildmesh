@@ -28,7 +28,7 @@ rather than changing how the diff is built.
 1. **The read enumerates every changed file and counts a bounded window of
    them.** `git::state::MAX_CHANGED_FILES` is 1,000. The delta walk
    (`git::status_stats::delta_entries`) takes every delta's path and status;
-   the counting walk (`git::status_stats::counts_for_paths`) touches only the
+   the counting walk (`git::status_stats::delta_counts`) touches only the
    deltas inside the window.
 2. **A reported count is exact.** The counts come from
    `git::status_stats::delta_counts`, the implementation the unbounded read

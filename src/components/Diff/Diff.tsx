@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiffHunk, DiffLine, FileDiff } from '../../lib/tauri';
-import { fileDiffStatusMeta } from '../../lib/status';
+import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { splitPath, alignHunkRows, formatDiffBytes, type SplitRow } from './diffFormat';
 
 /** Where the Unified/Split preference is saved (issue #1374). */
@@ -419,6 +419,7 @@ export function FileDiffCard({
   // which propagates to whatever store the parent uses
   // (`useDiffViewMode()` is the canonical sink).
   const meta = fileDiffStatusMeta(file.status);
+  const kind = fileKindWord(file);
   const { dir, name } = splitPath(file.path);
 
   return (
@@ -449,12 +450,15 @@ export function FileDiffCard({
           <span className="text-text-secondary">{dir}</span>
           <span className="text-text-primary">{name}</span>
         </span>
-        {file.additions > 0 && (
+        {kind && (
+          <span className="text-text-muted flex-shrink-0 font-mono text-micro">{kind}</span>
+        )}
+        {!kind && file.additions > 0 && (
           <span className="text-accent-green flex-shrink-0 font-mono text-micro">
             +{file.additions}
           </span>
         )}
-        {file.deletions > 0 && (
+        {!kind && file.deletions > 0 && (
           <span className="text-accent-red flex-shrink-0 font-mono text-micro">
             -{file.deletions}
           </span>
@@ -629,7 +633,7 @@ export function Diff({
     <div>
       {files.map((file) => (
         <FileDiffCard
-          key={file.path}
+          key={file.status === 'deleted' ? `deleted:${file.path}` : file.path}
           file={file}
           onOpenFile={onOpenFile}
           onLoadLargeFile={onLoadLargeFile}

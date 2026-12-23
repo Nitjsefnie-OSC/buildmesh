@@ -19,6 +19,8 @@ fn status_response_keeps_the_array_body_and_sizes_the_review_in_headers() {
             status: "modified".to_string(),
             additions: 7,
             deletions: 2,
+            binary: None,
+            symlink: None,
             review_group: Some(crate::models::ReviewGroup::Source),
             review_reason: Some("hand-written source or configuration".to_string()),
         }],

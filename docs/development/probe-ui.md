@@ -897,11 +897,12 @@ Files section sits inside the Project Files tab's body, so it takes a bounded
 height of its own instead of pushing the file tree below it out of reach.
 
 The contract each surface keeps: a click opens the diff, the selected file is
-highlighted, the status badge and the +/- counts render as before, and the
-Agent Changes summary header keeps counting the files in the changeset
+highlighted, a row shows its status badge and its +/- counts, and the Agent
+Changes summary header keeps counting the files in the changeset
 (`tests/unit/agent-changes-tab.test.tsx` pins the badge, the counts and the
-header). A windowed list says how much of it is on screen ("Showing 1–N of M
-files").
+header). A binary file or a symlink says `binary` or `symlink` in place of the
+counts (`fileKindWord` in `src/lib/status.ts`). A windowed list says how much
+of it is on screen ("Showing 1–N of M files").
 
 Two windows are in play on these surfaces, and they are not the same one.
 This section describes the **row** window — how many rows the DOM holds.

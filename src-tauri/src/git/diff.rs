@@ -36,6 +36,7 @@ pub struct DiffEntry {
     pub old_content: String,
     /// libgit2's own binary verdict for either side of the delta.
     pub binary: bool,
+    pub symlink: bool,
 }
 
 /// A resolved diff: the entries plus the working-tree root they are relative
@@ -153,6 +154,15 @@ pub(crate) fn delta_status_str(status: git2::Delta) -> &'static str {
     }
 }
 
+pub(crate) fn delta_is_symlink(delta: &git2::DiffDelta<'_>) -> bool {
+    let side = if delta.status() == git2::Delta::Deleted {
+        delta.old_file()
+    } else {
+        delta.new_file()
+    };
+    side.mode() == git2::FileMode::Link
+}
+
 pub(crate) fn tree_blob_string(repo: &Repository, tree: Option<&Tree<'_>>, path: &str) -> String {
     let Some(tree) = tree else {
         return String::new();
@@ -217,6 +227,7 @@ pub fn diff_plan(
             status: status.to_string(),
             old_content,
             binary: delta.new_file().is_binary() || delta.old_file().is_binary(),
+            symlink: delta_is_symlink(&delta),
         });
     }
     Ok(DiffPlan { root, entries })

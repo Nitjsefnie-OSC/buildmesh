@@ -52,6 +52,12 @@ pub struct GitStatus {
     pub additions: usize,
     #[ts(as = "i32")]
     pub deletions: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub binary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub symlink: Option<bool>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub review_group: Option<ReviewGroup>,
@@ -207,6 +213,8 @@ pub(crate) fn get_git_status_blocking(path: String) -> Result<ChangedFileList, S
             status: entry.status,
             additions: entry.additions,
             deletions: entry.deletions,
+            binary: entry.binary.then_some(true),
+            symlink: entry.symlink.then_some(true),
             review_group: None,
             review_reason: None,
         })

@@ -538,6 +538,7 @@ pub(super) fn diff_against_base_impl(
             additions,
             deletions,
             binary: false,
+            symlink: entry.symlink.then_some(true),
             large: false,
             old_bytes,
             new_bytes,

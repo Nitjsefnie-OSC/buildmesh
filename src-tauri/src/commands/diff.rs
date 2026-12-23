@@ -143,6 +143,8 @@ pub(crate) fn node_changed_files_blocking(node_id: i64) -> Result<ChangedFileLis
                     status: file.status,
                     additions: file.additions,
                     deletions: file.deletions,
+                    binary: file.binary.then_some(true),
+                    symlink: file.symlink.then_some(true),
                     review_group: Some(group),
                     review_reason: Some(group.reason().to_string()),
                 }

@@ -122,6 +122,8 @@ pub struct FileStatus {
     pub additions: usize,
     /// Lines deleted, relative to the baseline.
     pub deletions: usize,
+    pub binary: bool,
+    pub symlink: bool,
 }
 
 /// One file changed relative to a baseline.
@@ -137,6 +139,8 @@ pub struct ChangedFile {
     pub additions: usize,
     /// Lines deleted.
     pub deletions: usize,
+    pub binary: bool,
+    pub symlink: bool,
 }
 
 /// How many files changed, by kind.
@@ -511,6 +515,8 @@ fn status_entries(repo: &Repository) -> Result<Vec<FileStatus>, GitQueryError> {
             unstaged: is_unstaged(flag),
             additions: 0,
             deletions: 0,
+            binary: false,
+            symlink: false,
             path,
         });
     }
@@ -597,10 +603,12 @@ fn status_in(repo: &Repository) -> Result<StatusList, GitQueryError> {
     let files = window
         .into_iter()
         .map(|entry| {
-            let (additions, deletions) = counts.get(&entry.path).copied().unwrap_or((0, 0));
+            let counts = counts.get(&entry.path).copied().unwrap_or_default();
             FileStatus {
-                additions,
-                deletions,
+                additions: counts.additions,
+                deletions: counts.deletions,
+                binary: counts.binary,
+                symlink: counts.symlink,
                 ..entry.clone()
             }
         })
@@ -639,18 +647,18 @@ fn changed_file_list_in(
     }
     let window: Vec<&status_stats::DeltaEntry> =
         ordered.into_iter().take(MAX_CHANGED_FILES).collect();
-    let paths: HashSet<String> = window.iter().map(|entry| entry.path.clone()).collect();
-    let counts = status_stats::counts_for_paths(repo, &diff, &paths);
     let files = window
         .into_iter()
         .map(|entry| {
-            let (additions, deletions) = counts.get(&entry.path).copied().unwrap_or((0, 0));
+            let counts = status_stats::delta_counts(repo, &diff, entry.index);
             ChangedFile {
                 path: entry.path.clone(),
                 old_path: entry.old_path.clone(),
                 status: entry.status.to_string(),
-                additions,
-                deletions,
+                additions: counts.additions,
+                deletions: counts.deletions,
+                binary: counts.binary,
+                symlink: counts.symlink,
             }
         })
         .collect();

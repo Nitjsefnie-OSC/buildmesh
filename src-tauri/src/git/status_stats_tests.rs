@@ -1,4 +1,4 @@
-use super::stream_counts;
+use super::{stream_counts, DeltaCounts};
 use std::io::{self, Cursor, Read};
 
 #[test]
@@ -13,7 +13,7 @@ fn counts_complete_line_appends_and_truncations() {
     ] {
         assert_eq!(
             stream_counts(old, &mut Cursor::new(current)),
-            Some(expected)
+            Some(DeltaCounts::text(expected.0, expected.1))
         );
     }
 }
@@ -37,28 +37,31 @@ fn counts_across_buffer_boundaries_and_short_reads() {
     after.extend_from_slice(b"tail\nlast");
     for split in [1, 65535, 65536] {
         let mut reader = Cursor::new(&after[..split]).chain(Cursor::new(&after[split..]));
-        assert_eq!(stream_counts(&before, &mut reader), Some((2, 0)));
+        assert_eq!(
+            stream_counts(&before, &mut reader),
+            Some(DeltaCounts::text(2, 0))
+        );
     }
     assert_eq!(
         stream_counts(&after, &mut Cursor::new(&before)),
-        Some((0, 2))
+        Some(DeltaCounts::text(0, 2))
     );
 }
 
 #[test]
 fn binary_scan_ends_before_byte_8000_even_with_short_reads() {
-    for (nul_at, additions, deletions) in [(7999, 0, 0), (8000, 1, 1)] {
+    for (nul_at, added, deleted) in [
+        (7999, DeltaCounts::BINARY, DeltaCounts::BINARY),
+        (8000, DeltaCounts::text(1, 0), DeltaCounts::text(0, 1)),
+    ] {
         let mut bytes = vec![b'x'; 65536];
         bytes[nul_at] = 0;
         bytes.push(b'\n');
         for split in [1, 7999, 8000, 65535] {
             let mut reader = Cursor::new(&bytes[..split]).chain(Cursor::new(&bytes[split..]));
-            assert_eq!(stream_counts(&[], &mut reader), Some((additions, 0)));
+            assert_eq!(stream_counts(&[], &mut reader), Some(added));
         }
-        assert_eq!(
-            stream_counts(&bytes, &mut io::empty()),
-            Some((0, deletions))
-        );
+        assert_eq!(stream_counts(&bytes, &mut io::empty()), Some(deleted));
     }
 }
 

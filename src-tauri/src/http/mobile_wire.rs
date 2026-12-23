@@ -396,6 +396,7 @@ fn git_diff() -> crate::models::DiffResult {
             additions: 1,
             deletions: 0,
             binary: false,
+            symlink: None,
             large: false,
             old_bytes: 0,
             new_bytes: 0,

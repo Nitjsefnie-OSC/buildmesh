@@ -148,7 +148,7 @@ describe('FileTree git status reconciliation', () => {
     );
 
     const row = await screen.findByRole('treeitem', { name: /logo/ });
-    const mark = Array.from(row.querySelectorAll('[title]')).at(-1);
+    const mark = row.querySelector('.font-bold');
     expect([mark?.textContent, mark?.getAttribute('title')]).toEqual([letter, title]);
   });
 

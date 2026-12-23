@@ -463,12 +463,13 @@ restored verbatim because ADR 0061's ratchet forbids new comment text in a
 changed file: they describe the read, not the window. The window's contract
 is this section and ADR 0063.
 
-The wire shape is `ChangedFileList` (`files`, `total`, `summary`). The mobile
-route `/api/agents/{id}/git/status` keeps its **array** body — the React
-Native and Kotlin clients parse `it.objects()` and read a numeric
-`additions` — and reports the truncation in the
-`X-Buildmesh-Changed-Files-Total` and
-`X-Buildmesh-Changed-Files-Truncated` headers instead.
+The wire shape is `ChangedFileList` (`files`, `total`, `summary`). A file row
+carries `binary: true` or `symlink: true` when git says so, and leaves the
+field out otherwise. The mobile route `/api/agents/{id}/git/status` keeps its
+**array** body — the React Native and Kotlin clients parse `it.objects()` and
+read a numeric `additions` — and reports the truncation in the
+`X-Buildmesh-Changed-Files-Total` and `X-Buildmesh-Changed-Files-Truncated`
+headers instead.
 
 The React Native client reads those headers. `gitStatus` in
 `src/mobile/api.ts` returns a window (`files`, `total`, `truncated`, `review`),

@@ -260,7 +260,7 @@ fun ChangesScreen(api: BuildmeshApi, id: Long, vm: BuildmeshViewModel, openFile:
                             Card(onClick = { openFile(entry.path) }, colors = CardDefaults.cardColors(containerColor = MeshColors.card)) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                     Text(entry.path, fontFamily = FontFamily.Monospace)
-                                    Text("${entry.status} · +${entry.additions} −${entry.deletions}", color = MeshColors.secondary)
+                                    Text(changeDetail(entry), color = MeshColors.secondary)
                                 }
                             }
                         }
@@ -275,12 +275,12 @@ fun ChangesScreen(api: BuildmeshApi, id: Long, vm: BuildmeshViewModel, openFile:
 fun DiffScreen(api: BuildmeshApi, id: Long, file: String, vm: BuildmeshViewModel) {
     val url = (api.origin + "/api/agents/$id/diff").toHttpUrl().newBuilder().addQueryParameter("path", file).build()
     var reload by remember { mutableIntStateOf(0) }
-    val load by rememberRemote(api, url.encodedPath + "?" + url.encodedQuery, vm, reload) { response ->
-        response.obj().arrayAt("files").flatMap { it.arrayAt("hunks") }.map { it to it.arrayAt("lines") }
-    }
-    val hunks = load.data
+    val load by rememberRemote(api, url.encodedPath + "?" + url.encodedQuery, vm, reload, decode = ::parseDiffView)
+    val hunks = load.data?.hunks
+    val word = load.data?.word
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         item { SelectionContainer { Text(file, fontFamily = FontFamily.Monospace) } }
+        if (word != null) item { Text(word, color = MeshColors.secondary) }
         item { LoadNotice(load) { reload++ } }
         hunks?.forEach { (hunk, lines) ->
             item { Text("@@ −${hunk.number("old_start")} +${hunk.number("new_start")} @@", color = MeshColors.accentStrong, fontFamily = FontFamily.Monospace) }
@@ -291,7 +291,9 @@ fun DiffScreen(api: BuildmeshApi, id: Long, file: String, vm: BuildmeshViewModel
                     color = when (kind) { "add" -> MeshColors.greenStrong; "remove" -> MeshColors.redStrong; else -> MeshColors.text }) }
             }
         }
-        if (hunks != null && hunks.isEmpty()) item { CenterNote(message = "No diff is available for this file.") }
+        if (hunks != null && hunks.isEmpty()) item {
+            CenterNote(message = if (word == "binary") "Binary file changed — no text diff to show." else "No diff is available for this file.")
+        }
     }
 }
 
