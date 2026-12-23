@@ -677,7 +677,10 @@ shows the chat, so the phone sees them without the desktop chat open.
   resolve, file-path and issue-reference detection, and the block and inline
   text parser. `MeshChatScreen.kt` renders those rows and `MeshChatText.kt`
   maps the parsed text to Compose. The port is what keeps the two clients from
-  drifting, and its JVM suites mirror the desktop's own cases.
+  drifting, and its JVM suites mirror the desktop's own cases. The desktop's
+  choice between this Mesh's pull requests and the whole repository's is not
+  ported: the phone's feed, merged count and recap always cover the whole
+  repository.
 
 - **Touch targets.** Every chat control is at least 48dp in both directions at
   every text size, and the tabs, recap ranges and header controls wrap rather

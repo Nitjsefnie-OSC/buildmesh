@@ -179,9 +179,9 @@ export default async function ({ page }) {
   await digest.getByText(/While you were away · 3 hours/).waitFor();
   await digest.getByText('pull requests merged').waitFor();
   const digestText = await digest.innerText();
-  assert.match(digestText, /4\s*pull requests merged/i);
-  assert.ok(!digestText.includes('#3190'), 'a merge before the last visit is not news');
-  assert.ok(!digestText.includes('#3150'), "another contributor's closed pull request is not this team's news");
+  assert.match(digestText, /2\s*pull requests merged/i);
+  assert.match(await glance.innerText(), /2\s*merged today/);
+  assert.equal(await log.getByTestId('chat-pr-merged-3209').count(), 0, "another contributor's merge is not in the Mesh's own feed");
   assert.match(digestText, /3 succeeded · 1 failed/);
   const mergedLink = digest.getByRole('link', { name: /#3213/ });
   assert.equal(await mergedLink.getAttribute('href'), 'https://github.com/alondero/buildmesh/pull/3213');
@@ -201,6 +201,15 @@ export default async function ({ page }) {
     await log.evaluate(element => { element.scrollTop = 0; });
     return;
   }
+
+  const scope = chat.getByRole('group', { name: 'Pull request scope' });
+  await scope.getByRole('button', { name: 'Whole repository' }).click();
+  await log.getByTestId('chat-pr-merged-3209').waitFor();
+  const repositoryDigest = await digest.innerText();
+  assert.match(repositoryDigest, /4\s*pull requests merged/i);
+  assert.match(await glance.innerText(), /4\s*merged today/);
+  assert.ok(!repositoryDigest.includes('#3190'), 'a merge before the last visit is not news');
+  assert.ok(!repositoryDigest.includes('#3150'), "another contributor's closed pull request is not this team's news");
 
   if (shot === 'recap') {
     await digest.getByRole('button', { name: 'Last 24 hours' }).click();
@@ -238,5 +247,5 @@ export default async function ({ page }) {
   await chat.getByRole('group', { name: 'Ask Companion' }).getByRole('button', { name: 'Who needs me?' }).click();
   await log.getByText('Two nodes need you:').waitFor();
   assert.equal((await page.evaluate(() => window.__companionPrompts)).length, 1);
-  console.log('PASS: Mesh Channel landing — glance, roster, digest, merged cards, rich text, answer from chat, Companion quick ask');
+  console.log('PASS: Mesh Channel landing — glance, roster, digest, pull request scope, merged cards, rich text, answer from chat, Companion quick ask');
 }

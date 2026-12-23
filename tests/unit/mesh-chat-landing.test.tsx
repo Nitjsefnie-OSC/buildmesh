@@ -169,7 +169,7 @@ beforeEach(() => {
   openUrl.mockReset().mockResolvedValue(undefined);
   useMeshStore.setState({ meshes: [mesh], meshesById: new Map([[1, mesh]]), selectedMeshId: 1 });
   useCompanionStore.setState({ task: null, visible: false, starting: false, error: null });
-  useMeshRooms.setState({ rooms: {}, readAt: {}, memberReadAt: {} });
+  useMeshRooms.setState({ rooms: {}, readAt: {}, memberReadAt: {}, pullRequestScope: {} });
   updateComposer(1, { draft: '', sending: false, error: '' });
   useUIStore.setState({ viewMode: 'chat', lastNonSingleMode: 'mesh' });
   seedAgentNodes(nodes());

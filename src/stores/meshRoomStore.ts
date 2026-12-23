@@ -31,15 +31,21 @@ const emptyRoom: Room = { messages: [] };
 const storageKey = (meshId: number) => `buildmesh.mesh-chat.v1.${meshId}`;
 const readAtKey = 'buildmesh.mesh-chat.read.v1';
 const memberReadAtKey = 'buildmesh.mesh-chat.member-read.v1';
+const pullRequestScopeKey = 'buildmesh.mesh-chat.pull-request-scope.v1';
 
-function readNumberRecord(key: string): Record<number, number> {
+export type PullRequestScope = 'mesh' | 'repository';
+
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isPullRequestScope = (value: unknown): value is PullRequestScope => value === 'mesh' || value === 'repository';
+
+function readMeshRecord<T>(key: string, accepts: (value: unknown) => value is T): Record<number, T> {
   try {
     const parsed = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const record: Record<number, number> = {};
+    const record: Record<number, T> = {};
     for (const [id, value] of Object.entries(parsed)) {
       const meshId = Number(id);
-      if (Number.isInteger(meshId) && typeof value === 'number' && Number.isFinite(value)) record[meshId] = value;
+      if (Number.isInteger(meshId) && accepts(value)) record[meshId] = value;
     }
     return record;
   } catch {
@@ -85,10 +91,12 @@ export const useMeshRooms = create<{
   rooms: Record<number, Room>;
   readAt: Record<number, number>;
   memberReadAt: Record<number, Record<string, number>>;
+  pullRequestScope: Record<number, PullRequestScope>;
 }>(() => ({
   rooms: {},
-  readAt: readNumberRecord(readAtKey),
+  readAt: readMeshRecord(readAtKey, isTime),
   memberReadAt: readMemberReadAt(),
+  pullRequestScope: readMeshRecord(pullRequestScopeKey, isPullRequestScope),
 }));
 
 export function markRoomRead(meshId: number, at: number = Date.now()): void {
@@ -111,7 +119,7 @@ function adoptSharedReadCursors(): void {
 }
 
 async function moveLegacyReadCursors(): Promise<void> {
-  const legacy = Object.entries(readNumberRecord(readAtKey));
+  const legacy = Object.entries(readMeshRecord(readAtKey, isTime));
   const stored = await Promise.all(legacy.map(([id, at]) => markChannelRead(Number(id), at)));
   if (!stored.every(Boolean)) return;
   try {
@@ -162,6 +170,16 @@ export function seedMemberReads(meshId: number, keys: string[], at: number | und
   useMeshRooms.setState({ memberReadAt });
   try {
     localStorage.setItem(memberReadAtKey, JSON.stringify(memberReadAt));
+  } catch {
+    return;
+  }
+}
+
+export function setPullRequestScope(meshId: number, scope: PullRequestScope): void {
+  const pullRequestScope = { ...useMeshRooms.getState().pullRequestScope, [meshId]: scope };
+  useMeshRooms.setState({ pullRequestScope });
+  try {
+    localStorage.setItem(pullRequestScopeKey, JSON.stringify(pullRequestScope));
   } catch {
     return;
   }
@@ -420,6 +438,9 @@ export function watchMeshRooms() {
       const memberReadAt = { ...useMeshRooms.getState().memberReadAt };
       delete memberReadAt[mesh.id];
       useMeshRooms.setState({ memberReadAt });
+      const pullRequestScope = { ...useMeshRooms.getState().pullRequestScope };
+      delete pullRequestScope[mesh.id];
+      useMeshRooms.setState({ pullRequestScope });
       chains.delete(mesh.id);
       loads.delete(mesh.id);
       failedLoads.delete(mesh.id);
@@ -428,6 +449,7 @@ export function watchMeshRooms() {
       try {
         localStorage.removeItem(storageKey(mesh.id));
         localStorage.setItem(memberReadAtKey, JSON.stringify(memberReadAt));
+        localStorage.setItem(pullRequestScopeKey, JSON.stringify(pullRequestScope));
       } catch { continue; }
     }
   });
