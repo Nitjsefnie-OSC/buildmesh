@@ -31,6 +31,8 @@ describe("mobile ChangesScreen status badges", () => {
       { path: "deleted.ts", status: "deleted", additions: 0, deletions: 8 },
       { path: "renamed.ts", status: "renamed", additions: 1, deletions: 1 },
       { path: "untracked.ts", status: "untracked", additions: 20, deletions: 0 },
+      { path: "logo.png", status: "untracked", additions: 0, deletions: 0, binary: true },
+      { path: "latest", status: "added", additions: 1, deletions: 0, symlink: true },
     ];
 
     vi.stubGlobal(
@@ -111,6 +113,9 @@ describe("mobile ChangesScreen status badges", () => {
     expect(untrackedBadge?.textContent).toBe("?");
     expect(untrackedBadge?.style.color).toBe("var(--text-faint)");
     expect(untrackedBadge?.style.background).toBe("var(--surface-3)");
+    expect(untrackedButton.textContent).toBe("?untracked.ts");
+    expect(screen.getByTestId("changes-file-logo.png").textContent).toBe("?logo.pngbinary");
+    expect(screen.getByTestId("changes-file-latest").textContent).toBe("Alatestsymlink");
   });
 
   it("discloses the changed-file window when the desktop counted more files than it sent", async () => {

@@ -137,6 +137,20 @@ describe('WorktreeCloseDialog (#643)', () => {
     expect(screen.getByText('-1')).toBeTruthy();
   });
 
+  it('labels untracked, binary and symlink files', () => {
+    changed.files = [
+      { path: 'loose.md', status: 'untracked', additions: 3, deletions: 0 },
+      { path: 'logo.png', status: 'untracked', additions: 0, deletions: 0, binary: true },
+      { path: 'latest', status: 'added', additions: 1, deletions: 0, symlink: true },
+    ];
+    useWorktreeClosePromptStore.getState().request('occluded-node', SAFETY);
+
+    render(<WorktreeCloseDialog />);
+
+    const rows = changed.files.map((file) => screen.getByTitle(file.path).textContent);
+    expect(rows).toEqual(['?loose.md+3-0', '?logo.pngbinary', 'Alatestsymlink']);
+  });
+
   it('says which window of changed files it shows when the list is capped', () => {
     changed.files = [
       { path: 'src/app.ts', status: 'modified', additions: 3, deletions: 1 },

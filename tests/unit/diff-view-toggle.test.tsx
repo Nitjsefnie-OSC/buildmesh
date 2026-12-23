@@ -322,11 +322,58 @@ describe('Diff view toggle (issue #1374)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stage File' }));
     await waitFor(() => {
       expect(toastSpy).toHaveBeenCalledWith(
-        'DiffOverlay',
+        'Review',
         expect.stringContaining('Stage failed'),
         'error',
       );
     });
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Stage File', 'stage_file', 'Staged src/app.ts'],
+    ['Revert File', 'revert_file', 'Reverted src/app.ts to HEAD'],
+  ])('%s confirms the path it ran on, also after the overlay moved on', async (button, command, message) => {
+    let finish: () => void = () => {};
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === command) return new Promise<void>((resolve) => { finish = resolve; });
+      if (cmd === 'diff_node_file_against_base') return Promise.resolve(DIFF);
+      if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(CHANGED_FILES));
+      return Promise.resolve({});
+    });
+    const toastSpy = vi.fn();
+    useToastStore.setState({ toasts: [], addToast: toastSpy });
+    const { rerender } = render(<CenterDiffOverlay diff={BASE_CTX} />);
+    await screen.findByTestId('diff-quick-actions');
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    if (command === 'revert_file') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Revert' }));
+    }
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith(command, expect.anything()));
+    expect(toastSpy).not.toHaveBeenCalled();
+
+    rerender(<CenterDiffOverlay diff={{ ...BASE_CTX, filePath: 'src/new.ts' }} />);
+    finish();
+
+    await waitFor(() => expect(toastSpy.mock.calls).toEqual([['Review', message, 'success']]));
+  });
+
+  it('revert_file failure surfaces as a toast and confirms nothing', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'revert_file') return Promise.reject('boom: index locked');
+      if (cmd === 'diff_node_file_against_base') return Promise.resolve(DIFF);
+      if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(CHANGED_FILES));
+      return Promise.resolve({});
+    });
+    const toastSpy = vi.fn();
+    useToastStore.setState({ toasts: [], addToast: toastSpy });
+    render(<CenterDiffOverlay diff={BASE_CTX} />);
+    await screen.findByTestId('diff-quick-actions');
+    fireEvent.click(screen.getByRole('button', { name: 'Revert File' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(toastSpy.mock.calls).toEqual([
+      ['Review', 'Revert failed for src/app.ts: boom: index locked', 'error'],
+    ]));
   });
 
   it('copy_diff writes the unified diff text to the clipboard', async () => {

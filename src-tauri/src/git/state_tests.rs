@@ -157,14 +157,8 @@ fn the_two_changed_file_views_agree_on_line_counts() {
     assert_eq!(status_counts.get("untracked.txt"), Some(&(1, 0)));
 }
 
-///
-/// The status walk reports a new file as "added" whatever the index says,
-/// while the diff walk distinguishes a staged addition from a loose file.
-/// The line counts still agree — that is what the shared implementation
-/// guarantees — but the labels are each view's own vocabulary, and the UI
-/// shows them as they are.
 #[test]
-fn the_two_views_keep_their_own_label_for_an_untracked_file() {
+fn the_two_views_give_an_untracked_file_the_same_label() {
     let td = mixed_change_set();
     let path = td.path().to_str().unwrap();
 
@@ -182,7 +176,7 @@ fn the_two_views_keep_their_own_label_for_an_untracked_file() {
         .find(|entry| entry.path == "untracked.txt")
         .map(|entry| entry.status.as_str());
 
-    assert_eq!(status_label, Some("added"));
+    assert_eq!(status_label, Some("untracked"));
     assert_eq!(change_label, Some("untracked"));
 }
 

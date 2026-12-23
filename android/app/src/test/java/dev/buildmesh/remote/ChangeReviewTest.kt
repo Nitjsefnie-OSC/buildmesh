@@ -57,6 +57,21 @@ class ChangeReviewTest {
         assertEquals(1, deriveReview(window.files).readingFiles)
     }
 
+    @Test fun keepsWhetherAFileIsBinaryOrASymlink() {
+        val body = Json.parseToJsonElement(
+            """[
+                {"path":"loose.md","status":"untracked","additions":3,"deletions":0},
+                {"path":"logo.png","status":"deleted","additions":0,"deletions":0,"binary":true},
+                {"path":"latest","status":"added","additions":1,"deletions":0,"symlink":true}
+            ]"""
+        )
+
+        val rows = parseChangesWindow(body, Headers.Builder().build()).files.map { it.toString() }
+
+        assertEquals(listOf(false, true, false), rows.map { "binary=true" in it })
+        assertEquals(listOf(false, false, true), rows.map { "symlink=true" in it })
+    }
+
     @Test fun groupsOrderSourceTestsBeforeCollapsedMechanicalGroups() {
         val files = listOf(
             ReviewFile("package-lock.json", "modified", 90, 1, "lockfile", "dependency lockfile"),

@@ -122,6 +122,36 @@ describe('FileTree git status reconciliation', () => {
     expect(row.textContent).toContain('M');
   });
 
+  it.each([
+    [{ status: 'untracked' }, '?', 'Untracked'],
+    [{ status: 'untracked', binary: true }, '?', 'Untracked, binary'],
+    [{ status: 'added', symlink: true }, 'A', 'Added, symlink'],
+  ])('names a file marked %o in the tooltip of its letter', async (file, letter, title) => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, path: `/repo-${title}`, children: [
+        { name: 'logo', path: `/repo-${title}/logo`, is_dir: false, children: [] },
+      ] });
+      if (cmd === 'get_git_status') {
+        return Promise.resolve(changedFileList([{ path: 'logo', additions: 0, deletions: 0, ...file }]));
+      }
+      return Promise.resolve({});
+    });
+    render(
+      <FileTree
+        rootPath={`/repo-${title}`}
+        showGitStatus={true}
+        onChangedFileSelect={noop}
+        onUnchangedFileSelect={noop}
+        selectedFile={null}
+        onFileSelect={noop}
+      />
+    );
+
+    const row = await screen.findByRole('treeitem', { name: /logo/ });
+    const mark = Array.from(row.querySelectorAll('[title]')).at(-1);
+    expect([mark?.textContent, mark?.getAttribute('title')]).toEqual([letter, title]);
+  });
+
   it('loads the diff using the repo-relative path, not the absolute node path', async () => {
     const onChangedFileSelect = vi.fn();
     render(

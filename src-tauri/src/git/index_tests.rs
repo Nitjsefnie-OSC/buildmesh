@@ -133,3 +133,115 @@ fn stage_path_refuses_a_path_that_escapes_the_repository() {
         "the error must name the escape, got {error}"
     );
 }
+
+#[test]
+fn stage_path_reports_a_file_git_does_not_know() {
+    let (_dir, path) = repo_with_commit();
+
+    assert!(stage_path(&path, "missing.txt").is_err());
+}
+
+#[test]
+fn stage_path_accepts_a_deletion_that_is_already_staged() {
+    let (dir, path) = repo_with_commit();
+    fs::remove_file(dir.path().join("f.txt")).expect("remove");
+
+    stage_path(&path, "f.txt").expect("stage deletion");
+    stage_path(&path, "f.txt").expect("stage it again");
+}
+
+#[test]
+fn revert_path_leaves_other_files_that_match_the_name_as_a_pattern() {
+    let dir = TestDir::new("git_index_pattern");
+    init_repo_with_commit(dir.path(), &[("a[b].txt", "one\n"), ("ab.txt", "one\n")]);
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::write(dir.path().join("a[b].txt"), "two\n").expect("write");
+    fs::write(dir.path().join("ab.txt"), "two\n").expect("write");
+
+    revert_path(&path, "a[b].txt").expect("revert");
+
+    let content = |name: &str| fs::read_to_string(dir.path().join(name)).expect("read");
+    assert_eq!(content("a[b].txt"), "one\n");
+    assert_eq!(content("ab.txt"), "two\n");
+}
+
+#[test]
+fn revert_path_reports_a_staged_file_it_could_not_unstage() {
+    let (dir, path) = repo_with_commit();
+    fs::write(dir.path().join("loose.txt"), "x\n").expect("write");
+    fs::write(dir.path().join("new.txt"), "x\n").expect("write");
+    stage_path(&path, "new.txt").expect("stage");
+    fs::write(dir.path().join(".git/index.lock"), "").expect("lock");
+
+    assert!(revert_path(&path, "new.txt").is_err());
+    assert!(
+        dir.path().join("new.txt").exists(),
+        "a failed revert must leave the file in place"
+    );
+    revert_path(&path, "loose.txt").expect("an untracked file needs no index write");
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_and_revert_act_on_a_dangling_symlink_itself() {
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = repo_with_commit();
+    let indexed = |name: &str| {
+        let repo = Repository::open(dir.path()).expect("reopen repo");
+        let entry = repo
+            .index()
+            .expect("index")
+            .get_path(Path::new(name), 0)
+            .map(|entry| (entry.mode, entry.id));
+        entry.map(|(mode, id)| {
+            let target = repo.find_blob(id).expect("blob").content().to_vec();
+            (mode, String::from_utf8(target).expect("utf-8"))
+        })
+    };
+    let on_disk = |name: &str| fs::symlink_metadata(dir.path().join(name)).is_ok();
+
+    symlink("nowhere", dir.path().join("untracked")).expect("link");
+    revert_path(&path, "untracked").expect("revert");
+    assert!(!on_disk("untracked"), "an untracked link must be removed");
+
+    symlink("nowhere", dir.path().join("new")).expect("link");
+    stage_path(&path, "new").expect("stage");
+    assert_eq!(indexed("new"), Some((0o120000, "nowhere".to_string())));
+    revert_path(&path, "new").expect("revert");
+    assert!(!on_disk("new"), "a staged link must be removed");
+    assert_eq!(indexed("new"), None);
+
+    fs::remove_file(dir.path().join("f.txt")).expect("remove");
+    symlink("nowhere", dir.path().join("f.txt")).expect("link");
+    stage_path(&path, "f.txt").expect("stage");
+    assert_eq!(indexed("f.txt"), Some((0o120000, "nowhere".to_string())));
+    revert_path(&path, "f.txt").expect("revert");
+    assert!(
+        !fs::symlink_metadata(dir.path().join("f.txt"))
+            .expect("restored file")
+            .file_type()
+            .is_symlink(),
+        "the committed file must replace the link"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("f.txt")).expect("read"),
+        "one\n"
+    );
+    assert_eq!(indexed("f.txt"), Some((0o100644, "one\n".to_string())));
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_and_revert_refuse_a_symlink_that_leaves_the_repository() {
+    let (dir, path) = repo_with_commit();
+    let outside = TestDir::new("git_index_outside");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("link");
+
+    for result in [stage_path(&path, "link"), revert_path(&path, "link")] {
+        assert!(result
+            .expect_err("must refuse")
+            .contains("escapes repository"));
+    }
+    assert!(fs::symlink_metadata(dir.path().join("link")).is_ok());
+}
