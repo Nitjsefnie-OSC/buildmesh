@@ -424,3 +424,9 @@ fn a_fast_remote_exit_is_a_failure_only_without_a_session() {
         PostExitAction::LeaveStatusAlone
     );
 }
+
+#[test]
+fn only_a_resume_launch_blames_an_expired_session() {
+    assert!(early_exit_reason(true).contains("session may have expired"));
+    assert!(!early_exit_reason(false).contains("session"));
+}
