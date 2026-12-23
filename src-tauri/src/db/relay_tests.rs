@@ -219,6 +219,23 @@ fn relay_unread_counts_incoming_rows_after_the_cursor_and_nothing_before_one_exi
 }
 
 #[test]
+fn github_activity_is_never_unread_and_never_a_milestone() {
+    let _db = isolated();
+    advance_read_cursor(RELAY_SCOPE, 100).unwrap();
+    for (id, category) in [
+        ("issue-opened", RelayCategory::IssueOpened),
+        ("issue-closed", RelayCategory::IssueClosed),
+        ("pr-opened", RelayCategory::PrOpened),
+        ("pr-closed", RelayCategory::PrClosed),
+    ] {
+        record_relay_message(&entry(id, 300, category, Some(1)), false).unwrap();
+    }
+    assert_eq!(list_relay_messages(0, 10).unwrap().0.len(), 4);
+    assert_eq!(relay_unread_count().unwrap(), 0);
+    assert!(recent_relay_milestones(10).unwrap().is_empty());
+}
+
+#[test]
 fn channel_unread_is_counted_on_the_server_for_every_mesh_with_a_cursor() {
     let _db = isolated();
     let mut status = message("status/7/2026-12-19T10:00:00Z/running", 300);

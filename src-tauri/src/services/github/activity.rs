@@ -1,8 +1,8 @@
-use reqwest::header::{ACCEPT, AUTHORIZATION, ETAG, IF_NONE_MATCH, USER_AGENT};
+use reqwest::header::{ACCEPT, AUTHORIZATION, ETAG, IF_NONE_MATCH, LINK, USER_AGENT};
 use reqwest::StatusCode;
 use serde::Deserialize;
 
-use super::pagination::{DEFAULT_MAX_PAGES, DEFAULT_PER_PAGE};
+use super::pagination::{next_page_url, DEFAULT_MAX_PAGES, DEFAULT_PER_PAGE};
 use super::sync::{is_rate_limit_body, rest_failure, GitHubClient, GitHubError};
 
 const ROLL_WINDOW_AFTER: usize = 20;
@@ -91,12 +91,24 @@ impl GitHubClient {
         let mut since = cursor.since.clone();
         let mut fresh: Vec<RepoItem> = Vec::new();
         let mut seen = cursor.seen.clone();
+        let mut linked: Option<String> = None;
         for page in 0..DEFAULT_MAX_PAGES {
+            if self.is_cancelled() {
+                if page == 0 {
+                    return Ok(RepoActivity::Unchanged);
+                }
+                linked = None;
+                break;
+            }
+            let same_second = linked.is_some();
+            let url = linked.take().unwrap_or_else(|| {
+                self.rest_url(&format!(
+                    "/repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page={DEFAULT_PER_PAGE}&since={since}"
+                ))
+            });
             let mut request = self
                 .client
-                .get(self.rest_url(&format!(
-                    "/repos/{owner}/{repo}/issues?state=all&sort=updated&direction=asc&per_page={DEFAULT_PER_PAGE}&since={since}"
-                )))
+                .get(url)
                 .header(AUTHORIZATION, format!("Bearer {}", self.token))
                 .header(USER_AGENT, "buildmesh")
                 .header(ACCEPT, "application/vnd.github+json");
@@ -124,24 +136,41 @@ impl GitHubClient {
                 .get(ETAG)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_string);
+            let link = response
+                .headers()
+                .get(LINK)
+                .and_then(|value| value.to_str().ok())
+                .and_then(next_page_url);
             let items: Vec<RepoItem> = response.json()?;
             fresh.extend(items.iter().filter(|item| !seen.contains(item)).cloned());
-            let last = items.last().map(|item| item.updated_at.clone());
+            let last = items
+                .last()
+                .map_or_else(|| since.clone(), |item| item.updated_at.clone());
             let count = items.len();
+            let full = count >= DEFAULT_PER_PAGE;
             seen = items;
-            match last {
-                Some(last) if count >= DEFAULT_PER_PAGE => since = window_after(&since, &last),
-                Some(last) if count > ROLL_WINDOW_AFTER && last > since => {
-                    since = last;
-                    break;
-                }
-                _ => {
-                    return Ok(RepoActivity::Changed {
-                        fresh,
-                        next: ActivityCursor { since, etag, seen },
-                    });
-                }
+            if full && last > since {
+                since = last;
+            } else if full && link.is_some() {
+                linked = link;
+            } else if full || same_second || (count > ROLL_WINDOW_AFTER && last > since) {
+                since = window_after(&since, &last);
+                break;
+            } else {
+                return Ok(RepoActivity::Changed {
+                    fresh,
+                    next: ActivityCursor { since, etag, seen },
+                });
             }
+        }
+        if linked.is_some() && since == cursor.since {
+            tracing::warn!(
+                owner,
+                repo,
+                since,
+                "More items changed in one second than one check reads"
+            );
+            since = window_after(&since, &since);
         }
         Ok(RepoActivity::Changed {
             fresh,

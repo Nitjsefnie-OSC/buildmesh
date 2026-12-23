@@ -42,6 +42,7 @@ struct Scripted {
     calls: RefCell<Vec<String>>,
     pulls_fail: bool,
     cloud_lags: bool,
+    cloud_fails: bool,
     states: HashMap<i64, PullRequestMergeState>,
 }
 
@@ -95,8 +96,15 @@ impl RepoSource for Scripted {
         })
     }
 
+    fn cloud_started(&self, node: &AgentNode) -> bool {
+        node.name != "cloud-new"
+    }
+
     fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String> {
         self.calls.borrow_mut().push("cloud".to_string());
+        if self.cloud_fails {
+            return Err("offline".to_string());
+        }
         Ok(self.local_branch(node).filter(|_| !self.cloud_lags))
     }
 }
@@ -398,6 +406,8 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         open: None,
         cloud: HashMap::new(),
         awaiting_feed: false,
+        cloud_failed: false,
+        retries_left: IDLE_RETRIES,
         closed: HashSet::new(),
         unsettled: false,
         answered: HashSet::new(),
@@ -583,4 +593,138 @@ fn cards_github_says_are_open_are_each_looked_up_once() {
     assert_eq!(source.calls(), ["activity", "state 16", "state 17"]);
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
     assert_eq!(source.calls(), ["activity"]);
+}
+
+#[test]
+fn a_turn_end_whose_check_failed_is_still_asked_for_at_the_next_check() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let repo = || Some(("acme".to_string(), "demo".to_string()));
+    let watch = || RepoWatch {
+        cursor: ActivityCursor::starting_at(ms(NOW)),
+        open: None,
+        cloud: HashMap::new(),
+        awaiting_feed: false,
+        cloud_failed: false,
+        retries_left: IDLE_RETRIES,
+        closed: HashSet::new(),
+        unsettled: false,
+        answered: HashSet::new(),
+    };
+    let asked = RefCell::new(Vec::new());
+    let seen = |_: Repo, _: Option<&RepoWatch>, was_asked: bool| {
+        asked.borrow_mut().push(was_asked);
+        Ok(watch())
+    };
+    let mut watches = RepoWatches::default();
+    watches.check_with(mesh_id, |_| Ok(None), seen).unwrap();
+
+    watches.ask(mesh_id);
+    let unread = |_: &str| Err("the folder could not be read".to_string());
+    assert!(watches.check_with(mesh_id, unread, seen).is_err());
+    let offline = |_: Repo, _: Option<&RepoWatch>, _: bool| Err("offline".to_string());
+    assert!(watches
+        .check_with(mesh_id, |_| Ok(repo()), offline)
+        .is_err());
+    assert!(asked.borrow().is_empty());
+
+    watches.check_with(mesh_id, |_| Ok(repo()), seen).unwrap();
+    let not_again = |_: &str| panic!("an unasked check resolved the folder again");
+    watches.check_with(mesh_id, not_again, seen).unwrap();
+    assert_eq!(asked.into_inner(), [true, false]);
+}
+
+#[test]
+fn a_cloud_lookup_that_failed_at_the_turn_end_is_made_again_for_an_idle_node() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "cloud-fix", SessionStatus::Idle);
+    let mut source = Scripted::new(vec![
+        changed(vec![new_pull()]),
+        RepoActivity::Unchanged,
+        RepoActivity::Unchanged,
+    ]);
+    source.open = vec![open_pull(5, "cloud-fix")];
+    source.cloud_fails = true;
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, true, ms(NOW)).unwrap();
+    assert!(room_ids(mesh_id).is_empty());
+    source.calls();
+    source.cloud_fails = false;
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "cloud", "open"]);
+    assert_eq!(room_ids(mesh_id).len(), 1);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+}
+
+#[test]
+fn a_feed_retry_outlasts_a_check_where_the_list_was_unavailable() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "cloud-fix", SessionStatus::Idle);
+    let mut source = Scripted::new(vec![
+        changed(vec![new_pull()]),
+        RepoActivity::Unavailable,
+        RepoActivity::Unchanged,
+    ]);
+    source.open = vec![open_pull(5, "cloud-fix")];
+    source.cloud_lags = true;
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, true, ms(NOW)).unwrap();
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    source.cloud_lags = false;
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(room_ids(mesh_id).len(), 1);
+}
+
+#[test]
+fn an_idle_mesh_stops_retrying_a_cloud_lookup_that_never_answers() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "cloud-fix", SessionStatus::Idle);
+    for (fails, activity) in [
+        (true, RepoActivity::Unchanged),
+        (false, RepoActivity::Unavailable),
+    ] {
+        let mut replies = vec![changed(vec![new_pull()])];
+        replies.extend(vec![activity; 5]);
+        let mut source = Scripted::new(replies);
+        source.cloud_fails = fails;
+        source.cloud_lags = !fails;
+
+        let mut watch = check_repo(&Stored, &source, mesh_id, None, true, ms(NOW)).unwrap();
+        assert_eq!(source.calls(), ["activity", "cloud"]);
+        for _ in 0..IDLE_RETRIES {
+            watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+            assert_eq!(source.calls(), ["activity", "cloud"]);
+        }
+        for _ in 0..2 {
+            watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+            assert_eq!(source.calls(), ["activity"]);
+        }
+    }
+}
+
+#[test]
+fn a_cloud_session_that_has_not_started_leaves_nothing_to_retry() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "cloud-new", SessionStatus::Idle);
+    let source = Scripted::new(vec![RepoActivity::Unchanged]);
+    let watch = check_repo(&Stored, &source, mesh_id, None, true, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    assert!(!watch.cloud_failed);
+}
+
+#[test]
+fn an_unreadable_folder_falls_back_to_the_repository_it_had() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let mut watches = RepoWatches::default();
+    let repo = ("acme".to_string(), "demo".to_string());
+    let found = watches.repo(mesh_id, true, |_| Ok(Some(repo.clone())));
+    assert_eq!(found, Ok(Some(repo.clone())));
+    let kept = watches.repo(mesh_id, true, |_| Err("unreadable".to_string()));
+    assert_eq!(kept, Ok(Some(repo)));
 }

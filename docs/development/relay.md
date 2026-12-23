@@ -121,6 +121,18 @@ the last `ETag`. GitHub answers 304 when nothing changed, and a 304 does not cou
 against the rate limit. `ActivityCursor` keeps `since` fixed so that the `ETag`
 stays valid, and moves it once the window holds more than 20 items.
 
+This read does not use the shared walk in `github/pagination.rs`, on purpose. That
+walk has no conditional request, and its pages shift when an item is updated
+during the read, because the list is ordered by update time. `repo_activity` moves
+`since` to the last item's time after a full page instead. When a full page falls
+in one second, `since` cannot move, so it follows `rel="next"` with the shared
+parser. It stops at the same ten pages and checks for cancellation before each
+request. Work left over is not reported as incomplete: the cursor resumes from it
+at the next check. Two gaps remain. A single second with more changes than ten pages
+hold loses the rest of that second, which is logged. An item can also be missed when
+more than a page of items share one second and that second is still changing while
+it is read.
+
 | Result | Further requests |
 |---|---|
 | Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
@@ -131,7 +143,10 @@ stays valid, and moves it once the window holds more than 20 items.
 The list also decides which pull requests are closed: an open feed that still names
 one cannot open its card again, and a re-opening in the list can.
 
-The cursor is held in memory and advances only after the rows are stored. The
+The cursor is held in memory and advances only after the rows are stored. A turn-end
+check that fails is made again as a turn-end check at the next sweep, and a cloud
+lookup that fails is made again at the next check. A Mesh with no live node retries
+at most three times, until a turn ends or a pull request changes. The
 first check after a start goes back 72 hours (`ACTIVITY_BACKFILL_MS`). Two Meshes on
 one repository each write their own rows. The sweep reuses the repository it
 resolved before, so it does not open an idle Mesh's folder again; a turn that

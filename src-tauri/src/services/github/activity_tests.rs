@@ -6,6 +6,7 @@ type Reply = (&'static str, Option<&'static str>, String);
 fn serve(replies: Vec<Reply>) -> (GitHubClient, std::thread::JoinHandle<Vec<String>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
+    let origin = base.clone();
     let served = std::thread::spawn(move || {
         replies
             .into_iter()
@@ -21,7 +22,9 @@ fn serve(replies: Vec<Reply>) -> (GitHubClient, std::thread::JoinHandle<Vec<Stri
                     }
                     request.push_str(&line);
                 }
-                let etag = etag.map_or(String::new(), |etag| format!("ETag: {etag}\r\n"));
+                let etag = etag.map_or(String::new(), |etag| {
+                    format!("ETag: {}\r\n", etag.replace("{base}", &origin))
+                });
                 write!(
                     socket,
                     "HTTP/1.1 {status}\r\n{etag}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -138,6 +141,66 @@ fn a_page_of_changes_in_one_second_still_moves_forward() {
     assert_eq!(
         window_after("2026-12-14T09:00:00Z", "2026-12-14T09:00:00Z"),
         "2026-12-14T09:00:01Z"
+    );
+}
+
+#[test]
+fn more_than_a_page_of_changes_in_one_second_are_all_read() {
+    const BULK: &str = "2026-12-14T09:00:00Z";
+    let page = |numbers: std::ops::RangeInclusive<i64>| -> String {
+        body(&numbers.map(|number| item(number, BULK)).collect::<Vec<_>>())
+    };
+    let next = "\"a\"\r\nLink: <{base}/issues?since=2026-12-14T09:00:00Z&page=2>; rel=\"next\"";
+    let (client, served) = serve(vec![
+        ("200 OK", Some(next), page(1..=100)),
+        ("200 OK", Some(next), page(1..=100)),
+        ("200 OK", Some("\"b\""), page(101..=130)),
+    ]);
+
+    let (fresh, cursor) = changed(client.repo_activity("acme", "demo", &start()).unwrap());
+
+    assert_eq!(fresh, (1..=130).collect::<Vec<i64>>());
+    assert_eq!(cursor.since, "2026-12-14T09:00:01Z");
+    assert_eq!(cursor.etag, None);
+    let requests = served.join().unwrap();
+    assert!(requests[1].contains(&format!("since={BULK} ")));
+    assert!(requests[2].starts_with("GET /issues?since=2026-12-14T09:00:00Z&page=2 "));
+}
+
+#[test]
+fn a_cap_reached_inside_a_second_resumes_there_and_only_a_stuck_second_is_skipped() {
+    const NEXT: &str = "\"a\"\r\nLink: <{base}/issues?page=2>; rel=\"next\"";
+    let page = |updated_at: &str| {
+        body(
+            &(1..=100)
+                .map(|number| item(number, updated_at))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let bulk = "2026-12-14T09:09:00Z";
+    let mut replies: Vec<Reply> = (1..=9)
+        .map(|minute| {
+            let at = format!("2026-12-14T09:{minute:02}:00Z");
+            ("200 OK", Some(NEXT), page(&at))
+        })
+        .collect();
+    replies.extend((0..11).map(|_| ("200 OK", Some(NEXT), page(bulk))));
+    let (client, served) = serve(replies);
+
+    let (_, resumed) = changed(client.repo_activity("acme", "demo", &start()).unwrap());
+    assert_eq!(resumed.since, bulk);
+    let (_, skipped) = changed(client.repo_activity("acme", "demo", &resumed).unwrap());
+    assert_eq!(skipped.since, "2026-12-14T09:09:01Z");
+    assert_eq!(served.join().unwrap().len(), 20);
+}
+
+#[test]
+fn a_cancelled_check_sends_nothing_and_keeps_its_place() {
+    let client = GitHubClient::for_test("http://127.0.0.1:9", "fake").unwrap();
+    client.cancel();
+    assert_eq!(
+        client.repo_activity("acme", "demo", &start()).unwrap(),
+        RepoActivity::Unchanged
     );
 }
 

@@ -21,6 +21,8 @@ use crate::services::{relay, relay_rollup};
 #[path = "repo_activity_tests.rs"]
 mod tests;
 
+const IDLE_RETRIES: u8 = 3;
+
 type Repo = (String, String);
 
 pub(crate) trait RelayWriter: RoomWriter {
@@ -39,6 +41,7 @@ pub(crate) trait RepoSource {
     fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String>;
     fn is_cloud(&self, node: &AgentNode) -> bool;
     fn local_branch(&self, node: &AgentNode) -> Option<Branch>;
+    fn cloud_started(&self, node: &AgentNode) -> bool;
     fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String>;
 }
 
@@ -78,6 +81,10 @@ impl RepoSource for GitHubSource {
         })
     }
 
+    fn cloud_started(&self, node: &AgentNode) -> bool {
+        crate::services::claude_cloud::pull_requests::cloud_session_of(node).is_some()
+    }
+
     fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String> {
         use crate::services::claude_cloud::pull_requests;
         let session =
@@ -105,6 +112,8 @@ pub(crate) struct RepoWatch {
     open: Option<Vec<GitHubPullRequest>>,
     cloud: HashMap<i64, Option<Branch>>,
     awaiting_feed: bool,
+    cloud_failed: bool,
+    retries_left: u8,
     closed: HashSet<i64>,
     unsettled: bool,
     answered: HashSet<i64>,
@@ -122,12 +131,23 @@ impl RepoWatches {
         self.asked.insert(mesh_id);
     }
 
-    fn repo(&mut self, mesh_id: i64, asked: bool) -> Result<Option<Repo>, String> {
+    fn repo(
+        &mut self,
+        mesh_id: i64,
+        asked: bool,
+        resolve: impl Fn(&str) -> Result<Option<Repo>, String>,
+    ) -> Result<Option<Repo>, String> {
         if let Some(known) = self.repos.get(&mesh_id).filter(|_| !asked) {
             return Ok(known.clone());
         }
         let mesh = db::get_mesh_by_id(mesh_id).map_err(|error| error.to_string())?;
-        let repo = repository::resolve_owner_repo(&mesh.path)?;
+        let repo = match resolve(&mesh.path) {
+            Ok(repo) => repo,
+            Err(error) => match self.repos.get(&mesh_id) {
+                Some(Some(known)) => return Ok(Some(known.clone())),
+                _ => return Err(error),
+            },
+        };
         if self.repos.insert(mesh_id, repo.clone()) != Some(repo.clone()) {
             self.watches.remove(&mesh_id);
         }
@@ -135,18 +155,32 @@ impl RepoWatches {
     }
 
     pub(crate) fn check(&mut self, writer: &dyn RelayWriter, mesh_id: i64) -> Result<(), String> {
-        let asked = self.asked.remove(&mesh_id);
-        let Some(repo) = self.repo(mesh_id, asked)? else {
-            return Ok(());
-        };
-        let source = GitHubSource {
+        self.check_with(
             mesh_id,
-            repo,
-            client: GitHubClient::new().map_err(|error| error.to_string())?,
-        };
-        let known = self.watches.get(&mesh_id);
-        let next = check_repo(writer, &source, mesh_id, known, asked, now_ms())?;
-        self.watches.insert(mesh_id, next);
+            repository::resolve_owner_repo,
+            |repo, known, asked| {
+                let source = GitHubSource {
+                    mesh_id,
+                    repo,
+                    client: GitHubClient::new().map_err(|error| error.to_string())?,
+                };
+                check_repo(writer, &source, mesh_id, known, asked, now_ms())
+            },
+        )
+    }
+
+    fn check_with(
+        &mut self,
+        mesh_id: i64,
+        resolve: impl Fn(&str) -> Result<Option<Repo>, String>,
+        check: impl Fn(Repo, Option<&RepoWatch>, bool) -> Result<RepoWatch, String>,
+    ) -> Result<(), String> {
+        let asked = self.asked.contains(&mesh_id);
+        if let Some(repo) = self.repo(mesh_id, asked, resolve)? {
+            let next = check(repo, self.watches.get(&mesh_id), asked)?;
+            self.watches.insert(mesh_id, next);
+        }
+        self.asked.remove(&mesh_id);
         Ok(())
     }
 }
@@ -181,7 +215,8 @@ pub(crate) fn check_repo(
     let pulls_changed = fresh.iter().any(|item| item.pull_request.is_some());
     let has_card = has_card_like(mesh_id, "pr/")?;
     let awaiting_feed = known.is_some_and(|watch| watch.awaiting_feed);
-    let engaged = active || awaiting_feed || (pulls_changed && has_card);
+    let retry_cloud = known.is_some_and(|watch| watch.cloud_failed);
+    let engaged = active || awaiting_feed || retry_cloud || (pulls_changed && has_card);
 
     let mut closed: Vec<ClosedPullRequest> = fresh.iter().filter_map(closed_pull_request).collect();
     let has_settled_card = known.is_none() && has_card_like(mesh_id, "pr-closed/")?;
@@ -213,6 +248,7 @@ pub(crate) fn check_repo(
         .unwrap_or_default();
     let mut branches = Vec::new();
     let mut unmatched_cloud = false;
+    let mut cloud_failed = false;
     for node in nodes {
         let branch = if !source.is_cloud(&node) {
             (engaged || pulls_changed)
@@ -220,7 +256,7 @@ pub(crate) fn check_repo(
                 .flatten()
         } else if let Some(held) = cloud.get(&node.id) {
             held.clone()
-        } else if engaged {
+        } else if engaged && source.cloud_started(&node) {
             match source.cloud_branch(&node) {
                 Ok(found) => {
                     unmatched_cloud |= found.is_none();
@@ -228,6 +264,7 @@ pub(crate) fn check_repo(
                     found
                 }
                 Err(error) => {
+                    cloud_failed = true;
                     tracing::debug!(node_id = node.id, %error, "Relay skipped a cloud node");
                     None
                 }
@@ -291,11 +328,21 @@ pub(crate) fn check_repo(
                     .as_ref()
                     .is_some_and(|open| !open.iter().any(|pr| pr.number == item.number))
         });
+    let retry_pending = awaiting_feed && !listed && open.is_none();
+    let retries_left = match known {
+        Some(watch) if !active && !pulls_changed => {
+            let retried = awaiting_feed || retry_cloud;
+            watch.retries_left.saturating_sub(u8::from(retried))
+        }
+        _ => IDLE_RETRIES,
+    };
     Ok(RepoWatch {
         cursor: next,
         open,
         cloud,
-        awaiting_feed: lagging,
+        awaiting_feed: lagging || (retry_pending && retries_left > 0),
+        cloud_failed: cloud_failed && retries_left > 0,
+        retries_left,
         closed: closed_numbers,
         unsettled,
         answered,
@@ -441,9 +488,7 @@ fn github_entry(
             } else {
                 RoomPullRequestState::Closed
             },
-            draft: item
-                .draft
-                .filter(|_| category == RelayCategory::PrOpened && item.closed_at.is_none()),
+            draft: item.draft.filter(|_| category == RelayCategory::PrOpened),
         });
     }
     RelayMessage {
