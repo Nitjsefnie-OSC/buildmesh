@@ -293,8 +293,9 @@ function App() {
     const unlisten = listen<ResumeFailedPayload>('resume-failed', (event) => {
       const { node_id: nodeId, error } = event.payload;
       const store = useAgentNodeStore.getState();
-      const name = store.nodesById[nodeId]?.name ?? `Node ${nodeId}`;
-      store.setNodeError(nodeId, error);
+      const node = store.nodesById[nodeId];
+      const name = node?.name ?? `Node ${nodeId}`;
+      if (!node || node.status === 'error') store.setNodeError(nodeId, error);
       addToast(name, error, 'warning');
     });
     return () => { unlisten.then((fn) => fn()); };
