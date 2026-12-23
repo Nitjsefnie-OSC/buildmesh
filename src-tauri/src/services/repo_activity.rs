@@ -10,7 +10,7 @@ use crate::models::{
 use crate::services::github::activity::{ActivityCursor, RepoActivity, RepoItem};
 use crate::services::github::wire::GitHubPullRequest;
 use crate::services::github::{feeds, repository, GitHubClient, PullRequestMergeState};
-use crate::services::mesh_room::{self, now_ms, RoomError};
+use crate::services::mesh_room::{now_ms, RoomError};
 use crate::services::mesh_room_activity::{
     ledger_timestamp_ms, record_pull_requests, settle_unlisted_cards, ClosedPullRequest,
     NodeBranch, RoomWriter, ACTIVITY_BACKFILL_MS,
@@ -107,6 +107,7 @@ pub(crate) struct RepoWatch {
     awaiting_feed: bool,
     closed: HashSet<i64>,
     unsettled: bool,
+    answered: HashSet<i64>,
 }
 
 #[derive(Default)]
@@ -256,14 +257,19 @@ pub(crate) fn check_repo(
         .map_err(String::from)?;
     }
     let mut unsettled = false;
+    let mut answered = known
+        .filter(|_| listed)
+        .map(|watch| watch.answered.clone())
+        .unwrap_or_default();
     if (known.is_none_or(|watch| watch.unsettled) || !listed) && has_card_like(mesh_id, "pr/")? {
         let listed_open = match open.take() {
             Some(held) => held,
             None => open_pulls(source, &closed_numbers)?,
         };
         let lookup = |number| source.pull_state(number);
-        unsettled = !settle_unlisted_cards(writer, mesh_id, &listed_open, lookup, now_ms)
-            .map_err(String::from)?;
+        unsettled =
+            !settle_unlisted_cards(writer, mesh_id, &listed_open, lookup, &mut answered, now_ms)
+                .map_err(String::from)?;
         open = Some(listed_open);
     }
     if !fresh.is_empty() {
@@ -292,6 +298,7 @@ pub(crate) fn check_repo(
         awaiting_feed: lagging,
         closed: closed_numbers,
         unsettled,
+        answered,
     })
 }
 

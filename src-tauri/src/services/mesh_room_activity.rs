@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -639,6 +639,7 @@ pub(crate) fn settle_unlisted_cards(
     mesh_id: i64,
     open: &[GitHubPullRequest],
     lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
+    answered: &mut HashSet<i64>,
     now_ms: i64,
 ) -> Result<bool, RoomError> {
     let mut room = db::list_room_messages(mesh_id).map_err(mesh_room::db_error)?;
@@ -649,6 +650,7 @@ pub(crate) fn settle_unlisted_cards(
         };
         if is_open_card(&message.id, pr.number)
             && !open.iter().any(|listed| listed.number == pr.number)
+            && !answered.contains(&pr.number)
             && !unlisted.iter().any(|known| known.number == pr.number)
         {
             unlisted.push(pr.clone());
@@ -664,6 +666,7 @@ pub(crate) fn settle_unlisted_cards(
                 continue;
             }
         };
+        answered.insert(pr.number);
         if found.state != "closed" {
             continue;
         }

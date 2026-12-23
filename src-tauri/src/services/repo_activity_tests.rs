@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use super::*;
 use crate::db::test_support::isolated;
+use crate::services::mesh_room;
 
 const NOW: &str = "2026-12-14T12:00:00Z";
 
@@ -399,6 +400,7 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         awaiting_feed: false,
         closed: HashSet::new(),
         unsettled: false,
+        answered: HashSet::new(),
     };
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
@@ -485,22 +487,7 @@ fn a_card_no_feed_names_is_looked_up_until_github_answers_and_then_left_alone() 
     let _db = isolated();
     let mesh_id = mesh();
     let node = running_node(mesh_id, "fix-login");
-    let mut card = relay::line(
-        format!("pr/{}/9", node.id),
-        "fix-login",
-        RoomMessageKind::Node,
-        "Pull request #9 is open".to_string(),
-        1,
-    );
-    card.node_id = Some(node.id);
-    card.pr = Some(RoomPullRequest {
-        number: 9,
-        url: "https://github.com/acme/demo/9".to_string(),
-        title: "Item 9".to_string(),
-        state: RoomPullRequestState::Open,
-        draft: Some(false),
-    });
-    db::append_room_message(mesh_id, &card, false, &[]).unwrap();
+    open_card(mesh_id, &node, 9);
     let mut source = Scripted::new(vec![RepoActivity::Unchanged; 3]);
 
     let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
@@ -546,11 +533,54 @@ fn an_open_feed_that_lags_cannot_reopen_a_closed_card_but_a_reopening_does() {
     let opened = format!("pr/{}/5", node.id);
 
     let mut watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
-    assert_eq!(room_ids(mesh_id), [opened.clone()]);
+    assert_eq!(room_ids(mesh_id), [opened.as_str()]);
     for _ in 0..3 {
         watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
         assert_eq!(room_ids(mesh_id), ["pr-closed/5"]);
     }
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
     assert_eq!(room_ids(mesh_id), [opened]);
+}
+
+fn open_card(mesh_id: i64, node: &AgentNode, number: i64) {
+    let mut card = relay::line(
+        format!("pr/{}/{number}", node.id),
+        &node.name,
+        RoomMessageKind::Node,
+        format!("Pull request #{number} is open"),
+        1,
+    );
+    card.node_id = Some(node.id);
+    card.pr = Some(RoomPullRequest {
+        number,
+        url: format!("https://github.com/acme/demo/{number}"),
+        title: format!("Item {number}"),
+        state: RoomPullRequestState::Open,
+        draft: Some(false),
+    });
+    db::append_room_message(mesh_id, &card, false, &[]).unwrap();
+}
+
+#[test]
+fn cards_github_says_are_open_are_each_looked_up_once() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = running_node(mesh_id, "fix-login");
+    let mut source = Scripted::new(vec![RepoActivity::Unchanged; 3]);
+    for number in 11..=17 {
+        open_card(mesh_id, &node, number);
+        let state = PullRequestMergeState {
+            merged: false,
+            state: "open".to_string(),
+            merged_at: None,
+        };
+        source.states.insert(number, state);
+    }
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls().len(), 8);
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "state 16", "state 17"]);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
 }

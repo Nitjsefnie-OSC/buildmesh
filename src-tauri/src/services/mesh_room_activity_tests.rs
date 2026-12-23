@@ -250,7 +250,15 @@ fn record_and_settle(
     let closed: Vec<_> = closed.iter().map(ClosedPullRequest::from).collect();
     let horizon = now_ms - ACTIVITY_BACKFILL_MS;
     record_pull_requests(writer, mesh_id, branches, open, &closed, horizon, now_ms).unwrap();
-    settle_unlisted_cards(writer, mesh_id, open, lookup, now_ms).unwrap()
+    settle_unlisted_cards(
+        writer,
+        mesh_id,
+        open,
+        lookup,
+        &mut Default::default(),
+        now_ms,
+    )
+    .unwrap()
 }
 
 fn merge_state(state: &str, merged_at: Option<&str>) -> PullRequestMergeState {
