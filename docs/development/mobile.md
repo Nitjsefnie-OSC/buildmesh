@@ -398,8 +398,10 @@ The diff route diffs a file against the node's **merge base** with its mesh `bas
 (ADR 0005), never against HEAD, and the copy says so. A hunk-less diff is not
 automatically "no changes": the mobile client consumes the generated `FileDiff` type, so
 `binary`, `status`, `old_path` and the `additions`/`deletions` counters are visible to the
-screen. It distinguishes a modified binary file, a rename with unchanged contents, a
-metadata-only change, and a genuinely unchanged file. Hand-declaring these interfaces
+screen. It distinguishes a binary file (new, changed or deleted), a rename with unchanged
+contents, a metadata-only change, and a genuinely unchanged file. A symlink's content in the
+diff is its target path as one line: the engine reads the link itself, never the file behind
+it (`NewSide` in `src-tauri/src/diff/engine.rs`). Hand-declaring these interfaces
 dropped exactly those fields and collapsed all four cases into "No diff (file matches
 HEAD)" — a false claim about files that demonstrably changed.
 

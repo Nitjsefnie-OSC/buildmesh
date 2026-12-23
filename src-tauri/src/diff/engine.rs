@@ -6,12 +6,14 @@
 //! rendering is now lean: production output leaves the legacy whole-hunk
 //! HTML fields empty (issue #2726).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use difference_rs::{Changeset, Difference};
 
 use crate::env::to_host_path;
+use crate::git::diff::DiffEntry;
+use crate::git::state::Baseline;
 use crate::models::{DiffCounts, DiffHunk, DiffLine, DiffResult, FileDiff};
 
 use super::cancel::cancel_requested;
@@ -269,14 +271,61 @@ pub fn build_hunk_with(
     })
 }
 
+enum NewSide {
+    Missing,
+    Symlink(String),
+    File(PathBuf),
+}
+
+impl NewSide {
+    fn of(root: &Path, entry: &DiffEntry) -> Self {
+        if entry.status == "deleted" {
+            return Self::Missing;
+        }
+        let path = root.join(&entry.path);
+        let is_symlink =
+            std::fs::symlink_metadata(&path).is_ok_and(|file| file.file_type().is_symlink());
+        if !is_symlink {
+            return Self::File(path);
+        }
+        let target = std::fs::read_link(&path).unwrap_or_default();
+        let target = target.to_string_lossy();
+        Self::Symlink(if cfg!(windows) {
+            target.replace('\\', "/")
+        } else {
+            target.into_owned()
+        })
+    }
+
+    fn size(&self) -> usize {
+        match self {
+            Self::Missing => 0,
+            Self::Symlink(target) => target.len(),
+            Self::File(path) => metadata_len(path),
+        }
+    }
+
+    fn has_nul_prefix(&self) -> bool {
+        matches!(self, Self::File(path) if file_has_nul_prefix(path))
+    }
+
+    fn read(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::Missing => None,
+            Self::Symlink(target) => Some(target.as_bytes().to_vec()),
+            Self::File(path) => std::fs::read(path).ok(),
+        }
+    }
+}
+
 /// Read a changed file's working-tree bytes and decide whether the delta is
 /// binary.
 ///
 /// Both the full diff and the counts-only read use this, so they classify the
 /// same files as binary from the same three signals: libgit2's own verdict,
 /// a NUL in the current bytes, and a NUL in the baseline text.
-fn entry_content(root: &Path, entry: &crate::git::diff::DiffEntry) -> (Option<Vec<u8>>, bool) {
-    let raw = std::fs::read(root.join(&entry.path)).ok();
+fn entry_content(new_side: &NewSide, entry: &DiffEntry) -> (Option<Vec<u8>>, bool) {
+    let raw = new_side.read();
     let is_binary = entry.binary
         || raw.as_ref().map(|b| b.contains(&0)).unwrap_or(false)
         || entry.old_content.as_bytes().contains(&0);
@@ -347,9 +396,9 @@ pub fn diff_against_base_with_options(
 /// The production read is the lean `LinesOnly` path. The test-only `Sides`
 /// variant pins the legacy whole-hunk representation for the payload/work
 #[allow(clippy::too_many_arguments)]
-fn diff_against_base_impl(
+pub(super) fn diff_against_base_impl(
     repo_path: &str,
-    base_ref: &str,
+    baseline: impl Into<Baseline>,
     only: Option<&str>,
     cancel: Option<&AtomicBool>,
     hunk_html: HunkHighlight,
@@ -357,6 +406,7 @@ fn diff_against_base_impl(
     max_combined_lines: usize,
     include_large: bool,
 ) -> Result<DiffResult, DiffError> {
+    let only = only.map(|path| path.strip_suffix('/').unwrap_or(path));
     // Reject path traversal at the core so every caller inherits it — the
     // desktop IPC path and the mobile /diff route both land here. The HTTP
     // route keeps its own check to answer with a 400 before we ever open
@@ -369,12 +419,8 @@ fn diff_against_base_impl(
         }
     }
     let host = to_host_path(repo_path);
-    let plan = crate::git::diff::diff_plan(
-        &host,
-        &crate::git::state::Baseline::BaseRef(base_ref.to_string()),
-        only,
-    )
-    .map_err(|e| DiffError::Git(e.to_string()))?;
+    let plan = crate::git::diff::diff_plan(&host, &baseline.into(), only)
+        .map_err(|e| DiffError::Git(e.to_string()))?;
     let root = plan.root;
     let mut files = Vec::new();
 
@@ -386,13 +432,13 @@ fn diff_against_base_impl(
         if cancel_requested(cancel) {
             return Err(DiffError::Cancelled);
         }
+        let new_side = NewSide::of(&root, &entry);
         let rel = entry.path;
         let status = entry.status;
         let old_path = entry.old_path;
         let old_content = entry.old_content;
         let old_bytes = old_content.len();
-        let new_path = root.join(&rel);
-        let new_bytes = metadata_len(&new_path);
+        let new_bytes = new_side.size();
 
         if entry.binary || old_content.as_bytes().contains(&0) {
             files.push(FileDiff {
@@ -408,7 +454,7 @@ fn diff_against_base_impl(
         }
 
         if !include_large && old_bytes + new_bytes > max_combined_bytes {
-            if file_has_nul_prefix(&new_path) {
+            if new_side.has_nul_prefix() {
                 files.push(FileDiff {
                     path: rel,
                     status,
@@ -432,7 +478,7 @@ fn diff_against_base_impl(
             continue;
         }
 
-        let raw = std::fs::read(&new_path).ok();
+        let raw = new_side.read();
         let is_binary = raw.as_ref().map(|b| b.contains(&0)).unwrap_or(false);
         if is_binary {
             files.push(FileDiff {
@@ -517,12 +563,8 @@ pub fn diff_counts_against_base(
     cancel: Option<&AtomicBool>,
 ) -> Result<DiffCounts, DiffError> {
     let host = to_host_path(repo_path);
-    let plan = crate::git::diff::diff_plan(
-        &host,
-        &crate::git::state::Baseline::BaseRef(base_ref.to_string()),
-        None,
-    )
-    .map_err(|e| DiffError::Git(e.to_string()))?;
+    let plan = crate::git::diff::diff_plan(&host, &Baseline::from(base_ref), None)
+        .map_err(|e| DiffError::Git(e.to_string()))?;
     let root = plan.root;
     let mut counts = DiffCounts::default();
 
@@ -533,14 +575,14 @@ pub fn diff_counts_against_base(
         if entry.binary || entry.old_content.as_bytes().contains(&0) {
             continue;
         }
-        let new_path = root.join(&entry.path);
-        if entry.old_content.len() + metadata_len(&new_path) > MAX_DIFF_COMBINED_BYTES {
-            if !file_has_nul_prefix(&new_path) {
+        let new_side = NewSide::of(&root, &entry);
+        if entry.old_content.len() + new_side.size() > MAX_DIFF_COMBINED_BYTES {
+            if !new_side.has_nul_prefix() {
                 counts.large_files += 1;
             }
             continue;
         }
-        let (raw, is_binary) = entry_content(&root, &entry);
+        let (raw, is_binary) = entry_content(&new_side, &entry);
         if is_binary {
             continue;
         }

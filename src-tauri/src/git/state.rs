@@ -34,6 +34,12 @@ pub enum Baseline {
     BaseRef(String),
 }
 
+impl From<&str> for Baseline {
+    fn from(base_ref: &str) -> Self {
+        Baseline::BaseRef(base_ref.to_string())
+    }
+}
+
 /// Why a state read failed.
 #[derive(Debug)]
 pub enum GitQueryError {
