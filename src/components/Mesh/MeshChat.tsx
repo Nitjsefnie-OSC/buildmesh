@@ -355,7 +355,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
   ];
   const memberTab = view.kind === 'companion' ? 'Companion' : viewNode ? viewNode.name : null;
   const emptyText = view.kind === 'attention' ? 'Nobody is waiting on you.'
-    : view.kind === 'prs' && hasPullRequests ? 'No pull requests from this Mesh yet. Choose Whole repository to see the others.'
+    : view.kind === 'prs' && pullRequestScope === 'mesh' && hasPullRequests ? 'No pull requests from this Mesh yet. Choose Whole repository to see the others.'
     : view.kind === 'prs' ? 'No pull requests yet. They appear here as nodes open and merge them.'
     : view.kind === 'companion' ? 'Ask Companion how the mesh is getting on, or pick a question below.'
     : view.kind === 'node' ? `No messages with ${viewNode?.name ?? 'this node'} yet.${fallbackTarget.kind === 'node' ? ' Anything you send here goes to it.' : ' It is a plain terminal, so messages here still go to Companion.'}`
