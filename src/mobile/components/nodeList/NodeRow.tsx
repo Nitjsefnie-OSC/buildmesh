@@ -7,6 +7,7 @@ import { ProviderIcon } from '../../../components/Providers/ProviderIcon';
 import { getNodeStatusConfig } from '../../../lib/status';
 import { nodeIdentity } from '../../../lib/nodeIdentity';
 import { StatusGlyph } from '../StatusGlyph';
+import { statusColor } from '../../statusColors';
 
 export function NodeRow({
   node,
@@ -47,11 +48,11 @@ export function NodeRow({
       className="card node-row"
       style={needsInput ? { borderColor: "var(--attention-ring)" } : undefined}
     >
-      <StatusGlyph shape={meta.glyph} hex={meta.hex} />
+      <StatusGlyph shape={meta.glyph} color={statusColor(node.status).graphic} />
       <div className="node-row-text">
         <div className="node-row-name">{node.name}</div>
         <div className="node-row-meta">
-          <span style={{ color: meta.hex }} data-testid={`node-status-${node.id}`}>{meta.label}</span>
+          <span style={{ color: statusColor(node.status).text }} data-testid={`node-status-${node.id}`}>{meta.label}</span>
           {meshName && <span className="node-mesh-name"> · {meshName}</span>}
           {identity.isWorktree ? (
             <span data-testid={`node-row-branch-${node.id}`}> · branch: {identity.worktreeSlug}</span>

@@ -504,7 +504,7 @@ export default function NodeList({
                   <ProblemSection problemNodes={problemNodes} meshes={meshes} providers={providers} circuitRuns={circuitRuns} onOpenNode={onOpenNode} />
                   {circuitAttentionNodes.length > 0 && (
                     <section aria-label="Circuit Runs need you">
-                      <SectionHeading color="var(--amber)">Circuit Runs need you</SectionHeading>
+                      <SectionHeading color="var(--amber-strong)">Circuit Runs need you</SectionHeading>
                       {circuitAttentionNodes.map((node) => (
                         <NodeRow key={node.id} node={node} providers={providers}
                           meshName={meshes.find((m) => m.id === node.mesh_id)?.name}

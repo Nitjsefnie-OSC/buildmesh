@@ -22,7 +22,8 @@ The **source of truth lives in code**, not in this file:
   `MeshTypeScale`, and its status vocabulary is generated from
   `src/lib/status.ts` into `MeshStatusTable.kt`. See
   [Android styling](docs/development/android.md#screens-and-ownership).
-- Status vocabulary (labels, dot glyphs, colours): `src/lib/status.ts`.
+- Status vocabulary (labels, dot glyphs, colours): `src/lib/status.ts`; the
+  browser phone client's colour tokens for it: `src/mobile/statusColors.ts`.
 - Mesh accent palette (user-pickable): `src/lib/meshColors.ts`.
 - Terminal palettes: `src/components/Terminal/terminalConfig.ts` (xterm.js
   cannot read CSS variables, so it holds literal mirrors of the tokens).
@@ -290,7 +291,8 @@ primary action; keep `accent-violet` for the icon, the ring and the washes.
 Violet **text** uses the strong step throughout the app — the Review label, the
 automation chip, the resume glyph, the Companion pill and omnibar links, the
 watched issue-label chip, the "Edit Flow" chip, the Agent History worktree name,
-the Circuits join-category label and the renamed file-diff status letter. The
+the Circuits join-category label, the renamed file-diff status letter and the
+browser phone client's "Suspended" status word. The
 violet that is **not** text is the aria-hidden `✦` companion glyph, the Circuit
 automation orbit ring, and the Circuits category glyph, stripe and border.
 Icons and rings need only the 3:1 non-text floor; the stripe is a decorative
@@ -357,10 +359,11 @@ Agent-node status is one vocabulary shared by desktop and mobile:
 `STATUS_CONFIG` in `src/lib/status.ts` carries the Tailwind classes (`color`,
 `bgColor`), the SVG circle shape (`glyph`), the text dot (`dot`), the label
 and the literal `hex`. Desktop draws the SVG circle via `NodeStatusGlyph`;
-the mobile SPA reads `hex`/`label` for its inline-styled rows. A few
-desktop rows (the mesh summary dots in the sidebar) still consume the
-`bgColor` class for a small coloured circle; the Agent History rows paint
-the label as text, not a dot.
+the mobile SPA reads `glyph`/`label` and takes its colours from
+`src/mobile/statusColors.ts`, which gives every status a text step for the word
+and a graphic step for the glyph. A few desktop rows (the mesh summary dots in
+the sidebar) still consume the `bgColor` class for a small coloured circle; the
+Agent History rows paint the label as text, not a dot.
 
 The native client reads the same table from a generated Kotlin mirror
 (`MeshStatusTable.kt`, written by `scripts/generate-android-status-table.mjs`).
@@ -401,9 +404,10 @@ is a button its target is 24px without changing layout. Behaviour and rationale:
 File-diff status letters (A/M/D/R/?) map to green/amber/red/violet/muted via
 `fileDiffStatusMeta` in the same file — the same mapping applies on mobile.
 The letters are text, not graphic badges, so WCAG 1.4.3 applies. Renamed uses
-the text-safe violet step: `text-accent-violet-strong` on desktop, with the
-dark `#c4b5fd` foreground and its 15% wash mirrored in `hex`/`hexBg` for the
-phone and native client. The status letter differs by shape as well as colour;
+the text-safe violet step: `text-accent-violet-strong` on desktop and its mirror
+in the native client. The browser phone client draws every letter in its strong
+step over the matching `--*-dim` wash, and untracked in `--text-faint` on
+`--surface-3`. The status letter differs by shape as well as colour;
 the wash is not the meaning carrier.
 
 **Signal health** (`signal_health` on the node) is a separate layer from status:
@@ -1085,10 +1089,12 @@ specificity and import order; custom properties don't.
 
 - WCAG AA (4.5:1) is the floor for body text; 3:1 for non-text UI
   (focus rings, borders that carry meaning). The 4.5:1 floor is measured for
-  the covered compositions listed below. The 3:1 non-text floor has **no
-  executable check** — the composited contrast of a 1px hairline or a glyph
-  edge is measured nowhere in the suite — so it rests on review, including a
-  rendered or native pass where it matters.
+  the covered compositions listed below. The 3:1 non-text floor is asserted for
+  two cases: the browser phone client's status glyphs in the light theme
+  (`tests/unit/mobile-tokens-contrast.test.ts`), and the Mesh colour picker's
+  selection ring and checkmark (`tests/unit/mesh-color-picker.test.tsx`). No
+  check measures a 1px hairline. A hairline, or a graphic that no check names,
+  rests on review, including a rendered or native pass where it matters.
 - Text can be enlarged by the user without breaking the layout: the interface
   text setting scales the type tokens from 100% to 150% (`TEXT_SCALE_MAX` in
   `src/lib/textScale.ts`) while `rem`, spacing and control sizes stay put, and
@@ -1120,11 +1126,16 @@ specificity and import order; custom properties don't.
   from the component source (issue #2791).
   The mobile mirror is
   checked by `tests/unit/mobile-tokens-contrast.test.ts` for AA on mobile
-  surfaces; equality with desktop token values is a design convention.
+  surfaces; equality with desktop token values is a design convention. In the
+  light theme the same file finds every hued text colour in `src/mobile/` (the
+  stylesheet's `color` declarations and the inline ones, except in
+  `ErrorBoundary.tsx`, which paints its own dark palette) and measures it on
+  every surface and wash, and it measures each status word, status glyph and
+  file-diff letter as rendered.
   `tests/unit/diff-status-contrast.test.ts` recomposes the renamed diff-status
   badge's violet wash and measures the letter at the 4.5:1 text floor in both
-  themes, while also checking the mobile and native mirrors of the shared
-  `hex`/`hexBg` pair (issue #2742).
+  themes, while also checking the mobile and native mirrors of the violet step
+  (issue #2742).
   The native client's mirror is recomputed the same way by
   `tests/unit/android-token-mirror.test.ts`: the Material colour roles against
   the dark tokens in `src/App.css`, the status alphas against
@@ -1227,14 +1238,19 @@ its shorthand names but holds the **same values** as the desktop dark theme:
 | `--text` / `--text-dim` / `--text-faint` | `text-primary` / `text-secondary` / `text-muted` |
 | `--accent` / `--accent-dim` / `--on-accent` | `accent-cyan` / `accent-blue` / `text-inverse` |
 | `--accent-rest` | `accent-cyan` at 80% — the desktop's resting filled-action strength |
-| `--green` / `--amber` / `--red` / `--violet` / `--violet-strong` | `accent-green` / `accent-amber` / `accent-red` / `accent-violet` / `accent-violet-strong` |
+| `--green` / `--amber` / `--red` / `--violet` | `accent-green` / `accent-amber` / `accent-red` / `accent-violet` |
+| `--accent-strong` / `--green-strong` / `--amber-strong` / `--red-strong` / `--violet-strong` | `accent-cyan-strong` / `status-success-strong` / `status-warning-strong` / `status-error-strong` / `accent-violet-strong` — the hue **as text** |
 | `--green-dim` / `--amber-dim` / `--red-dim` / `--violet-dim` / `--violet-strong-dim` / `--accent-glow` | 15% alpha variants of the same hues (the desktop diff-fill / `accent-*-dim` convention) |
-| `--amber-strong` / `--amber-wash` / `--amber-wash-border` | `status-warning-strong` / `status-warning-bg` / `status-warning` at 30% — peak hours on a usage card |
+| `--amber-wash` / `--amber-wash-border` | `status-warning-bg` / `status-warning` at 30% — peak hours on a usage card |
 | `--amber-border` / `--red-border` / `--attention-ring` | 25% status borders; 40% needs-attention ring |
 | `--mobile-type-body` / `--mobile-type-card-title` / `--mobile-type-text-field` | Mobile scale 13 / 15 / 16px, mirrored by Android `MeshTypeScale` |
 | `--mobile-type-metadata` / `--mobile-type-metadata-small` / `--mobile-type-micro-label` | 12 / 11 / 10px, mirrored by Android `MeshTypeScale` |
 
 Retune a colour in both files in the same change.
+
+Text in one of these hues always uses the `-strong` step; glyphs, borders,
+meters and washes keep the graphic step. An element that holds both text and a
+`currentColor` icon counts as text.
 
 ## Mobile patterns
 
@@ -1377,8 +1393,9 @@ desktop-only tokens (the caption and macOS chrome palettes) remain unmapped.
    `STATUS_CONFIG.hex`, mesh palette, OS-caption palettes), each of which
    comments what it mirrors.
 3. No text below 10px, no new font families, no new border colours.
-4. Status and diff colours come from `src/lib/status.ts` — never re-derive
-   them in a component.
+4. Status and diff colours come from `src/lib/status.ts`, and in the browser
+   phone client from `src/mobile/statusColors.ts` — never re-derive them in a
+   component.
 5. If you change a token value, run the contrast and radii tests
    (`npm run test:unit`) and update this document.
 
