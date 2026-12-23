@@ -522,7 +522,7 @@ function App() {
           aria-live=polite) so screen readers announce it on arrival without
           moving focus — the container itself stays silent to avoid double
           announcements. */}
-      <div data-native-occluder className="fixed bottom-32 right-4 flex flex-col gap-2 z-50">
+      <div data-native-occluder className="fixed bottom-32 right-4 flex flex-col gap-2 z-[45]">
         {/* Issue #2795 — the clone activity entry sits above the toasts
             because it does not expire: it is the durable place a background
             clone stays visible, and the route back to its progress. */}

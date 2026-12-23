@@ -542,7 +542,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
       onWheel={handleWheel}
     >
       {isDragging && (
-        <div className="absolute inset-0 bg-accent-cyan/10 border-2 border-dashed border-accent-cyan rounded-lg flex items-center justify-center z-50 pointer-events-none">
+        <div className="absolute inset-0 bg-accent-cyan/10 border-2 border-dashed border-accent-cyan rounded-lg flex items-center justify-center z-40 pointer-events-none">
           <span className="text-accent-cyan text-meta font-medium">Drop file to paste path</span>
         </div>
       )}
@@ -562,7 +562,7 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
       )}
 
       {searchOpen && (
-        <div className="absolute top-1 right-1 z-50 flex items-center gap-1 bg-bg-card border border-border-default rounded-md px-2 py-1 shadow-md animate-fade-in">
+        <div className="absolute top-1 right-1 z-40 flex items-center gap-1 bg-bg-card border border-border-default rounded-md px-2 py-1 shadow-md animate-fade-in">
           <input
             ref={searchInputRef}
             type="text"
