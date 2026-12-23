@@ -22,8 +22,9 @@
 //! `compactionSummary` is bookkeeping — both are skipped the way the Grok
 //! adapter drops `tool`/`system` lines.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 mod task_store;
 
@@ -463,17 +464,13 @@ pub(crate) fn waiting_user_question(lines: &str) -> Option<String> {
 
 /// [`waiting_user_question`] for a node's live MiniMax session.
 pub(crate) fn pending_user_question(session_id: &str, spawn_path: &str) -> Option<String> {
-    let data_dir = minimax_data_dir_for_spawn(spawn_path, env::minimax_data_dir())?;
-    let transcript = find_mcode_transcript_in(&data_dir.join("v2").join("sessions"), session_id)?;
+    let transcript = find_session(&session_data_dirs(spawn_path), session_id)?;
     waiting_user_question(&std::fs::read_to_string(transcript).ok()?)
 }
 
-/// Count outstanding work in the caller-resolved runtime data directory.
-/// `None` means completion evidence cannot be established for this session.
-pub(crate) fn count_pending_background_tasks(session_id: &str, data_dir: &Path) -> Option<usize> {
-    let transcript = find_mcode_transcript_in(&data_dir.join("v2").join("sessions"), session_id)?;
-    let paths = task_store::StorePaths::for_transcript(&transcript)?;
-    let lines = std::fs::read_to_string(&transcript).ok()?;
+fn count_pending_in(transcript: &Path) -> Option<usize> {
+    let paths = task_store::StorePaths::for_transcript(transcript)?;
+    let lines = std::fs::read_to_string(transcript).ok()?;
     if lines.trim().is_empty() {
         return None;
     }
@@ -484,7 +481,7 @@ pub(crate) fn count_pending_background_tasks(session_id: &str, data_dir: &Path) 
     let launched = launched_background_tasks(&lines);
     let facts = reconciled_background_facts(
         &lines,
-        &transcript,
+        transcript,
         &paths.tasks_dir,
         &paths.database,
         &launched,
@@ -501,14 +498,12 @@ pub(crate) fn count_pending_background_tasks(session_id: &str, data_dir: &Path) 
     )
 }
 
-/// Resolve the spawned runtime's store before reading session completion.
 pub(crate) fn count_pending_background_tasks_for_spawn(
     session_id: &str,
-    spawn_path: &str,
-    native_data_dir: PathBuf,
+    data_dirs: &[PathBuf],
 ) -> Option<usize> {
-    let data_dir = minimax_data_dir_for_spawn(spawn_path, native_data_dir)?;
-    count_pending_background_tasks(session_id, &data_dir)
+    let transcript = find_session(data_dirs, session_id)?;
+    count_pending_in(&transcript)
 }
 
 /// Modification time as epoch milliseconds.
@@ -530,8 +525,7 @@ impl TranscriptAdapter for McodeAdapter {
     }
 
     fn locate(&self, ctx: LocateCtx<'_>) -> Option<PathBuf> {
-        let data_dir = minimax_data_dir_for_spawn(ctx.node_path, env::minimax_data_dir())?;
-        find_mcode_transcript_in(&data_dir.join("v2").join("sessions"), ctx.session_id)
+        find_session(&session_data_dirs(ctx.node_path), ctx.session_id)
     }
 
     /// Esc fires no hook. An interrupted tool leaves an aborted tool result
@@ -705,6 +699,66 @@ pub(crate) fn minimax_data_dir_for_spawn(
     native_data_dir: PathBuf,
 ) -> Option<PathBuf> {
     env::cli_dir_for_spawn(native_data_dir, ".minimax", spawn_path)
+}
+
+pub(crate) fn session_data_dirs(spawn_path: &str) -> Vec<PathBuf> {
+    session_data_dirs_with(spawn_path, env::minimax_data_dir(), || {
+        crate::preferences::harness_logins::current_session_homes(
+            &crate::preferences::harness_logins::MCODE,
+        )
+    })
+}
+
+pub(crate) fn session_data_dirs_with(
+    spawn_path: &str,
+    native_data_dir: PathBuf,
+    login_homes: impl FnOnce() -> Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    let Some(data_dir) = minimax_data_dir_for_spawn(spawn_path, native_data_dir) else {
+        return Vec::new();
+    };
+    let mut dirs = vec![data_dir];
+    if env::runtime_for_spawn_path(spawn_path) == crate::models::EnvType::Windows {
+        for home in login_homes() {
+            if !dirs.contains(&home) {
+                dirs.push(home);
+            }
+        }
+    }
+    dirs
+}
+
+fn sessions_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("v2").join("sessions")
+}
+
+static SESSION_DIRS: LazyLock<Mutex<HashMap<String, PathBuf>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn find_session(data_dirs: &[PathBuf], session_id: &str) -> Option<PathBuf> {
+    let find = |dir: &Path| find_mcode_transcript_in(&sessions_root(dir), session_id);
+    let cache = || {
+        SESSION_DIRS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    };
+    let known = cache()
+        .get(session_id)
+        .filter(|dir| data_dirs.contains(dir))
+        .cloned();
+    if let Some(dir) = &known {
+        if let Some(transcript) = find(dir) {
+            return Some(transcript);
+        }
+    }
+    let (dir, transcript) = data_dirs
+        .iter()
+        .filter(|dir| Some(*dir) != known.as_ref())
+        .find_map(|dir| Some((dir.clone(), find(dir)?)))?;
+    if data_dirs.len() > 1 {
+        cache().insert(session_id.to_string(), dir.clone());
+    }
+    Some(transcript)
 }
 
 /// Pure MiniMax locator: walk `sessions_root` newest-first and return the
