@@ -277,7 +277,16 @@ function recipeClassLists(source: string, foreground: string): string[] {
  *   editor-banner  the Circuit editor's discard banner — the same wash over
  *           the editor's `bg-bg-base` overlay
  */
-type Surface = 'panel' | 'card' | 'surface' | 'base' | 'banner' | 'editor-banner';
+type Surface =
+  | 'panel'
+  | 'card'
+  | 'surface'
+  | 'base'
+  | 'input'
+  | 'banner'
+  | 'editor-banner'
+  | 'action-card'
+  | 'busy-prompt';
 
 interface Site {
   name: string;
@@ -285,6 +294,7 @@ interface Site {
   /** The foreground token the button's label is painted with. */
   foreground: 'on-destructive' | 'on-accent-cyan';
   surface: Surface;
+  requiresDisabledPair?: boolean;
 }
 
 const SITES: Site[] = [
@@ -378,6 +388,41 @@ const SITES: Site[] = [
     foreground: 'on-accent-cyan',
     surface: 'base',
   },
+  {
+    name: 'the Mesh Channel Confirm action button',
+    file: 'src/components/Mesh/MeshChat.tsx',
+    foreground: 'on-accent-cyan',
+    surface: 'base',
+    requiresDisabledPair: true,
+  },
+  {
+    name: 'the Mesh Channel Send button',
+    file: 'src/components/Mesh/MeshChat.tsx',
+    foreground: 'on-accent-cyan',
+    surface: 'input',
+    requiresDisabledPair: true,
+  },
+  {
+    name: 'the waiting action card Confirm button',
+    file: 'src/components/Mesh/chat/ChatActionCard.tsx',
+    foreground: 'on-accent-cyan',
+    surface: 'action-card',
+    requiresDisabledPair: true,
+  },
+  {
+    name: 'the Relay Cancel & send button',
+    file: 'src/components/Relay/RelayComposer.tsx',
+    foreground: 'on-accent-cyan',
+    surface: 'busy-prompt',
+    requiresDisabledPair: true,
+  },
+  {
+    name: 'the Relay Send button',
+    file: 'src/components/Relay/RelayComposer.tsx',
+    foreground: 'on-accent-cyan',
+    surface: 'surface',
+    requiresDisabledPair: true,
+  },
 ];
 
 function surfaceColour(tokens: Map<string, string>, surface: Surface): Rgb {
@@ -390,10 +435,16 @@ function surfaceColour(tokens: Map<string, string>, surface: Surface): Rgb {
       return token(tokens, 'bg-surface');
     case 'base':
       return token(tokens, 'bg-base');
+    case 'input':
+      return token(tokens, 'bg-input');
     case 'banner':
       return over(token(tokens, 'status-warning'), 0.1, token(tokens, 'bg-overlay'));
     case 'editor-banner':
       return over(token(tokens, 'status-warning'), 0.1, token(tokens, 'bg-base'));
+    case 'action-card':
+      return over(token(tokens, 'accent-amber'), 0.1, token(tokens, 'bg-base'));
+    case 'busy-prompt':
+      return over(token(tokens, 'accent-amber'), 0.1, token(tokens, 'bg-surface'));
   }
 }
 
@@ -403,9 +454,17 @@ const ALL_SURFACES: Surface[] = [
   'card',
   'surface',
   'base',
+  'input',
   'banner',
   'editor-banner',
+  'action-card',
+  'busy-prompt',
 ];
+
+const ACCENT_FILLS_THAT_ARE_NOT_BUTTONS = [
+  'src/components/AgentNodeView/nodeDrag.tsx',
+  'src/components/NavigationPrototype/mockShell.tsx',
+].map((path) => resolve(REPO_ROOT, path));
 
 const AA_BODY_TEXT = 4.5;
 
@@ -566,6 +625,43 @@ describe('the filled action buttons in the app (#2775)', () => {
       }
     }
   });
+});
+
+describe('the accent-filled buttons in every component', () => {
+  it('rest at 80%, turn solid on hover and accent-blue when pressed', () => {
+    const offenders: string[] = [];
+    for (const file of componentFiles()) {
+      if (ACCENT_FILLS_THAT_ARE_NOT_BUTTONS.includes(file)) continue;
+      for (const literal of classLiterals(readFileSync(file, 'utf8'))) {
+        const recipe = parseRecipe(literal);
+        if (recipe?.foreground !== 'on-accent-cyan' || recipe.normal.token !== 'accent-cyan') continue;
+        const followsRecipe =
+          recipe.normal.alpha === 0.8 &&
+          recipe.hover?.token === 'accent-cyan' &&
+          recipe.hover.alpha === 1 &&
+          recipe.pressed?.token === 'accent-blue' &&
+          recipe.pressed.alpha === 1;
+        if (!followsRecipe) offenders.push(`${relative(REPO_ROOT, file)}: ${literal.trim()}`);
+      }
+    }
+    expect(
+      offenders,
+      `Accent-filled buttons need bg-accent-cyan/80 hover:bg-accent-cyan active:bg-accent-blue:\n  ${offenders.join('\n  ')}`,
+    ).toEqual([]);
+  });
+
+  it.each(SITES.filter((site) => site.requiresDisabledPair))(
+    '$name names the neutral disabled fill and label',
+    (site) => {
+      for (const classList of recipeClassLists(read(site.file), site.foreground)) {
+        const recipe = parseRecipe(classList);
+        expect(
+          { fill: recipe?.disabled, label: recipe?.disabledForeground },
+          `${site.file} needs disabled:bg-bg-card-hover disabled:text-text-muted: ${classList}`,
+        ).toEqual({ fill: { token: 'bg-card-hover', alpha: 1 }, label: 'text-muted' });
+      }
+    },
+  );
 });
 
 describe('the action-fill tokens (#2775)', () => {
