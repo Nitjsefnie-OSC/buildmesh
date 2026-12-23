@@ -1,0 +1,130 @@
+# OSC fork CI wrapper: before and after pictures of one ui-shot steps file.
+# `before` runs the base commit's src/ and tests/integration/, `after` the target. Each named shot
+# (the value of the variable `shot_env`) is taken at the default window size and, for `after`,
+# once more after the steps have run and the window was narrowed to `narrow`.
+name: OSC adv ui-shot
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: 'Upstream base commit whose src/ and tests/integration/ the before leg runs'
+        required: true
+        type: string
+      steps:
+        description: 'Path of the ui-shot steps file'
+        required: true
+        type: string
+      selector:
+        description: 'CSS selector the picture is cropped to'
+        required: true
+        type: string
+      shot_env:
+        description: 'Name of the variable the steps file reads its shot name from'
+        required: true
+        type: string
+      shots:
+        description: 'Space-separated shot names'
+        required: true
+        type: string
+      narrow:
+        description: 'WIDTHxHEIGHT of the narrowed window'
+        required: false
+        type: string
+        default: '760x800'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osc-adv-ui-shot-${{ github.repository }}-${{ inputs.target_ref }}
+  cancel-in-progress: true
+jobs:
+  ui-shot:
+    name: UI shot (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - before
+        - after
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ inputs.target_ref }}
+        fetch-depth: 0
+        filter: blob:none
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '22'
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - name: Cache the Playwright browser build
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+    - name: Install Chromium for Playwright
+      run: npx playwright install --with-deps chromium
+    - name: Put the base tree under the picture
+      if: matrix.side == 'before'
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base_sha }}
+      run: |
+        set -euo pipefail
+        git restore --source="$BASE_SHA" --staged --worktree -- src tests/integration
+        git diff --cached --stat
+    - name: Take the pictures
+      shell: bash
+      env:
+        STEPS: ${{ inputs.steps }}
+        SELECTOR: ${{ inputs.selector }}
+        SHOT_ENV: ${{ inputs.shot_env }}
+        SHOTS: ${{ inputs.shots }}
+        NARROW: ${{ inputs.narrow }}
+        SIDE: ${{ matrix.side }}
+      run: |
+        set -uo pipefail
+        mkdir -p osc-shots
+        cat > osc-narrow.steps.mjs <<JS
+        import steps from './$STEPS';
+        const [width, height] = '$NARROW'.split('x').map(Number);
+        export default async context => { await steps(context); await context.page.setViewportSize({ width, height }); await context.page.waitForTimeout(500); };
+        JS
+        failed=0
+        for shot in $SHOTS; do
+          env "$SHOT_ENV=$shot" node scripts/ui-shot.mjs --mock --serve --mock-url http://127.0.0.1:4173 --out "osc-shots/$shot-$SIDE.png" --steps "$STEPS" --selector "$SELECTOR" || failed=1
+          if [ "$SIDE" = after ]; then
+            env "$SHOT_ENV=$shot" node scripts/ui-shot.mjs --mock --serve --mock-url http://127.0.0.1:4173 --out "osc-shots/$shot-$SIDE-narrow.png" --steps osc-narrow.steps.mjs --selector "$SELECTOR" || failed=1
+          fi
+        done
+        ls -la osc-shots
+        exit $failed
+    - name: Upload the screenshots
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ui-shot-${{ matrix.side }}
+        path: osc-shots/
+        if-no-files-found: error
+        retention-days: 14
