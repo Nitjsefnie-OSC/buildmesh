@@ -17,6 +17,13 @@ async function openInRelay(taskId: string): Promise<void> {
 
 const CompanionResponse = lazy(() => import('./CompanionResponse'));
 
+const PRIMARY_ACTION_CLASS =
+  'min-h-8 rounded-md border border-accent-violet/30 bg-accent-violet/20 px-3 py-1.5 text-label font-medium text-accent-violet-strong transition-colors hover:bg-accent-violet/30 disabled:border-border-default disabled:bg-bg-card-hover disabled:text-text-muted';
+const SECONDARY_ACTION_CLASS =
+  'min-h-8 rounded-md border border-border-strong px-3 py-1.5 text-label text-text-secondary transition-colors hover:bg-bg-card-hover hover:text-text-primary';
+const DESTRUCTIVE_ACTION_CLASS =
+  'min-h-8 rounded-md border border-border-strong px-3 py-1.5 text-label text-status-error-strong transition-colors hover:bg-destructive/10';
+
 export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string; onBack: () => void }) {
   const task = useCompanionStore(s => s.task);
   const starting = useCompanionStore(s => s.starting);
@@ -32,7 +39,7 @@ export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string
   useEffect(() => { input.current?.focus(); }, []);
 
   return <div className="border-t-2 border-accent-violet text-text-primary" data-testid="companion-mode">
-    <div className="flex items-center gap-3 p-4">
+    <div className="flex min-h-[64px] items-center gap-3 p-4">
       <span className="text-accent-violet" aria-hidden>✦</span>
       <input ref={input} aria-label="Ask Companion" value={prompt} disabled={running}
         placeholder="Ask the Buildmesh Companion to inspect, spawn, or drive nodes..."
@@ -41,7 +48,7 @@ export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string
         onKeyDown={event => {
           if (event.key === 'Enter' && prompt.trim() && !running) { event.preventDefault(); void execute(prompt); }
         }} />
-      {!running && <button type="button" disabled={!prompt.trim()} className="text-accent-violet-strong disabled:opacity-50" onClick={() => void execute(prompt)}>Ask</button>}
+      {!running && <button type="button" disabled={!prompt.trim()} className={PRIMARY_ACTION_CLASS} onClick={() => void execute(prompt)}>Ask</button>}
     </div>
     <div className="max-h-[55vh] overflow-y-auto p-4 border-t border-border-subtle space-y-3 break-words">
       {starting && <p role="status">Starting Companion…</p>}
@@ -53,9 +60,9 @@ export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string
         <p role="status" className="text-accent-violet-strong text-meta">{task.status}</p>
         {task.confirmation && <div className="rounded-md border border-accent-amber p-3 space-y-3" role="group" aria-label="Confirm Companion action">
           <p className="whitespace-pre-wrap">{task.confirmation}</p>
-          <div className="flex gap-4">
-            <button ref={confirm} type="button" className="text-accent-violet-strong" onClick={() => void respond(true)}>Confirm execution (Enter)</button>
-            <button type="button" onClick={() => void respond(false)}>Cancel action (Esc)</button>
+          <div className="flex flex-wrap gap-2">
+            <button ref={confirm} type="button" className={PRIMARY_ACTION_CLASS} onClick={() => void respond(true)}>Confirm execution (Enter)</button>
+            <button type="button" className={SECONDARY_ACTION_CLASS} onClick={() => void respond(false)}>Cancel action (Esc)</button>
           </div>
         </div>}
         {task.response && <div className="text-meta space-y-2 [&_table]:w-full [&_td]:p-1 [&_th]:text-left [&_pre]:whitespace-pre-wrap">
@@ -65,10 +72,10 @@ export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string
       </>}
       {error && <p role="alert" className="text-accent-red">{error}</p>}
     </div>
-    <div className="flex justify-between p-3 border-t border-border-subtle text-meta">
-      <button type="button" onClick={onBack}>Back to commands</button>
-      {task && <button type="button" className="text-accent-violet-strong" onClick={() => void openInRelay(task.id)}>Open in Relay</button>}
-      {running && <button type="button" className="text-accent-red" onClick={() => void cancel()}>Cancel task</button>}
+    <div className="flex flex-wrap justify-between gap-2 p-3 border-t border-border-subtle bg-bg-surface">
+      <button type="button" className={SECONDARY_ACTION_CLASS} onClick={onBack}>Back to commands</button>
+      {task && <button type="button" className={SECONDARY_ACTION_CLASS} onClick={() => void openInRelay(task.id)}>Open in Relay</button>}
+      {running && <button type="button" className={DESTRUCTIVE_ACTION_CLASS} onClick={() => void cancel()}>Cancel task</button>}
     </div>
   </div>;
 }

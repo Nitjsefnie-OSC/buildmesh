@@ -3,16 +3,19 @@ import { companionRunning, initializeCompanion, useCompanionStore } from '../../
 import { useUIStore } from '../../stores/uiStore';
 import { formatError } from '../../lib/errorUtils';
 
+const PILL_ACTION_CLASS =
+  'h-6 rounded-md bg-accent-violet/20 text-accent-violet-strong transition-colors hover:bg-accent-violet/30';
+
 export function CompanionPill() {
   const task = useCompanionStore(s => s.task);
   const inRelay = useUIStore(s => s.shellMode === 'relay');
   useEffect(() => { void initializeCompanion().catch(error => useCompanionStore.setState({ error: formatError(error) })); }, []);
   if (inRelay || !task || !companionRunning(task)) return null;
-  return <div className="flex items-center gap-2 text-micro text-accent-violet-strong">
-    <button type="button" onClick={() => {
+  return <div className="mr-2 flex max-w-[calc(100%-34px)] shrink-0 items-center gap-1">
+    <button type="button" className={`${PILL_ACTION_CLASS} truncate px-2 text-micro`} onClick={() => {
       useCompanionStore.setState({ visible: true });
       useUIStore.getState().openOmnibar('files');
     }}>✦ Companion · {task.steps.length} steps</button>
-    <button type="button" aria-label="Cancel Companion task" onClick={() => void useCompanionStore.getState().cancel()}>×</button>
+    <button type="button" aria-label="Cancel Companion task" title="Cancel Companion task" className={`${PILL_ACTION_CLASS} w-6 shrink-0 text-label`} onClick={() => void useCompanionStore.getState().cancel()}>×</button>
   </div>;
 }
