@@ -930,6 +930,12 @@ contract as the rest of the app rather than a chat product's palette:
   whose state is a chip: green for merged, neutral for open, draft and closed.
   Status changes and Circuit Runs are single metadata-size lines with the
   status glyph; four or more in a row fold into one.
+- **The pull request filter is a quiet pair.** **This Mesh** (the default) and
+  **Whole repository** are two pressed-state buttons in the recap range's
+  neutral style, pushed to the end of the tab row and wrapping under it in a
+  narrow chat. They appear once the Channel holds a pull request, and carry no
+  count or status colour. A Pull requests tab they empty names **Whole
+  repository**.
 - **A Companion action is a card with one state chip.** While it waits for
   the user it takes the question's amber wash and carries the only filled
   button in the feed, **Confirm**, beside a bordered **Cancel**; the draft

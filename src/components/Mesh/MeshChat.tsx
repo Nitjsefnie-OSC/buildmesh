@@ -11,7 +11,8 @@ import { useMeshStore } from '../../stores/meshStore';
 import { companionRunning, initializeCompanion, useCompanionStore } from '../../stores/companionStore';
 import {
   COMPANION_MEMBER_KEY, loadRoom, markMemberRead, markMembersRead, markRoomRead, memberReadKey, messageEvent, openPullRequests,
-  readComposer, seedMemberReads, updateComposer, useComposer, useMeshRooms, useRoom, type RoomMessage,
+  readComposer, seedMemberReads, setPullRequestScope, updateComposer, useComposer, useMeshRooms, useRoom,
+  type PullRequestScope, type RoomMessage,
 } from '../../stores/meshRoomStore';
 import { isDocumentHidden, onDocumentVisible } from '../../lib/documentVisibility';
 import { useUIStore } from '../../stores/uiStore';
@@ -33,6 +34,11 @@ const QUICK_ASKS = [
   { label: 'Who needs me?', prompt: 'Which nodes are waiting on me, and what is each one asking?' },
   { label: 'What merged today?', prompt: 'Which pull requests merged today? List each with its link and the node that raised it.' },
   { label: 'Status of every node', prompt: 'Give me a one-line status for every node in this mesh, flagging anything stuck or failing.' },
+];
+
+const PULL_REQUEST_SCOPES: { scope: PullRequestScope; label: string }[] = [
+  { scope: 'mesh', label: 'This Mesh' },
+  { scope: 'repository', label: 'Whole repository' },
 ];
 
 function recipientOf(target: MentionTarget): RoomRecipient {
@@ -79,6 +85,11 @@ function Conversation({ mesh }: { mesh: Mesh }) {
   }, [nodeById]);
   const mentionTargets = useMemo(() => buildMentionTargets(members), [members]);
   const room = useRoom(mesh.id);
+  const pullRequestScope = useMeshRooms(s => s.pullRequestScope[mesh.id] ?? 'mesh');
+  const scopedMessages = useMemo(
+    () => pullRequestScope === 'repository' ? room.messages : room.messages.filter(m => m.nodeId !== undefined || messageEvent(m) !== 'pr'),
+    [pullRequestScope, room.messages]);
+  const hasPullRequests = useMemo(() => room.messages.some(m => messageEvent(m) === 'pr'), [room.messages]);
   const openPrs = useMemo(() => openPullRequests(room.messages), [room.messages]);
   const task = useCompanionStore(s => s.task);
   const taskError = useCompanionStore(s => s.error);
@@ -167,10 +178,10 @@ function Conversation({ mesh }: { mesh: Mesh }) {
     : digestRange === 'hour' ? now - HOUR_MS
     : digestRange === 'day' ? now - 24 * HOUR_MS
     : startOfDay(now);
-  const digest = useMemo(() => buildDigest(room.messages, digestSince, digestRange === 'away' ? openedAt : undefined),
-    [room.messages, digestSince, digestRange, openedAt]);
+  const digest = useMemo(() => buildDigest(scopedMessages, digestSince, digestRange === 'away' ? openedAt : undefined),
+    [scopedMessages, digestSince, digestRange, openedAt]);
   const digestVisible = digestRange !== null && (digestRequested || !digest.empty);
-  const mergedToday = useMemo(() => buildDigest(room.messages, startOfDay(now)).merged.length, [room.messages, now]);
+  const mergedToday = useMemo(() => buildDigest(scopedMessages, startOfDay(now)).merged.length, [scopedMessages, now]);
 
   const [githubUrl, setGithubUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -204,8 +215,8 @@ function Conversation({ mesh }: { mesh: Mesh }) {
     return { openQuestions: open, attentionMessages: current.sort((a, b) => a.at - b.at) };
   }, [waiting, room.messages, openedAt]);
   const visibleMessages = useMemo(
-    () => view.kind === 'attention' ? attentionMessages : view.kind === 'all' ? room.messages : room.messages.filter(m => viewMatches(view, m)),
-    [view, attentionMessages, room.messages]);
+    () => view.kind === 'attention' ? attentionMessages : view.kind === 'all' ? scopedMessages : scopedMessages.filter(m => viewMatches(view, m)),
+    [view, attentionMessages, scopedMessages]);
 
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -344,6 +355,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
   ];
   const memberTab = view.kind === 'companion' ? 'Companion' : viewNode ? viewNode.name : null;
   const emptyText = view.kind === 'attention' ? 'Nobody is waiting on you.'
+    : view.kind === 'prs' && pullRequestScope === 'mesh' && hasPullRequests ? 'No pull requests from this Mesh yet. Choose Whole repository to see the others.'
     : view.kind === 'prs' ? 'No pull requests yet. They appear here as nodes open and merge them.'
     : view.kind === 'companion' ? 'Ask Companion how the mesh is getting on, or pick a question below.'
     : view.kind === 'node' ? `No messages with ${viewNode?.name ?? 'this node'} yet.${fallbackTarget.kind === 'node' ? ' Anything you send here goes to it.' : ' It is a plain terminal, so messages here still go to Companion.'}`
@@ -378,23 +390,32 @@ function Conversation({ mesh }: { mesh: Mesh }) {
             }}
             className={`ml-auto min-h-6 rounded-md border border-border-default px-2 text-meta ${digestVisible ? 'bg-bg-card-hover text-text-primary' : 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'}`}>Recap</button>
         </div>
-        <div role="tablist" aria-label="Conversation view" className="flex flex-wrap items-center gap-1">
-          {tabs.map(tab => {
-            const selected = tab.view.kind === view.kind;
-            return <button key={tab.label} type="button" role="tab" aria-selected={selected} onClick={() => setView(tab.view)} className={tabClass(selected)}>
-              {tab.label}
-              {tab.count !== undefined && tab.count > 0 && <span className="rounded-pill bg-accent-amber/15 px-1.5 text-micro font-semibold tabular-nums text-status-warning-strong">{tab.count}</span>}
-            </button>;
-          })}
-          {memberTab && <span className="flex items-center rounded-md bg-bg-card-hover">
-            <button type="button" role="tab" aria-selected className="flex min-h-6 items-center gap-1.5 pl-2 pr-1 text-meta font-medium text-text-primary">
-              {view.kind === 'companion' && <span aria-hidden className="text-accent-violet-strong">✦</span>}{memberTab}
-            </button>
-            <button type="button" aria-label={`Close conversation with ${memberTab}`} title="Back to all activity" onClick={() => setView({ kind: 'all' })}
-              className="grid h-6 w-6 place-items-center rounded-md text-text-secondary hover:text-text-primary">
-              <svg aria-hidden width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-            </button>
-          </span>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div role="tablist" aria-label="Conversation view" className="flex flex-wrap items-center gap-1">
+            {tabs.map(tab => {
+              const selected = tab.view.kind === view.kind;
+              return <button key={tab.label} type="button" role="tab" aria-selected={selected} onClick={() => setView(tab.view)} className={tabClass(selected)}>
+                {tab.label}
+                {tab.count !== undefined && tab.count > 0 && <span className="rounded-pill bg-accent-amber/15 px-1.5 text-micro font-semibold tabular-nums text-status-warning-strong">{tab.count}</span>}
+              </button>;
+            })}
+            {memberTab && <span className="flex items-center rounded-md bg-bg-card-hover">
+              <button type="button" role="tab" aria-selected className="flex min-h-6 items-center gap-1.5 pl-2 pr-1 text-meta font-medium text-text-primary">
+                {view.kind === 'companion' && <span aria-hidden className="text-accent-violet-strong">✦</span>}{memberTab}
+              </button>
+              <button type="button" aria-label={`Close conversation with ${memberTab}`} title="Back to all activity" onClick={() => setView({ kind: 'all' })}
+                className="grid h-6 w-6 place-items-center rounded-md text-text-secondary hover:text-text-primary">
+                <svg aria-hidden width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              </button>
+            </span>}
+          </div>
+          {hasPullRequests && <div role="group" aria-label="Pull request scope" className="ml-auto flex items-center gap-1">
+            {PULL_REQUEST_SCOPES.map(option => <button key={option.scope} type="button" aria-pressed={option.scope === pullRequestScope}
+              onClick={() => setPullRequestScope(mesh.id, option.scope)}
+              className={`min-h-6 rounded-md px-2 text-micro font-medium ${option.scope === pullRequestScope ? 'bg-bg-card-hover text-text-primary' : 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'}`}>
+              {option.label}
+            </button>)}
+          </div>}
         </div>
       </div>
     </header>

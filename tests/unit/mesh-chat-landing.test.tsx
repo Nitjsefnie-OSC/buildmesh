@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { registerLinkOpener } from '../../src/lib/openLink';
 import { MeshChat } from '../../src/components/Mesh/MeshChat';
 import { sortRoster } from '../../src/components/Mesh/chat/ChatRoster';
@@ -169,7 +169,7 @@ beforeEach(() => {
   openUrl.mockReset().mockResolvedValue(undefined);
   useMeshStore.setState({ meshes: [mesh], meshesById: new Map([[1, mesh]]), selectedMeshId: 1 });
   useCompanionStore.setState({ task: null, visible: false, starting: false, error: null });
-  useMeshRooms.setState({ rooms: {}, readAt: {}, memberReadAt: {} });
+  useMeshRooms.setState({ rooms: {}, readAt: {}, memberReadAt: {}, pullRequestScope: {} });
   updateComposer(1, { draft: '', sending: false, error: '' });
   useUIStore.setState({ viewMode: 'chat', lastNonSingleMode: 'mesh' });
   seedAgentNodes(nodes());
@@ -685,6 +685,125 @@ describe('catching up', () => {
     await within(log()).findByText('src/gone.ts');
     expect(within(log()).queryByRole('button', { name: 'src/gone.ts' })).toBeNull();
     expect(within(log()).queryByRole('button', { name: 'notes' })).toBeNull();
+  });
+});
+
+describe('pull request scope', () => {
+  const savedScopeKey = 'buildmesh.mesh-chat.pull-request-scope.v1';
+  const secondMesh: Mesh = { ...mesh, id: 2, name: 'playground', path: '/repo/playground' };
+  const nodeMerge = (number: number): RoomMessage => ({ id: `pr-merged/${number}`, at: Date.now(), author: 'fix-terminal-blank', nodeId: 2, kind: 'node',
+    event: 'pr', pr: { number, url: `${REPO}/pull/${number}`, title: `Mesh work ${number}`, state: 'merged' }, text: `merged ${number}` });
+  const outsideMerge = (number: number): RoomMessage => ({ id: `pr-merged/${number}`, at: Date.now(), author: 'octocat', kind: 'system',
+    event: 'pr', pr: { number, url: `${REPO}/pull/${number}`, title: `Outside work ${number}`, state: 'merged' }, text: `merged ${number}` });
+  const selectMesh = (selectedMeshId: number, meshes = [mesh, secondMesh]) =>
+    useMeshStore.setState({ meshes, meshesById: new Map(meshes.map(m => [m.id, m])), selectedMeshId });
+  const scopeButtons = () => screen.queryAllByRole('group', { name: 'Pull request scope' }).flatMap(group => within(group).getAllByRole('button'));
+  const pressedScope = () => scopeButtons().filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.textContent);
+  const chooseScope = (name: string) => {
+    expect(scopeButtons().map(button => button.textContent)).toEqual(['This Mesh', 'Whole repository']);
+    fireEvent.click(scopeButtons().find(button => button.textContent === name)!);
+  };
+  const shownPullRequests = () => within(log()).queryAllByTestId(/^chat-pr-/).map(card => card.getAttribute('data-testid'));
+
+  async function scopeAfterRestart(selectedMeshId: number) {
+    cleanup();
+    vi.resetModules();
+    const [{ MeshChat: RestartedChat }, { useMeshStore: restartedMeshes }] = await Promise.all([
+      import('../../src/components/Mesh/MeshChat'), import('../../src/stores/meshStore')]);
+    restartedMeshes.setState({ meshes: [mesh, secondMesh], meshesById: new Map([[1, mesh], [2, secondMesh]]), selectedMeshId });
+    render(<RestartedChat />);
+    await waitFor(() => expect(scopeButtons()).toHaveLength(2));
+    return pressedScope();
+  }
+
+  it('leaves other contributors\' pull requests out of the feed, the recap and the header until the whole repository is chosen', async () => {
+    markRoomRead(1, Date.now() - 3 * HOUR);
+    await postMessage(1, nodeMerge(70));
+    await postMessage(1, outsideMerge(71));
+    await postMessage(1, { ...outsideMerge(72), event: undefined });
+    await postMessage(1, { id: 'circuit/9/completed', at: Date.now(), author: 'Circuits', kind: 'system', event: 'circuit',
+      circuit: { runId: 9, name: 'Nightly checks', state: 'completed' }, text: 'Circuit run #9 completed: Nightly checks' });
+    await postMessage(1, { id: 'user-1', at: Date.now(), author: 'You', kind: 'user', recipient: 'Companion', text: 'What happened?' });
+    render(<MeshChat />);
+    const digest = screen.getByTestId('mesh-chat-digest');
+    const glance = screen.getByRole('list', { name: 'Mesh at a glance' });
+
+    expect(shownPullRequests()).toEqual(['chat-pr-merged-70']);
+    expect(within(digest).getAllByRole('link').map(link => link.textContent)).toEqual(['#70 Mesh work 70']);
+    expect(glance.textContent).toContain('1 merged today');
+    expect(pressedScope()).toEqual(['This Mesh']);
+    expect(within(log()).getByText(/Nightly checks/)).toBeTruthy();
+    expect(within(log()).getByText('What happened?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Pull requests' }));
+    expect(shownPullRequests()).toEqual(['chat-pr-merged-70']);
+
+    chooseScope('Whole repository');
+    const everyMerge = ['chat-pr-merged-70', 'chat-pr-merged-71', 'chat-pr-merged-72'];
+    expect(pressedScope()).toEqual(['Whole repository']);
+    expect(shownPullRequests().sort()).toEqual(everyMerge);
+    expect(within(digest).getAllByRole('link')).toHaveLength(3);
+    expect(glance.textContent).toContain('3 merged today');
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
+    expect(shownPullRequests().sort()).toEqual(everyMerge);
+  });
+
+  it('offers the choice beside the conversation tabs once the Channel holds a pull request', async () => {
+    render(<MeshChat />);
+    await act(async () => {
+      await postMessage(1, { id: 'a', at: Date.now(), author: 'fix-terminal-blank', nodeId: 2, kind: 'node', text: 'No pull request yet' });
+    });
+    expect(screen.queryByRole('group', { name: 'Pull request scope' })).toBeNull();
+    await act(async () => { await postMessage(1, openCard(2, 42, Date.now())); });
+    expect(pressedScope()).toEqual(['This Mesh']);
+    expect(within(screen.getByRole('tablist', { name: 'Conversation view' })).queryByRole('group')).toBeNull();
+  });
+
+  it('says that the filter hides the pull requests when it empties the tab', async () => {
+    render(<MeshChat />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Pull requests' }));
+    expect(within(log()).getByText('No pull requests yet. They appear here as nodes open and merge them.')).toBeTruthy();
+    await act(async () => { await postMessage(1, outsideMerge(71)); });
+    expect(log().textContent).toBe('No pull requests from this Mesh yet. Choose Whole repository to see the others.');
+    chooseScope('Whole repository');
+    expect(shownPullRequests()).toEqual(['chat-pr-merged-71']);
+  });
+
+  it('keeps each Mesh\'s choice across a restart', async () => {
+    await postMessage(1, outsideMerge(71));
+    await postMessage(2, outsideMerge(71));
+    selectMesh(1);
+    render(<MeshChat />);
+    chooseScope('Whole repository');
+    act(() => selectMesh(2));
+    expect(pressedScope()).toEqual(['This Mesh']);
+    expect(localStorage.getItem(savedScopeKey)).toBe('{"1":"repository"}');
+
+    expect(await scopeAfterRestart(1)).toEqual(['Whole repository']);
+    expect(await scopeAfterRestart(2)).toEqual(['This Mesh']);
+  });
+
+  it.each(['not json', 'null', '["repository"]', '{"1":"everything"}', '{"1":{"scope":"repository"}}'])(
+    'falls back to this Mesh when the saved choice is %s', async saved => {
+      localStorage.setItem(savedScopeKey, saved);
+      await postMessage(1, outsideMerge(71));
+      expect(await scopeAfterRestart(1)).toEqual(['This Mesh']);
+    });
+
+  it('forgets the choice of a deleted Mesh and no other', async () => {
+    watch();
+    await postMessage(1, outsideMerge(71));
+    await postMessage(2, outsideMerge(71));
+    selectMesh(1);
+    render(<MeshChat />);
+    chooseScope('Whole repository');
+    act(() => selectMesh(2));
+    chooseScope('Whole repository');
+
+    act(() => selectMesh(2, [secondMesh]));
+    act(() => selectMesh(1));
+    await waitFor(() => expect(pressedScope()).toEqual(['This Mesh']));
+    expect(await scopeAfterRestart(1)).toEqual(['This Mesh']);
+    expect(await scopeAfterRestart(2)).toEqual(['Whole repository']);
   });
 });
 

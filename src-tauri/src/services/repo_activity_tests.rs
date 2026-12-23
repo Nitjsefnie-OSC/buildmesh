@@ -44,6 +44,8 @@ struct Scripted {
     cloud_lags: bool,
     cloud_fails: bool,
     states: HashMap<i64, PullRequestMergeState>,
+    heads: HashMap<i64, Branch>,
+    branch_reads: RefCell<Vec<i64>>,
 }
 
 impl Scripted {
@@ -85,11 +87,20 @@ impl RepoSource for Scripted {
             .ok_or("offline".to_string())
     }
 
+    fn pull_head(&self, number: i64) -> Result<Branch, String> {
+        self.calls.borrow_mut().push(format!("head {number}"));
+        self.heads
+            .get(&number)
+            .cloned()
+            .ok_or("offline".to_string())
+    }
+
     fn is_cloud(&self, node: &AgentNode) -> bool {
         node.name.starts_with("cloud")
     }
 
     fn local_branch(&self, node: &AgentNode) -> Option<Branch> {
+        self.branch_reads.borrow_mut().push(node.id);
         Some(Branch {
             name: node.name.clone(),
             owner: Some("acme".to_string()),
@@ -182,8 +193,8 @@ fn node_with(mesh_id: i64, name: &str, status: SessionStatus) -> AgentNode {
     .unwrap();
     db::write_conn()
         .execute(
-            "UPDATE agent_nodes SET status = ?1 WHERE id = ?2",
-            rusqlite::params![status.to_db_str(), node.id],
+            "UPDATE agent_nodes SET status = ?1, created_at = ?2 WHERE id = ?3",
+            rusqlite::params![status.to_db_str(), "2026-12-14 08:00:00", node.id],
         )
         .unwrap();
     node
@@ -412,6 +423,7 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         unsettled: false,
         answered: HashSet::new(),
         last_looked_up: None,
+        unanswered: Vec::new(),
     };
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
@@ -643,6 +655,7 @@ fn a_turn_end_whose_check_failed_is_still_asked_for_at_the_next_check() {
         unsettled: false,
         answered: HashSet::new(),
         last_looked_up: None,
+        unanswered: Vec::new(),
     };
     let asked = RefCell::new(Vec::new());
     let seen = |_: Repo, _: Option<&RepoWatch>, was_asked: bool| {
@@ -760,4 +773,522 @@ fn an_unreadable_folder_falls_back_to_the_repository_it_had() {
     assert_eq!(found, Ok(Some(repo.clone())));
     let kept = watches.repo(mesh_id, true, |_| Err("unreadable".to_string()));
     assert_eq!(kept, Ok(Some(repo)));
+}
+
+const MERGED_AT: &str = "2026-12-14T10:00:00Z";
+
+fn merge_at(number: i64, merged_at: &str) -> RepoItem {
+    item(
+        number,
+        "2026-12-14T09:00:00Z",
+        serde_json::json!({ "pull_request": { "merged_at": merged_at }, "closed_at": merged_at }),
+    )
+}
+
+fn merge(number: i64) -> RepoItem {
+    merge_at(number, MERGED_AT)
+}
+
+fn merged_pull(number: i64, branch: &str) -> GitHubPullRequest {
+    GitHubPullRequest {
+        state: "closed".to_string(),
+        merged_at: Some(MERGED_AT.to_string()),
+        ..open_pull(number, branch)
+    }
+}
+
+fn node_in_worktree(
+    mesh_id: i64,
+    name: &str,
+    worktree_name: &str,
+    status: SessionStatus,
+) -> AgentNode {
+    let node = node_with(mesh_id, name, status);
+    db::write_conn()
+        .execute(
+            "UPDATE agent_nodes SET use_worktree = 1, worktree_name = ?1 WHERE id = ?2",
+            rusqlite::params![worktree_name, node.id],
+        )
+        .unwrap();
+    node
+}
+
+fn credits(mesh_id: i64) -> Vec<(String, Option<i64>)> {
+    db::list_room_messages(mesh_id)
+        .unwrap()
+        .into_iter()
+        .map(|message| (message.id, message.node_id))
+        .collect()
+}
+
+fn card(id: &str, node: Option<&AgentNode>, at: i64) -> RoomMessage {
+    let author = node.map_or("octocat", |node| node.name.as_str());
+    let kind = if node.is_some() {
+        RoomMessageKind::Node
+    } else {
+        RoomMessageKind::System
+    };
+    let mut card = relay::line(id.to_string(), author, kind, "Pull request".to_string(), at);
+    card.node_id = node.map(|node| node.id);
+    card
+}
+
+#[test]
+fn a_merge_no_card_announced_is_credited_to_the_node_on_its_branch() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let mut source = Scripted::new(vec![
+        changed(vec![merge(5)]),
+        changed(vec![merge(5)]),
+        RepoActivity::Unchanged,
+    ]);
+    source.closed = vec![merged_pull(5, "fix-login")];
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    let room = db::list_room_messages(mesh_id).unwrap();
+    assert_eq!(room.len(), 1);
+    assert_eq!(room[0].id, "pr-merged/5");
+    assert_eq!(room[0].node_id, Some(node.id));
+    assert_eq!(room[0].author, "fix-login");
+    assert_eq!(room[0].kind, RoomMessageKind::Node);
+    assert_eq!(room[0].at, ms(MERGED_AT));
+    let promoted = stream()
+        .into_iter()
+        .find(|row| row.category == RelayCategory::PrMerged)
+        .unwrap();
+    assert_eq!(promoted.message.node_id, Some(node.id));
+    assert_eq!(source.calls(), ["activity", "closed", "open"]);
+
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "open"]);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    assert_eq!(db::list_room_messages(mesh_id).unwrap(), room);
+}
+
+#[test]
+fn a_node_that_left_its_branch_after_the_merge_is_still_credited() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_in_worktree(mesh_id, "main", "fix-login", SessionStatus::Idle);
+    let mut source = Scripted::new(vec![changed(vec![merge(5)])]);
+    source.closed = vec![merged_pull(5, "fix-login")];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        credits(mesh_id),
+        [("pr-merged/5".to_string(), Some(node.id))]
+    );
+}
+
+#[test]
+fn an_archived_node_is_credited_through_its_own_worktree_and_gains_no_open_card() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let helper = node_in_worktree(mesh_id, "fix-login", "fix-login", SessionStatus::Archived);
+    node_with(mesh_id, "main", SessionStatus::Archived);
+    running_node(mesh_id, "elsewhere");
+    let mut source = Scripted::new(vec![changed(vec![merge(5), merge(6)])]);
+    source.closed = vec![merged_pull(5, "fix-login"), merged_pull(6, "main")];
+    source.open = vec![open_pull(7, "fix-login")];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "closed", "open"]);
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), Some(helper.id)),
+            ("pr-merged/6".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn an_archived_node_is_not_credited_for_the_branch_its_worktree_is_on_now() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let helper = node_in_worktree(mesh_id, "main", "fix-login", SessionStatus::Archived);
+    let mut source = Scripted::new(vec![changed(vec![merge(5), merge(6)])]);
+    source.closed = vec![merged_pull(5, "fix-login"), merged_pull(6, "main")];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), Some(helper.id)),
+            ("pr-merged/6".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn a_merge_goes_to_the_first_current_node_that_existed_when_it_merged() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_in_worktree(mesh_id, "helper", "fix-login", SessionStatus::Archived);
+    let later = node_in_worktree(mesh_id, "later", "fix-login", SessionStatus::Idle);
+    let first = node_in_worktree(mesh_id, "first", "fix-login", SessionStatus::Idle);
+    node_in_worktree(mesh_id, "second", "fix-login", SessionStatus::Idle);
+    db::write_conn()
+        .execute(
+            "UPDATE agent_nodes SET created_at = '2026-12-14 10:00:01' WHERE id = ?1",
+            [later.id],
+        )
+        .unwrap();
+    let mut source = Scripted::new(vec![changed(vec![merge(5)])]);
+    source.closed = vec![merged_pull(5, "fix-login")];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        credits(mesh_id),
+        [("pr-merged/5".to_string(), Some(first.id))]
+    );
+}
+
+#[test]
+fn a_merge_from_another_repository_or_a_cloud_branch_is_credited_to_no_node() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    node_with(mesh_id, "cloud-fix", SessionStatus::Idle);
+    let from = |number: i64, owner: &str| GitHubPullRequest {
+        head_repo_owner: owner.to_string(),
+        ..merged_pull(number, "fix-login")
+    };
+    let mut source = Scripted::new(vec![changed((5..=8).map(merge).collect())]);
+    source.closed = vec![
+        from(5, ""),
+        from(6, "stranger"),
+        from(7, "Acme"),
+        merged_pull(8, "cloud-fix"),
+    ];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), None),
+            ("pr-merged/6".to_string(), None),
+            ("pr-merged/7".to_string(), Some(node.id)),
+            ("pr-merged/8".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn a_card_in_the_room_decides_before_the_branch_does() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let opener = node_with(mesh_id, "opener", SessionStatus::Idle);
+    let on_branch = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    for id in [format!("pr/{}/5", opener.id), "pr-closed/7".to_string()] {
+        db::append_room_message(mesh_id, &card(&id, Some(&opener), 1), false, &[]).unwrap();
+    }
+    let mut source = Scripted::new(vec![changed((5..=7).map(merge).collect())]);
+    source.closed = (5..=7)
+        .map(|number| merged_pull(number, "fix-login"))
+        .collect();
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "closed", "open"]);
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), Some(opener.id)),
+            ("pr-merged/6".to_string(), Some(on_branch.id)),
+            ("pr-merged/7".to_string(), Some(opener.id)),
+        ]
+    );
+}
+
+#[test]
+fn the_closed_feed_is_read_only_for_a_new_merge_a_node_could_have_made() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let abandoned = item(
+        8,
+        "2026-12-14T09:00:00Z",
+        serde_json::json!({ "pull_request": { "merged_at": null }, "closed_at": MERGED_AT }),
+    );
+    let old = merge_at(7, "2026-12-01T09:00:00Z");
+    let mut source = Scripted::new(vec![
+        changed(vec![merge(5)]),
+        changed(vec![merge(5)]),
+        changed(vec![merge(6)]),
+        changed(vec![merge(6)]),
+        changed(vec![old, abandoned]),
+        RepoActivity::Unchanged,
+    ]);
+    source.closed = vec![merged_pull(6, "elsewhere")];
+    let check = |known: Option<RepoWatch>| {
+        let next = check_repo(&Stored, &source, mesh_id, known.as_ref(), false, ms(NOW)).unwrap();
+        (source.calls(), next)
+    };
+
+    let (calls, watch) = check(None);
+    assert_eq!(calls, ["activity"]);
+    running_node(mesh_id, "fix-login");
+    let (calls, watch) = check(Some(watch));
+    assert_eq!(calls, ["activity", "open"]);
+    let (calls, watch) = check(Some(watch));
+    assert_eq!(calls, ["activity", "closed", "open"]);
+    let (calls, watch) = check(Some(watch));
+    assert_eq!(calls, ["activity", "open"]);
+    let (calls, watch) = check(Some(watch));
+    assert_eq!(calls, ["activity", "open"]);
+    let (calls, _) = check(Some(watch));
+    assert_eq!(calls, ["activity"]);
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), None),
+            ("pr-merged/6".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn a_merge_recorded_without_a_node_is_credited_in_place_on_the_first_check() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let recorded_at = ms(MERGED_AT) + 30_000;
+    let recorded = |number: i64| {
+        let mut row = card(&format!("pr-merged/{number}"), None, recorded_at);
+        row.event = Some(RoomEvent::Pr);
+        row.pr = Some(RoomPullRequest {
+            number,
+            url: format!("https://github.com/acme/demo/{number}"),
+            title: format!("Item {number}"),
+            state: RoomPullRequestState::Merged,
+            draft: None,
+        });
+        row
+    };
+    let promoted = |number: i64| -> Vec<RelayMessage> {
+        let id = format!("pr-merged/{number}");
+        stream()
+            .into_iter()
+            .filter(|row| row.category == RelayCategory::PrMerged)
+            .filter(|row| row.source_message_id.as_deref() == Some(id.as_str()))
+            .collect()
+    };
+    for number in [5, 6] {
+        Stored
+            .post(mesh_id, recorded(number), false, Vec::new())
+            .unwrap();
+        let rows = promoted(number);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].message.node_id, None);
+    }
+    let uncredited = promoted(6);
+    let mut source = Scripted::new(vec![
+        changed(vec![merge(5), merge(6)]),
+        changed(vec![merge(5), merge(6)]),
+    ]);
+    source.closed = vec![merged_pull(5, "fix-login"), merged_pull(6, "elsewhere")];
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "closed", "open"]);
+    let room = db::list_room_messages(mesh_id).unwrap();
+    assert_eq!(room.len(), 2);
+    let credited = room.iter().find(|row| row.id == "pr-merged/5").unwrap();
+    assert_eq!(credited.node_id, Some(node.id));
+    assert_eq!(credited.author, "fix-login");
+    assert_eq!(credited.kind, RoomMessageKind::Node);
+    assert_eq!(credited.at, recorded_at);
+    let other = room.iter().find(|row| row.id == "pr-merged/6").unwrap();
+    assert_eq!(other, &recorded(6));
+    let rows = promoted(5);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].message.node_id, Some(node.id));
+    assert_eq!(rows[0].message.author, "fix-login");
+    assert_eq!(rows[0].message.kind, RoomMessageKind::Node);
+    assert_eq!(rows[0].message.at, recorded_at);
+    assert_eq!(promoted(6), uncredited);
+    let credited_stream = stream();
+    relay::observe(&relay::ReplyWaiters::default(), mesh_id, &recorded(5)).unwrap();
+    assert_eq!(stream(), credited_stream);
+
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "open"]);
+    assert_eq!(db::list_room_messages(mesh_id).unwrap(), room);
+}
+
+#[test]
+fn a_merge_whose_closed_feed_failed_is_credited_at_the_next_check() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let mut source = Scripted::new(vec![changed(vec![merge(5)]), changed(vec![merge(5)])]);
+    source.closed = vec![merged_pull(5, "fix-login")];
+    source.pulls_fail = true;
+
+    assert!(check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).is_err());
+    assert!(credits(mesh_id).is_empty());
+    source.pulls_fail = false;
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(
+        credits(mesh_id),
+        [("pr-merged/5".to_string(), Some(node.id))]
+    );
+}
+
+#[test]
+fn a_repository_without_an_activity_list_credits_merges_from_the_feed_it_reads_anyway() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = running_node(mesh_id, "fix-login");
+    let mut source = Scripted::new(vec![RepoActivity::Unavailable; 2]);
+    source.closed = vec![merged_pull(5, "fix-login")];
+
+    let mut known = None;
+    for _ in 0..2 {
+        let watch = check_repo(&Stored, &source, mesh_id, known.as_ref(), false, ms(NOW)).unwrap();
+        known = Some(watch);
+        assert_eq!(source.calls(), ["activity", "closed", "open"]);
+        assert_eq!(
+            credits(mesh_id),
+            [("pr-merged/5".to_string(), Some(node.id))]
+        );
+    }
+}
+
+#[test]
+fn a_repository_without_an_activity_list_reads_an_archived_node_only_for_a_new_merge() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    running_node(mesh_id, "fix-login");
+    let archived = node_in_worktree(mesh_id, "helper", "helper", SessionStatus::Archived);
+    let mut source = Scripted::new(vec![RepoActivity::Unavailable; 2]);
+    source.closed = vec![merged_pull(5, "elsewhere")];
+    let check = |known: Option<&RepoWatch>| {
+        let next = check_repo(&Stored, &source, mesh_id, known, false, ms(NOW)).unwrap();
+        let reads = source.branch_reads.take();
+        let archived_reads = reads.iter().filter(|id| **id == archived.id).count();
+        (archived_reads, next)
+    };
+
+    let (archived_reads, watch) = check(None);
+    assert_eq!(archived_reads, 1);
+    let (archived_reads, _) = check(Some(&watch));
+    assert_eq!(archived_reads, 0);
+}
+
+#[test]
+fn merges_missing_from_the_closed_feed_are_looked_up_five_at_a_time_until_github_answers() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let mut replies = vec![changed((11..=17).map(merge).collect())];
+    replies.extend(vec![RepoActivity::Unchanged; 3]);
+    let mut source = Scripted::new(replies);
+    let head = |name: &str| Branch {
+        name: name.to_string(),
+        owner: Some("acme".to_string()),
+    };
+    source.heads = (12..=17)
+        .map(|number| (number, head("elsewhere")))
+        .collect();
+    source.heads.insert(12, head("fix-login"));
+    source.heads.insert(17, head("fix-login"));
+    let credited = || -> Vec<String> {
+        credits(mesh_id)
+            .into_iter()
+            .filter(|(_, credit)| *credit == Some(node.id))
+            .map(|(id, _)| id)
+            .collect()
+    };
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(
+        source.calls(),
+        ["activity", "closed", "head 11", "head 12", "head 13", "head 14", "head 15", "open"]
+    );
+    assert_eq!(room_ids(mesh_id).len(), 7);
+    assert_eq!(credited(), ["pr-merged/12"]);
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(
+        source.calls(),
+        ["activity", "closed", "head 16", "head 17", "head 11"]
+    );
+    assert_eq!(credited(), ["pr-merged/12", "pr-merged/17"]);
+    source.heads.insert(11, head("fix-login"));
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "closed", "head 11"]);
+    assert_eq!(credited(), ["pr-merged/12", "pr-merged/17", "pr-merged/11"]);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    assert_eq!(room_ids(mesh_id).len(), 7);
+}
+
+#[test]
+fn a_merge_lookup_that_keeps_failing_stops_once_the_merge_is_three_days_old() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let merged_at = "2026-12-14T11:30:00Z";
+    let mut replies = vec![changed(vec![merge_at(5, merged_at)])];
+    replies.extend(vec![RepoActivity::Unchanged; 4]);
+    let source = Scripted::new(replies);
+    let last_retry = ms(merged_at) + ACTIVITY_BACKFILL_MS;
+
+    let mut watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "closed", "head 5", "open"]);
+    for at in [ms(NOW), last_retry] {
+        watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, at).unwrap();
+        assert_eq!(source.calls(), ["activity", "closed", "head 5"]);
+    }
+    for at in [last_retry + 1, last_retry + 600_000] {
+        watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, at).unwrap();
+        assert_eq!(source.calls(), ["activity"]);
+    }
+    assert_eq!(credits(mesh_id), [("pr-merged/5".to_string(), None)]);
+}
+
+#[test]
+fn an_old_merge_that_changed_again_does_not_read_the_closed_feed() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    db::write_conn()
+        .execute(
+            "UPDATE agent_nodes SET created_at = '2026-11-01 08:00:00' WHERE id = ?1",
+            [node.id],
+        )
+        .unwrap();
+    let old = merge_at(5, "2026-12-01T09:00:00Z");
+    let source = Scripted::new(vec![changed(vec![old])]);
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "open"]);
+}
+
+#[test]
+fn a_later_merge_whose_card_is_in_the_room_does_not_read_the_closed_feed() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let source = Scripted::new(vec![RepoActivity::Unchanged, changed(vec![merge(5)])]);
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    open_card(mesh_id, &node, 5);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "open"]);
+    assert_eq!(
+        credits(mesh_id),
+        [("pr-merged/5".to_string(), Some(node.id))]
+    );
 }

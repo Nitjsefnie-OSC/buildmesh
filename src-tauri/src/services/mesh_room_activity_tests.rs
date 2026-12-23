@@ -160,6 +160,7 @@ fn closed_pull(number: i64, merged_at: Option<&str>, author: &str) -> ClosedPull
         author: author.to_string(),
         merged_at: merged_at.map(str::to_string),
         closed_at: None,
+        from_node: None,
     }
 }
 

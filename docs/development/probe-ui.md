@@ -35,13 +35,18 @@ React surfaces read that answer through `useScope` (`src/hooks/useScope.ts`). Th
   Circuits for it (`tests/unit/mesh-chat-landing.test.tsx`) and only adds a
   status line for a change no lifecycle event observed; `buildDigest` in
   `src/lib/meshChatDigest.ts` is the one definition of "what happened since",
-  shared by the recap card and the header's merged-today count. Merges come
-  from `merged_at`, in the closed pull request feed or, for an open card that
-  neither feed lists, in a lookup of that pull request, because both report a
-  merge and a close as the same state. The unread marker is per Mesh and
-  per device, and never moves backwards. It advances only while the
-  conversation is at the bottom of a visible window, and the sidebar badge
-  loads a Mesh's saved room itself, so it does not depend on chat being opened.
+  shared by the recap card and the header's merged-today count. Both get the
+  rows the feed gets: `MeshChat` first drops the pull request rows without a
+  `nodeId`, unless `pullRequestScope` in `meshRoomStore` (per Mesh, in
+  `localStorage`) is `repository`. The recorder takes merges from the
+  repository's list of changed issues and pull requests, from the closed pull
+  request feed, or from a lookup by number. It tells a merge by `merged_at`,
+  because a merge and a close can carry the same state;
+  [module-map.md](module-map.md) says which node a merge is credited to. The
+  unread marker is per Mesh and per device, and never moves backwards. It
+  advances only while the conversation is at the bottom of a visible window,
+  and the sidebar badge loads a Mesh's saved room itself, so it does not
+  depend on chat being opened.
   Local images and file previews in messages come from
   `commands/chat_files.rs`: `read_chat_image`, `read_chat_file_preview` and
   `open_chat_file_in_editor` take the Mesh, the authoring node (or none for

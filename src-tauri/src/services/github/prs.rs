@@ -518,12 +518,12 @@ impl GitHubClient {
         Ok((detail.mergeable, detail.mergeable_state))
     }
 
-    pub(crate) fn open_pull_request_head(
+    pub(crate) fn pull_request(
         &self,
         owner: &str,
         repo: &str,
         pr_number: i64,
-    ) -> Result<Option<String>, GitHubError> {
+    ) -> Result<PullRequest, GitHubError> {
         let response = self
             .client
             .get(self.rest_url(&format!("/repos/{owner}/{repo}/pulls/{pr_number}")))
@@ -535,7 +535,16 @@ impl GitHubClient {
         if !status.is_success() {
             return Err(rest_failure(status, response.text().unwrap_or_default()));
         }
-        let pr: PullRequest = response.json()?;
+        Ok(response.json()?)
+    }
+
+    pub(crate) fn open_pull_request_head(
+        &self,
+        owner: &str,
+        repo: &str,
+        pr_number: i64,
+    ) -> Result<Option<String>, GitHubError> {
+        let pr = self.pull_request(owner, repo, pr_number)?;
         Ok(
             (pr.number == pr_number && pr.state == "open" && !pr.head_sha.is_empty())
                 .then_some(pr.head_sha),

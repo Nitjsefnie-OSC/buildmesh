@@ -142,7 +142,11 @@ pub(crate) fn observe(
             .is_some_and(|node_id| waiters.take(node_id, message.at));
     if let Some(category) = category_of(message, awaited) {
         let entry = promoted(mesh_id, message, category);
-        let replace = category == RelayCategory::CircuitOutcome;
+        let replace = match category {
+            RelayCategory::CircuitOutcome => true,
+            RelayCategory::PrMerged => message.node_id.is_some(),
+            _ => false,
+        };
         if let Some(stored) = db::record_relay_message(&entry, replace).map_err(db_error)? {
             changed.push(stored);
         }

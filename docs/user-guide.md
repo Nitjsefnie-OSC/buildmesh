@@ -463,14 +463,15 @@ the node view.
 
 Chat is the place to see how a Mesh is getting on without opening each
 terminal. The header counts the nodes that are working, the nodes that need
-you, the open pull requests and the pull requests merged today. The **Team**
-list on the right shows every node with its status, what it last said, how
-long ago, and a link to its open pull request; nodes waiting on you are listed
-first. A member with unread messages shows a count in the list, cleared when
-you read that member's conversation. Terminal members are shown more quietly
-with a **Terminal** tag and cannot receive messages, so they are not offered
-as conversation recipients. The list hides when the workspace is too narrow
-for it.
+you, the open pull requests of this Mesh's nodes and the pull requests merged
+today: this Mesh's own, or everyone's when you choose **Whole repository**.
+The **Team** list on the right shows every node with its status, what it last
+said, how long ago, and a link to its open pull request; nodes waiting on you
+are listed first. A member with unread messages shows a count in the list,
+cleared when you read that member's conversation. Terminal members are shown
+more quietly with a **Terminal** tag and cannot receive messages, so they are
+not offered as conversation recipients. The list hides when the workspace is
+too narrow for it.
 
 The conversation shows what each node reports:
 
@@ -480,15 +481,21 @@ The conversation shows what each node reports:
   to the repository. Long messages collapse behind **Show full message**.
   See [Images and files in chat](#images-and-files-in-chat).
 - **Pull requests** appear as a card when a node opens one; the card becomes
-  a merged card when it merges, with a link to GitHub. Buildmesh checks a
-  Mesh's pull requests shortly after one of its nodes finishes a turn, and
-  every ten minutes otherwise. It reads the repository's recently closed
-  pull requests, so merges from the last three days appear even if Buildmesh
-  was closed when they happened. A card already in the chat is updated however
-  long ago its pull request was merged or closed (older plain lines without
-  pull request details only settle when GitHub's recently closed list names
-  them). When a pull request is re-opened, its card shows as open again at the
-  next check, if a node is still on its branch.
+  a merged card when it merges, with a link to GitHub. If the Channel never
+  saw the pull request open, a merge from a local node's branch is still
+  credited to that node, as long as the node exists at the next check. In that
+  case an archived node is credited only for the branch Buildmesh created for
+  its worktree, and only if that worktree is still there at the next check.
+  Every other merge in the repository is recorded under its GitHub author, and
+  shows when you choose **Whole repository**. Buildmesh checks a Mesh's pull
+  requests shortly after one of its nodes finishes a turn, and every ten
+  minutes otherwise. It reads the repository's recently closed pull requests,
+  so merges from the last three days are recorded even if Buildmesh was closed
+  when they happened. A card already in the chat is updated however long ago
+  its pull request was merged or closed (older plain lines without pull
+  request details only settle when GitHub's recently closed list names them).
+  When a pull request is re-opened, its card shows as open again at the next
+  check, if a node is still on its branch.
 - **Questions** appear as amber cards. When the agent listed its answers,
   choose one to draft it as a reply to that node, then press **Send**;
   otherwise use **Reply** or **Open terminal**. Text in a drafted answer that
@@ -502,14 +509,23 @@ The conversation shows what each node reports:
   in a row fold into one line you can expand.
 
 Use the tabs under the header to narrow the conversation: **Activity** shows
-everything, **Needs you** lists the nodes waiting on you right now, and
-**Pull requests** shows only pull request cards. If you send a message while
-one of those narrowed tabs is open, chat switches to the conversation the
-message belongs to: that member's view for one recipient, or **Activity** when
-the message goes to several. Choose a member in the Team list to see only your
-conversation with that node; while it is open, a message without an `@` tag
-goes to that node. Choose **Companion** there to see only your conversation
-with Companion.
+every kind of message, **Needs you** lists the nodes waiting on you right now,
+and **Pull requests** shows only pull request cards. If you send a message
+while one of those narrowed tabs is open, chat switches to the conversation
+the message belongs to: that member's view for one recipient, or **Activity**
+when the message goes to several. Choose a member in the Team list to see only
+your conversation with that node; while it is open, a message without an `@`
+tag goes to that node. Choose **Companion** there to see only your
+conversation with Companion.
+
+Once the Channel holds a pull request, two buttons at the end of the tab row
+choose whose pull requests you see. **This Mesh**, the default, shows the ones
+credited to this Mesh's nodes. **Whole repository** adds the merges by
+everyone else. The choice applies to the conversation, the recap and the
+header's merged count, and Buildmesh remembers it for each Mesh. It hides no
+other kind of message, and unread counts still include the merges it hides.
+Companion counts everyone's merges under either choice, so **What merged
+today?** can list more than the header counts.
 
 The desktop app records each Mesh's conversation whether or not its chat is
 open: what a node said when it finished a turn, questions, pull requests and
@@ -537,13 +553,14 @@ once a node is archived or deleted its messages stay but show the name muted.
 Read state is per device: the **New** line and the unread count follow the
 device you are reading on.
 
-The Android app shows the same conversation. Open a Mesh, choose **Channel**, and
-the header counts, the Activity / Needs you / Pull requests tabs, the Team
+The Android app shows the same conversation. Open a Mesh, choose **Channel**,
+and the header counts, the Activity / Needs you / Pull requests tabs, the Team
 list, the message, pull request, question and status rows, and the recap are
-the ones you see here. The message box works the same way: `@` opens the
-mention menu, the footer shows who will receive the message, and Companion's
-steps, confirmation and cancellation are answered from the phone. A file path
-opens that node's changed files, since the phone has no editor.
+the ones you see here with **Whole repository** chosen: the app always shows
+the whole repository's pull requests. The message box works the same way: `@`
+opens the mention menu, the footer shows who will receive the message, and
+Companion's steps, confirmation and cancellation are answered from the phone.
+A file path opens that node's changed files, since the phone has no editor.
 
 Messages go to Companion by default. Ask it how the Mesh is getting on, to
 investigate a report, direct an existing node, or spawn a Worktree Node for a

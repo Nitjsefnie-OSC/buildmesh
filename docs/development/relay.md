@@ -109,11 +109,14 @@ and of Companion's recent milestones.
 
 `repo_activity::check_repo` reads what changed in a Mesh's repository and writes
 `issue_opened`, `issue_closed`, `pr_opened` and `pr_closed` rows straight to
-Relay, not to the Channel, so none of them count as unread there. A merge keeps its one `pr_merged` row, promoted from the
-Channel card. Each row's `at` is GitHub's `created_at` or `closed_at`, so a late
-check still files it in the right place. Ids carry the number, and for a closing
-its time, so repeats change nothing and a second closing gets its own row. A row
-is left out of the unread count and of Companion's recent milestones.
+Relay, not to the Channel, so none of them count as unread there. Each row's
+`at` is GitHub's `created_at` or `closed_at`, so a late check still files it in
+the right place. Ids carry the number, and for a closing its time, so repeats
+change nothing and a second closing gets its own row. A row is left out of the
+unread count and of Companion's recent milestones.
+
+A merge has one `pr_merged` row, promoted from the Channel card. When the merge is
+credited to a node later, the credited card replaces that row.
 
 One request covers issues and pull requests: `GET /repos/{owner}/{repo}/issues`
 with `state=all`, oldest change first, `since` the start of the window. It carries
@@ -135,10 +138,16 @@ it is read.
 
 | Result | Further requests |
 |---|---|
-| Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
-| A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. |
-| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check, starting after the last card looked up, so lookups that keep failing do not hold back later cards; a card GitHub answered for is not looked up again. |
+| Nothing changed, or only issues | None, unless merges wait for a lookup (below). Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
+| A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. A new merge that no card credits to a node also reads the closed feed once, if a local node that existed then could have made it, and looks up by number at most five merges the feed does not list. |
+| First check of a Mesh since start | The open feed if it has a live node, a local node and a recent pull request change, or a card still open after the closed feed; the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check, starting after the last card looked up, so lookups that keep failing do not hold back later cards; a card GitHub answered for is not looked up again. A recent merge recorded without a node counts as new here. |
 | The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work or an open card, and the same lookups by number. No rows from this section, only merges. |
+
+A merge whose lookup failed or did not fit waits for the next check, whatever that
+check finds, until 72 hours after it was merged (`ACTIVITY_BACKFILL_MS`). A check
+with such merges reads the closed feed again and looks up at most five of the
+merges the feed still does not list, the failed ones last. A merge GitHub answered
+for is not looked up again until the next start.
 
 The list also decides which pull requests are closed: an open feed that still names
 one cannot open its card again, and a re-opening in the list can.
