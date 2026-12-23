@@ -14,6 +14,8 @@ import { ProviderIcon } from '../Providers/ProviderIcon';
 import { RegenerateProviderMenu } from '../Providers/RegenerateProviderMenu';
 import { InlineEditableText } from '../shared/InlineEditableText';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
+import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { useRegenerateAction } from '../../hooks/useRegenerateAction';
 import { useSubmenu } from '../../hooks/useSubmenu';
@@ -175,6 +177,14 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
     id: node.id,
     returnFocusRef: triggerRef,
     submenu: regenSubmenu,
+  });
+
+  const regenTriggerRef = useRef<HTMLButtonElement>(null);
+  useFlyoutPosition({
+    panelRef: regenSubmenu.submenuRef,
+    getAnchor: () => regenTriggerRef.current,
+    open: regenSubmenu.submenuOpen,
+    overlap: 8,
   });
 
   type ContextMenuAction = 'regenerate' | 'startFresh' | 'pin' | 'copyBranch';
@@ -371,26 +381,6 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
           aria-labelledby={`node-item-name-${node.id}`}
           className="fixed bg-bg-overlay border border-border-default rounded-md shadow-md animate-scale-in origin-top-left z-[100] py-1 min-w-[180px]"
         >
-          {/* Issue #774 — Regenerate submenu container. The wrapper
-              div binds the shared `useSubmenu` hover handlers so the
-              cursor can move from the parent button into the submenu
-              (positioned to the right) without the L-shaped hit-area
-              gap triggering a close. Hovering opens the picker;
-              clicking the parent opens it (tap/touch parity, and the
-              only way to open on a keyboard `ArrowRight`).
-
-              Issue #1293 — the hook's `onMouseEnter` only opens when
-              the cursor crossed into the wrapper (armed via the
-              preceding `onPointerOver`), so a synchronous
-              mount-time `mouseenter` from Chromium under an existing
-              cursor is ignored. Click and `ArrowRight` stay
-              immediate because they don't go through `mouseenter`.
-
-              PR #1796 (diagonal-cursor UX) — `onMouseLeave` arms a
-              cancellable 120 ms close delay (configurable on the
-              hook); the wider `-ml-2` overlap on the picker below
-              shrinks the L-shaped gap so most diagonal cursor paths
-              never trip `mouseleave` in the first place. */}
           <div
             role="presentation"
             className="relative"
@@ -406,6 +396,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
               // has no providers at all to offer. The click handler
               // short-circuits as a second guard so a programmatic
               // .click() can't bypass the disabled state.
+              ref={regenTriggerRef}
               role="menuitem"
               aria-haspopup="dialog"
               aria-expanded={regenSubmenu.submenuOpen}
@@ -434,7 +425,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
                       : 'Pick a Model Provider for this node (including current to kick-start)'
               }
               data-testid="regenerate-trigger"
-              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
@@ -449,30 +440,6 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
                   pattern. */}
               <span aria-hidden="true" className="ml-auto">▸</span>
             </button>
-            {/* Issue #774 — provider picker submenu. Positioned
-                absolutely to the right of the parent (-ml-2 overlaps
-                by 2px so a shallow horizontal cursor wobble from the
-                trigger into the picker stays inside the wrapper's hit
-                area). The dialog contains the search field and browse menu.
-                Rows render via the shared
-                `RegenerateProviderMenu` (current pinned on top for
-                in-place kick-start, then alternates grouped by
-                harness) so the sidebar and `GridNodeHeader` pickers
-                never drift.
-
-                PR #1796 (diagonal-cursor UX) — the wider overlap
-                (`-ml-2`, 8 px) plus the 120 ms cancellable
-                hover-leave delay in `useSubmenu` is the entire fix.
-                The earlier L-shaped-gap bridge element from the
-                first revision was removed after review: JSDOM
-                doesn't enforce CSS hit-testing so the bridge's
-                tests passed without ever proving it helped in a
-                real browser, and the timer + overlap is the
-                standard, sufficient answer. `onMouseDown
-                stopPropagation` mirrors the parent menu — without
-                it, a click inside the submenu bubbles to the
-                document-level mousedown handler and the menu
-                closes BEFORE the button's onClick fires. */}
             {regenSubmenu.submenuOpen && (
               <div
                 ref={regenSubmenu.submenuRef}
@@ -487,7 +454,8 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
                 // menu so the `useClickOutside` selector resolves
                 // across both the parent and submenu.
                 data-dropdown-for={dropdownId('node', node.id)}
-                className="absolute left-full top-0 -ml-2 min-w-[200px] bg-bg-overlay border border-border-default rounded-md shadow-md py-1 z-[101]"
+                style={TOP_LAYER_STYLE}
+                className="min-w-[200px] max-w-[calc(100vw-16px)] overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md py-1 z-[101]"
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <RegenerateProviderMenu
@@ -517,7 +485,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
               }}
               title="Discard stale session and boot a fresh agent"
               data-testid="context-start-fresh"
-              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2"
+              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -545,7 +513,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
             }}
             title={node.is_pinned ? 'Remove this node from the Pinned grid' : 'Keep this node in the Pinned grid'}
             data-testid="pin-toggle"
-            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2"
+            className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2"
           >
             <PinIcon size={14} filled={node.is_pinned} />
             {node.is_pinned ? 'Unpin node' : 'Pin node'}
@@ -562,7 +530,7 @@ function NodeItemView({ node, providerList, onSelectNode, onDeleteNode, overlapM
               }}
               title="Copy the immutable branch name of this worktree"
               data-testid="context-copy-branch"
-              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2"
+              className="w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="8" y="8" width="12" height="12" rx="2" />

@@ -43,16 +43,18 @@ export function useSubmenu(opts: UseSubmenuOptions) {
 
   const armCloseOnLeave = useCallback(() => {
     cancelPendingClose();
-    if (closeDelay <= 0) {
-      armRef.current = false;
-      setSubmenuOpen(false);
-      return;
-    }
-    closeTimerRef.current = window.setTimeout(() => {
+    const closeAfterLeave = () => {
       closeTimerRef.current = null;
       armRef.current = false;
+      const container = submenuRef.current;
+      if (container?.contains(document.activeElement)) {
+        const parentMenu = container.parentElement?.closest('[role="menu"]');
+        focusWithoutScroll(parentMenu?.querySelector<HTMLElement>('[aria-haspopup]'));
+      }
       setSubmenuOpen(false);
-    }, closeDelay);
+    };
+    if (closeDelay <= 0) closeAfterLeave();
+    else closeTimerRef.current = window.setTimeout(closeAfterLeave, closeDelay);
   }, [cancelPendingClose, closeDelay]);
 
   const closeSubmenu = useCallback(() => {

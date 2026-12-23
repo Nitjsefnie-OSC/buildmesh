@@ -169,6 +169,8 @@ describe('InfoTip', () => {
       return { top: 0, bottom: 0, left: 0, right: 288, width: 288, height: 200, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     });
 
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(288);
+
     try {
       renderTip();
       fireEvent.mouseEnter(triggerWrapper());

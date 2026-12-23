@@ -36,7 +36,7 @@ export function PromptActions({ name, body, custom, disabled, onEdit, onDuplicat
       onClick={() => setOpen(value => !value)}
       className="min-h-7 min-w-6 rounded-md px-1 text-text-secondary hover:bg-bg-card-hover disabled:opacity-40">⋯</button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={`Actions for ${name}`} data-dropdown-for={id}
-      className="fixed z-[100] w-44 max-w-[calc(100vw-8px)] rounded-md border border-border-default bg-bg-surface p-1 shadow-lg">
+      className="fixed z-[100] w-44 max-w-[calc(100vw-8px)] overflow-y-auto rounded-md border border-border-default bg-bg-surface p-1 shadow-lg">
       {actions.map((action, index) => <button key={action.label} role="menuitem" type="button"
         tabIndex={activeIndex === index ? 0 : -1} onFocus={() => setActiveIndex(index)}
         onMouseEnter={event => event.currentTarget.focus()}

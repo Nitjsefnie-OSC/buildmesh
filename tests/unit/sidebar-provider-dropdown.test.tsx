@@ -25,6 +25,8 @@ const PROVIDERS: SpawnOption[] = [
   { id: 'agy', label: 'Agy', color: 'bg-emerald-500', icon: 'G', harness_id: 'agy', provider_id: null, is_proxied: false, group_key: 'agy' },
 ];
 
+const anchorRef = { current: null as HTMLButtonElement | null };
+
 describe('colorClassForProvider', () => {
   it('maps known providers to their badge colour', () => {
     expect(colorClassForProvider('anthropic')).toBe('bg-blue-500');
@@ -45,7 +47,7 @@ describe('colorClassForProvider', () => {
 
 describe('ProviderDropdown', () => {
   it('renders a menuitem for every provider (issue #814)', () => {
-    render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
+    render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
     // Issue #814 — WAI-ARIA menu semantics: each provider row is
     // `role="menuitem"` (was a bare `<button>`). Tests query by the new
     // role so the assertion matches the rendered accessibility tree.
@@ -58,13 +60,14 @@ describe('ProviderDropdown', () => {
     // and now requires a pre-prefixed value. The test mirrors the
     // production contract: callers pass `dropdownId('mesh', id)`,
     // not a raw numeric id.
-    const { container } = render(<ProviderDropdown dropdownKey="mesh-42" providers={PROVIDERS} onSelect={() => {}} />);
-    expect(container.querySelector('[data-dropdown-for="mesh-42"]')).toBeTruthy();
+    const { container } = render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-42" providers={PROVIDERS} onSelect={() => {}} />);
+    expect(document.querySelector('[data-dropdown-for="mesh-42"]')).toBeTruthy();
+    expect(container.childElementCount).toBe(0);
   });
 
   it('calls onSelect with the provider id when an option is clicked', async () => {
     const onSelect = vi.fn();
-    render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={onSelect} />);
+    render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={onSelect} />);
 
     await userEvent.click(screen.getByRole('menuitem', { name: /Agy/ }));
 
@@ -75,7 +78,7 @@ describe('ProviderDropdown', () => {
     const onParentClick = vi.fn();
     render(
       <div onClick={onParentClick}>
-        <ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />
+        <ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />
       </div>,
     );
 
@@ -85,7 +88,7 @@ describe('ProviderDropdown', () => {
   });
 
   it('renders nothing actionable when the provider list is empty', () => {
-    render(<ProviderDropdown dropdownKey="mesh-1" providers={[]} onSelect={() => {}} />);
+    render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={[]} onSelect={() => {}} />);
     expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
   });
 
@@ -98,7 +101,7 @@ describe('ProviderDropdown', () => {
     ];
 
     it('shows the "No agent CLIs found" panel when only Terminal is offered', () => {
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={TERMINAL_ONLY} onSelect={() => {}} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={TERMINAL_ONLY} onSelect={() => {}} />);
       expect(screen.getByTestId('spawn-menu-empty-state')).toBeTruthy();
       expect(screen.getByText('No agent CLIs found')).toBeTruthy();
       // Terminal is still spawnable below the hint.
@@ -106,7 +109,7 @@ describe('ProviderDropdown', () => {
     });
 
     it('links to the README prerequisites via openUrl (Tauri 2 routing)', async () => {
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={TERMINAL_ONLY} onSelect={() => {}} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={TERMINAL_ONLY} onSelect={() => {}} />);
       const link = screen.getByRole('link', { name: /View setup instructions/ });
       expect(link.textContent).not.toContain('↗');
       expect(link.querySelector('svg')).not.toBeNull();
@@ -115,7 +118,7 @@ describe('ProviderDropdown', () => {
     });
 
     it('hides the panel once a real agent harness is present', () => {
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
       expect(screen.queryByTestId('spawn-menu-empty-state')).toBeNull();
     });
 
@@ -124,7 +127,7 @@ describe('ProviderDropdown', () => {
         { id: 'claude:minimax', label: 'MiniMax', color: 'bg-indigo-500', icon: 'M', harness_id: 'claude', provider_id: 'minimax', is_proxied: true, group_key: 'claude' },
         { id: 'terminal', label: 'Terminal', color: 'bg-gray-500', icon: 'T', harness_id: 'terminal', provider_id: null, is_proxied: false, group_key: 'terminal' },
       ];
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={proxiedOnly} onSelect={() => {}} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={proxiedOnly} onSelect={() => {}} />);
       expect(screen.queryByTestId('spawn-menu-empty-state')).toBeNull();
     });
   });
@@ -141,7 +144,7 @@ describe('ProviderDropdown', () => {
       { id: 'codex', label: 'Codex', color: 'bg-gray-500', icon: 'C', harness_id: 'codex', provider_id: null, is_proxied: false, group_key: 'codex' },
       { id: 'terminal', label: 'Terminal', color: 'bg-gray-500', icon: 'T', harness_id: 'terminal', provider_id: null, is_proxied: false, group_key: 'terminal' },
     ];
-    render(<ProviderDropdown dropdownKey="mesh-1" providers={profiles} onSelect={() => {}} />);
+    render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={profiles} onSelect={() => {}} />);
     expect(screen.queryByText('Legacy')).toBeNull();
     expect(screen.getAllByRole('menuitem')).toHaveLength(3);
     expect(screen.getByRole('menuitem', { name: /Claude Code/ })).toBeTruthy();
@@ -158,7 +161,7 @@ describe('ProviderDropdown', () => {
     // refactor cannot accidentally drop the prop.
     it('forwards onClose to GroupedProviderMenu (Escape closes via the menu)', () => {
       const onClose = vi.fn();
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} onClose={onClose} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} onClose={onClose} />);
       // The first menuitem is auto-focused on mount. Escape fires
       // `onClose` via the keyboard handler in `GroupedProviderMenu`.
       const firstItem = screen.getByRole('menuitem', { name: /Anthropic/ });
@@ -168,33 +171,25 @@ describe('ProviderDropdown', () => {
     });
 
     it('does not throw when onClose is omitted and Escape is pressed', () => {
-      render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
+      render(<ProviderDropdown anchorRef={anchorRef} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
       const firstItem = screen.getByRole('menuitem', { name: /Anthropic/ });
       firstItem.focus();
       expect(() => fireEvent.keyDown(firstItem, { key: 'Escape' })).not.toThrow();
     });
   });
 
-  // The shared clamp hook keeps the dropdown in the viewport when its
-  // trigger is near the bottom edge.
-  it('wires the viewport clamp hook for an overflowing dropdown', () => {
-    const rectSpy = vi
-      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockReturnValue({
-        top: 400,
-        bottom: window.innerHeight + 200,
-        left: 0,
-        right: 200,
-        width: 200,
-        height: 200,
-        x: 0,
-        y: 400,
-        toJSON: () => ({}),
-      } as DOMRect);
-
-    render(<ProviderDropdown dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
-    const menu = document.querySelector('[data-dropdown-for="mesh-1"]') as HTMLElement;
-    expect(menu.style.translate).toMatch(/0px -/);
-    rectSpy.mockRestore();
+  it('opens above a trigger that sits at the bottom of the window', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+    const trigger = document.createElement('button');
+    trigger.getBoundingClientRect = () => new DOMRect(300, window.innerHeight - 40, 30, 28);
+    try {
+      render(<ProviderDropdown anchorRef={{ current: trigger }} dropdownKey="mesh-1" providers={PROVIDERS} onSelect={() => {}} />);
+      const menu = document.querySelector('[data-dropdown-for="mesh-1"]') as HTMLElement;
+      expect(menu.style.left).toBe('130px');
+      expect(menu.style.top).toBe(`${window.innerHeight - 40 - 4 - 300}px`);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

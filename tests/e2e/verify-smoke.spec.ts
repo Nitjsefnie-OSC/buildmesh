@@ -319,7 +319,7 @@ test('Windows Grok clipboard gestures send one native paste command through real
   await expect.poll(() => writes).toEqual([{ sessionId: SMOKE_NODE_ID, data: '\x16' }]);
   writes.length = 0;
   await terminal.click({ button: 'right' });
-  await page.getByRole('button', { name: /^Paste/ }).click();
+  await page.getByRole('menuitem', { name: /^Paste/ }).click();
   await expect.poll(() => writes).toEqual([{ sessionId: SMOKE_NODE_ID, data: '\x16' }]);
 
   // Browser paste must not also run xterm's handler.

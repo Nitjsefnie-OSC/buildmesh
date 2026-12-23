@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DndContext,
@@ -26,7 +26,9 @@ import {
 import { LaunchConfigurationEditor, cloneConfiguration } from './LaunchConfigurationEditor';
 import type { ProviderPairing } from '../../types/generated/ProviderPairing';
 import type { LaunchTarget } from '../../types/generated/LaunchTarget';
-import { flyoutAnchorRect, placeFlyout } from './flyoutPlacement';
+import { flyoutAnchor } from '../../lib/flyoutPlacement';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
+import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
 
 function belongsToHarness(configuration: SpawnConfiguration, harnessId: string): boolean {
   return (configuration.harness_id ?? configuration.spawn_option_id.split(':')[0]) === harnessId;
@@ -162,7 +164,6 @@ export function SpawnConfigurationMenu({ option, anchor, keyboard, configuration
   configurationsRef.current = configurations;
   const hasLoadedRef = useRef(false);
   const needsTrailingRefreshRef = useRef(false);
-  const [placement, setPlacement] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
   const [unavailableById, setUnavailableById] = useState(() => new Map(configurationRows.map((row) => [row.id, row.unavailable_reason])));
   const mounted = useRef(false);
   const sensors = useSensors(
@@ -263,51 +264,11 @@ export function SpawnConfigurationMenu({ option, anchor, keyboard, configuration
     return () => { current = false; };
   }, [editing, draft?.id]);
 
-  useLayoutEffect(() => {
-    // The top layer escapes animated/scrolling ancestors while the DOM stays
-    // inside the canvas dialog's focus trap.
-    panel.current?.showPopover?.();
-    const place = () => {
-      const rect = flyoutAnchorRect(anchor);
-      // A detached or hidden anchor has no layout. Keep the last placement
-      // instead of measuring a zero rect, which used to snap the panel to the
-      // top-left corner of the screen, far from the row it belongs to.
-      if (rect.width === 0 && rect.height === 0) return;
-      // `scrollHeight` is the panel's natural content height; `offsetHeight`
-      // would report the height already capped by the previous placement.
-      const { left, top, maxHeight } = placeFlyout(rect, panel.current?.offsetWidth ?? 280,
-        panel.current?.scrollHeight ?? 0, window.innerWidth, window.innerHeight);
-      setPlacement((current) => current
-        && current.left === left
-        && current.top === top
-        && current.maxHeight === maxHeight
-        ? current
-        : { left, top, maxHeight });
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    // The editor owns its own draft state: switching to a routed provider adds
-    // endpoint fields without changing this component's props, so the panel's
-    // content is observed for size changes and the placement follows it.
-    let frame: number | null = null;
-    const schedulePlace = () => {
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => { frame = null; place(); });
-    };
-    const Observer = typeof ResizeObserver === 'undefined' ? null : ResizeObserver;
-    const observer = Observer ? new Observer(schedulePlace) : null;
-    if (panel.current) {
-      observer?.observe(panel.current);
-      for (const child of Array.from(panel.current.children)) observer?.observe(child);
-    }
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      observer?.disconnect();
-    };
-  }, [anchor, draft, configurations, error, targetError, targets, loaded]);
+  useFlyoutPosition({
+    panelRef: panel,
+    getAnchor: () => flyoutAnchor(anchor),
+    contentKey: `${draft !== null}:${error ?? targetError ?? ''}`,
+  });
 
   useEffect(() => {
     if (keyboard) panel.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -431,15 +392,12 @@ export function SpawnConfigurationMenu({ option, anchor, keyboard, configuration
   return createPortal(
     <div
       ref={panel}
-      popover={typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
       data-dropdown-for={anchor.closest('[data-dropdown-for]')?.getAttribute('data-dropdown-for') ?? undefined}
       data-testid="spawn-configurations"
       style={{
-        position: 'fixed', margin: 0, right: 'auto', bottom: 'auto',
-        left: placement?.left ?? 0,
-        top: placement?.top ?? 0,
+        ...TOP_LAYER_STYLE,
         width: 'min(280px, calc(100vw - 16px))',
-        maxHeight: placement ? `${placement.maxHeight}px` : 'calc(100vh - 16px)',
+        maxHeight: 'calc(100vh - 16px)',
         zIndex: 1000,
       }}
       className="overflow-y-auto rounded-md border border-border-default bg-bg-overlay shadow-md"

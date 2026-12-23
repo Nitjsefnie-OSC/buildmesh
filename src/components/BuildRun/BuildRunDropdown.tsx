@@ -55,17 +55,6 @@ export function BuildRunDropdown({ node, onBuildRun, onOpenBrowser }: BuildRunDr
     enabled: isOpen,
   });
 
-  // The menu is portaled to `document.body` and anchored
-  // with `useAnchoredPosition` `fixed` coordinates, for the same reason
-  // the PR pill (#1585) and the kebab (#1589) were portaled before it:
-  // the header row is `overflow-hidden` (#1650 compact title bar) and an
-  // inline `absolute right-0 top-full` menu gets clipped to the ~36px
-  // header strip — only one menu item was ever visible, and the
-  // `useViewportClamp` shift made it worse by pulling the menu up under
-  // the clip window. Fixed coordinates are viewport-scoped and immune
-  // to ancestor overflow; the hook also follows the trigger on scroll
-  // and clamps the menu inside the viewport (flipping above when there
-  // is no room below).
   useAnchoredPosition(triggerRef, menuRef, isOpen, { align: 'end' });
 
   const handleBuild = async () => {
@@ -149,8 +138,8 @@ export function BuildRunDropdown({ node, onBuildRun, onOpenBrowser }: BuildRunDr
           // z-[100] — same stacking tier as the other portaled menus
           // from this header (PrPill, kebab, NodeActivityTabs) so a z-50
           // overlay elsewhere in document.body can never interleave.
-          className="fixed bg-bg-card border border-border-default rounded-md shadow-md z-[100] animate-scale-in origin-top-right py-1 min-w-[176px]"
-          style={{ top: 0, left: 0, visibility: 'hidden' }}
+          className="fixed overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md z-[100] animate-scale-in origin-top-right py-1 min-w-[176px]"
+          style={{ top: 0, left: 0 }}
         >
           <button
             role="menuitem"
