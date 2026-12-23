@@ -184,30 +184,11 @@ export default function IssuesScreen({
           const open = selectedIssue === issue.number;
           const busy = busyIssue === issue.number;
           const body = issue.body.trim();
+          const toggle = () => setSelectedIssue(open ? null : issue.number);
           return (
             <div
               key={issue.number}
-              role="button"
-              tabIndex={0}
-              aria-expanded={open}
-              // Issue #1259 — the card announces role="button" but ignored
-              // Enter and Space, so keyboard / switch-access users could
-              // focus but not expand (WCAG 2.1.1, 4.1.2). Mirror the native
-              // <button> activation keys; preventDefault stops Space from
-              // scrolling the page between repeated activations.
-              onClick={() => setSelectedIssue(open ? null : issue.number)}
-              onKeyDown={(e) => {
-                // Only respond when the card itself is the focused element.
-                // The nested "Start agent" button and "View" link handle
-                // their own keyboard activation; without this guard, a
-                // bubbled keydown from them would collapse the card on top
-                // of their own action.
-                if (e.target !== e.currentTarget) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setSelectedIssue(open ? null : issue.number);
-                }
-              }}
+              onClick={toggle}
               data-testid={`issue-${issue.number}`}
               className="card"
               style={{
@@ -215,17 +196,31 @@ export default function IssuesScreen({
                 borderColor: open ? "var(--border-strong)" : "transparent",
               }}
             >
-              <div
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle();
+                }}
                 style={{
                   display: "flex",
                   gap: 8,
                   alignItems: "baseline",
-                  marginBottom: 4,
+                  width: "100%",
+                  margin: "0 0 4px",
+                  padding: 0,
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  font: "inherit",
+                  textAlign: "left",
+                  cursor: "pointer",
                 }}
               >
                 <span style={{ color: "var(--text-dim)", fontSize: textSize(12), flexShrink: 0 }}>
                   #{issue.number}
-                </span>
+                </span>{" "}
                 <span
                   style={{
                     fontSize: textSize(13),
@@ -240,7 +235,7 @@ export default function IssuesScreen({
                 >
                   {issue.title}
                 </span>
-              </div>
+              </button>
               {issue.author && <div style={{ fontSize: textSize(12), color: "var(--text-dim)" }}>@{issue.author}</div>}
               {issue.blocked_by.some(number => openNumbers.has(number)) && <div style={{ fontSize: textSize(12), color: "var(--red)", overflowWrap: "anywhere" }}>Blocked by {issue.blocked_by.filter(number => openNumbers.has(number)).map(number => `#${number}`).join(", ")}</div>}
               <IssueTags key={`${mesh.id}-${issue.number}`} meshId={mesh.id} issue={issue} onAuthFailed={onAuthFailed} onError={message => { if (!owner?.aborted) setError(message); }} onChange={(label, present) => {

@@ -451,10 +451,14 @@ The conversation shows what each node reports:
   See [Images and files in chat](#images-and-files-in-chat).
 - **Pull requests** appear as a card when a node opens one; the card becomes
   a merged card when it merges, with a link to GitHub. Buildmesh checks a
-  Mesh's pull requests shortly after one of its nodes finishes a turn and
-  every ten minutes otherwise, and it reads the repository's recently closed
+  Mesh's pull requests shortly after one of its nodes finishes a turn, and
+  every ten minutes while a node is working or waiting for an answer or the
+  chat shows an open pull request. It reads the repository's recently closed
   pull requests, so merges from the last three days appear even if Buildmesh
-  was closed when they happened.
+  was closed when they happened. A card already in the chat is updated however
+  long ago its pull request was merged or closed. When a pull request is
+  re-opened, its card shows as open again at the next check, if a node is
+  still on its branch.
 - **Questions** appear as amber cards. When the agent listed its answers,
   choose one to draft it as a reply to that node, then press **Send**;
   otherwise use **Reply** or **Open terminal**. Text in a drafted answer that

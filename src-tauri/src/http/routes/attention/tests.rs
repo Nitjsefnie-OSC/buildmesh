@@ -1804,6 +1804,59 @@ fn semantic_turn_normalizes_permission_command_and_finished_payloads() {
     assert_eq!(semantic_turn(&HookPayload::default()), None);
 }
 
+#[test]
+fn a_permission_request_keeps_its_end_and_counts_what_a_cut_leaves_out() {
+    let description = |payload: serde_json::Value| {
+        normalizers::normalize(Some(&payload), "codex", |_| None)
+            .semantic
+            .expect("the event must describe its turn")
+            .description
+    };
+    let command = |command: &str| {
+        description(serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": { "command": command }
+        }))
+    };
+
+    let push = format!(
+        "git  push origin\n{} --force-with-lease",
+        "HEAD:refs/heads/topic ".repeat(20).trim_end()
+    );
+    assert_eq!(
+        command(&push),
+        format!(
+            "Run: git push origin {} --force-with-lease",
+            "HEAD:refs/heads/topic ".repeat(20).trim_end()
+        )
+    );
+    let path = format!("{}/auth.ts", "src/é".repeat(100));
+    assert_eq!(
+        description(serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Edit",
+            "tool_input": { "file_path": path }
+        })),
+        format!("Allow edit: {path}")
+    );
+
+    let whole = "é".repeat(3_995);
+    assert_eq!(command(&whole), format!("Run: {whole}"));
+    assert_eq!(
+        command(&format!("{whole}{}", "b".repeat(37))),
+        format!("Run: {whole}… [cut short: 37 more characters]")
+    );
+
+    assert_eq!(
+        description(serde_json::json!({
+            "hook_event_name": "Stop",
+            "last_assistant_message": "a".repeat(241)
+        })),
+        format!("{}…", "a".repeat(240))
+    );
+}
+
 /// Issue #1295 (round-2 review): `permission.asked` must round-trip
 /// through `semantic_turn` so the route can extract a description.
 /// Without this branch, `extract_semantic_turn` returns None and the
