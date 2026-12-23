@@ -7,8 +7,9 @@ export function enterTopLayer(element: HTMLElement): void {
 export function clippingAncestors(element: HTMLElement): HTMLElement[] {
   const clips: HTMLElement[] = [];
   for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-    const { overflowX, overflowY } = window.getComputedStyle(node);
+    const { overflowX, overflowY, position } = window.getComputedStyle(node);
     if (/auto|scroll|hidden|clip/.test(`${overflowX} ${overflowY}`)) clips.push(node);
+    if (position === 'fixed') break;
   }
   return clips;
 }

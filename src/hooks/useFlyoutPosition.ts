@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { placeFlyout } from '../lib/flyoutPlacement';
-import { enterTopLayer } from '../lib/topLayer';
+import { CLIPPED_AWAY_SELECTOR, clippingAncestors, enterTopLayer, isOutOfView, setClippedAway } from '../lib/topLayer';
 
 export interface UseFlyoutPositionOptions {
   panelRef: RefObject<HTMLElement | null>;
@@ -21,10 +21,20 @@ export function useFlyoutPosition({ panelRef, getAnchor, open = true, side = 'ri
     enterTopLayer(panel);
 
     let frame: number | null = null;
+    let clippedAnchor: HTMLElement | null = null;
+    let clips: HTMLElement[] = [];
     const place = () => {
       frame = null;
-      const rect = getAnchorRef.current()?.getBoundingClientRect();
-      if (!rect || (rect.width === 0 && rect.height === 0)) return;
+      const anchor = getAnchorRef.current();
+      if (!anchor) return;
+      if (anchor !== clippedAnchor) {
+        clippedAnchor = anchor;
+        clips = clippingAncestors(anchor);
+      }
+      const rect = anchor.getBoundingClientRect();
+      const hidden = anchor.closest(CLIPPED_AWAY_SELECTOR) !== null || isOutOfView(rect, clips);
+      setClippedAway(panel, hidden);
+      if (hidden || (rect.width === 0 && rect.height === 0)) return;
       const { left, top, maxHeight } = placeFlyout(
         { left: rect.left + overlap, right: rect.right - overlap, top: rect.top, bottom: rect.bottom },
         panel.offsetWidth,
@@ -57,6 +67,7 @@ export function useFlyoutPosition({ panelRef, getAnchor, open = true, side = 'ri
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
       observer?.disconnect();
+      setClippedAway(panel, false);
     };
   }, [open, overlap, panelRef, side, contentKey]);
 }

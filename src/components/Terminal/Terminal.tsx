@@ -209,8 +209,9 @@ export function AgentTerminal({ nodeId, provider, focusOnAttach = true, focusReq
   };
 
   const handleFind = () => {
-    contextMenu.close();
+    contextMenu.close({ returnFocus: false });
     setSearchOpen(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
   const handleClear = () => {

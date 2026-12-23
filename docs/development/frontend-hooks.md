@@ -96,7 +96,8 @@ suite installs a stub for it in `tests/setup/vitest.setup.ts`.
   has room, hanging down, else up, else sliding along the row. It puts the panel
   in the browser's top layer (`src/lib/topLayer.ts`), so a menu that scrolls or
   animates cannot clip it while its DOM stays inside the parent for hover and
-  focus. The geometry lives in `src/lib/flyoutPlacement.ts`.
+  focus. It hides, keeping focus, while its row is scrolled out of view or its
+  parent menu is hidden. The geometry lives in `src/lib/flyoutPlacement.ts`.
 - **`useEscapeKey`** registers on one document `keydown` dispatcher in the
   bubble phase. Handlers form a stack and only the most recently mounted one
   runs; Escape during IME composition is ignored. Registration happens in a

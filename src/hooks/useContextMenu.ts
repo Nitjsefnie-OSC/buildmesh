@@ -31,11 +31,11 @@ export function useContextMenu({ surface, id, returnFocusRef, submenu: ownSubmen
     setPointer({ x: event.clientX, y: event.clientY });
   };
 
-  const close = () => {
+  const close = ({ returnFocus = true }: { returnFocus?: boolean } = {}) => {
     const target = returnFocusRef.current;
     submenu.closeSubmenu();
     setPointer(null);
-    requestAnimationFrame(() => focusWithoutScroll(target));
+    if (returnFocus) requestAnimationFrame(() => focusWithoutScroll(target));
   };
 
   const dismiss = () => {

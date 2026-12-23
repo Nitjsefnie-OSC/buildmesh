@@ -7,7 +7,7 @@ const providers = Array.from({ length: 12 }, (_, index) => ({
   ...provider, id: `harness-${index}`, label: `Harness ${index}`, harness_id: `harness-${index}`, group_key: `harness-${index}`,
 }));
 
-async function boot(page: Page, meshCount: number, size = { width: 1280, height: 640 }) {
+async function boot(page: Page, meshCount: number, size = { width: 1280, height: 640 }, fixtures = {}) {
   await page.setViewportSize(size);
   await page.addInitScript({ content: buildInitScript({
     ...defaultFixtures,
@@ -20,6 +20,7 @@ async function boot(page: Page, meshCount: number, size = { width: 1280, height:
       })),
     ],
     list_agent_nodes: defaultFixtures.list_agent_nodes.map(node => ({ ...node, status: 'running' })),
+    ...fixtures,
   }) });
   await page.goto('/');
   await expect(page.locator('[data-mesh-card]')).toHaveCount(Math.max(meshCount, 2));
@@ -34,7 +35,7 @@ async function expectInsideWindow(page: Page, menu: Locator) {
   }, { timeout: 3000 }).toBe(true);
 }
 
-function sidebarScroll(card: Locator) {
+function scrollArea(card: Locator) {
   return card.evaluate(element => {
     let node = element.parentElement;
     while (node && getComputedStyle(node).overflowY !== 'auto') node = node.parentElement;
@@ -46,19 +47,19 @@ test('the spawn menu near the bottom of the sidebar leaves the list where it was
   await boot(page, 14);
   const card = page.locator('[data-mesh-card]').last();
   await card.scrollIntoViewIfNeeded();
-  const before = await sidebarScroll(card);
+  const before = await scrollArea(card);
   const toggle = card.getByTestId('spawn-dropdown-toggle');
   await toggle.click();
   const menu = page.locator('[aria-label="Select a provider"][data-dropdown-for]');
   await expectInsideWindow(page, menu);
-  expect(await sidebarScroll(card)).toEqual(before);
+  expect(await scrollArea(card)).toEqual(before);
 
   await page.keyboard.press('End');
   await expect(page.locator('[data-spawn-id="harness-11"]')).toBeInViewport();
   const scrolled = await menu.evaluate(element => element.scrollTop);
   await page.waitForTimeout(100);
   expect(await menu.evaluate(element => element.scrollTop)).toBe(scrolled);
-  expect(await sidebarScroll(card)).toEqual(before);
+  expect(await scrollArea(card)).toEqual(before);
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(toggle).toBeFocused();
@@ -84,6 +85,11 @@ test('the terminal menu stays on screen in the bottom-right corner and takes the
 
   await page.mouse.click(corner.x, corner.y, { button: 'right' });
   await menu.getByRole('menuitem', { name: /^Find/ }).click();
+  await expect(page.getByPlaceholder('Find...')).toBeFocused();
+  await page.mouse.click(corner.x, corner.y, { button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Find/ }).click();
+  await expect(menu).toHaveCount(0);
+  await page.waitForTimeout(100);
   await expect(page.getByPlaceholder('Find...')).toBeFocused();
 });
 
@@ -117,3 +123,60 @@ test('the node header picker stays on screen', async ({ page }) => {
   await page.getByTestId('grid-regenerate-trigger').hover();
   await expectInsideWindow(page, page.getByTestId('grid-regenerate-submenu'));
 });
+
+test('an open node header picker hides with its menu and returns with it', async ({ page }) => {
+  await boot(page, 2, { width: 900, height: 420 });
+  await expandMeshCards(page);
+  await page.locator('[data-session-id="1"]').click();
+  const toggle = page.locator('button[aria-label="Agent node actions"]:visible').first();
+  await toggle.click();
+  const trigger = page.getByTestId('grid-regenerate-trigger');
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await page.keyboard.press('ArrowRight');
+  const picker = page.getByTestId('grid-regenerate-submenu');
+  await expectInsideWindow(page, picker);
+  const focusInPicker = () => picker.evaluate(element => element.contains(document.activeElement));
+  await expect.poll(focusInPicker).toBe(true);
+
+  const shift = (top: string) => toggle.evaluate((element, offset) => {
+    element.style.position = 'relative';
+    element.style.top = offset;
+    document.dispatchEvent(new Event('scroll'));
+  }, top);
+  await shift('-2000px');
+  await expect(picker).toHaveCSS('clip-path', 'inset(100%)');
+  expect(await focusInPicker()).toBe(true);
+  await shift('0px');
+  await expect(picker).toHaveCSS('clip-path', 'none');
+  await expectInsideWindow(page, picker);
+});
+
+for (const probeWidth of [240, 420]) {
+  test(`the merge strategy menu leaves a ${probeWidth}px Probe where it was`, async ({ page }) => {
+    const items = Array.from({ length: 12 }, (_, index) => ({
+      number: 200 + index, title: `Change ${index}`, body: '', url: `https://github.com/acme/demo/pull/${200 + index}`,
+      state: 'open', draft: false, head_ref: `change-${index}`, head_repo_owner: 'acme',
+      head_repo_clone_url: 'https://github.com/acme/demo.git', head_sha: 'a'.repeat(40), author: 'bob',
+      mergeable: true, mergeable_state: 'clean',
+    }));
+    await page.addInitScript(width => localStorage.setItem('buildmesh.probe-panel-width', String(width)), probeWidth);
+    await boot(page, 2, { width: 1280, height: 600 }, { get_repo_pulls: {
+      items, next_cursor: null,
+      completeness: { returned: 12, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: null },
+    } });
+    await page.locator('#mesh-item-name-1').click();
+    await page.getByTestId('titlebar-command-search').click();
+    await page.getByTestId('command-omnibar-tool-groups').getByRole('button', { name: /pull requests/i }).click();
+    const trigger = page.getByRole('button', { name: /^Choose merge strategy/ }).last();
+    await trigger.scrollIntoViewIfNeeded();
+    const before = await scrollArea(trigger);
+    await trigger.click();
+    const menu = page.locator('[data-dropdown-for^="pr-method"][role="menu"]');
+    await expectInsideWindow(page, menu);
+    expect(await scrollArea(trigger)).toEqual(before);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+}
