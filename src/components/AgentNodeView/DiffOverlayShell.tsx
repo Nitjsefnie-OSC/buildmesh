@@ -112,7 +112,7 @@ export function DiffOverlayShell({
       aria-label={modeLabel.title}
       className="absolute inset-0 z-30 flex flex-col bg-bg-base animate-fade-in"
     >
-      <div className="flex items-center gap-3 px-3 py-2 border-b border-border-subtle bg-bg-surface shrink-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 border-b border-border-subtle bg-bg-surface shrink-0">
         <button
           type="button"
           onClick={onClose}
@@ -133,7 +133,8 @@ export function DiffOverlayShell({
           </svg>
           {canvasMode === 'chat' ? 'Back to Chat' : 'Back to Terminals'}
         </button>
-        <div className="flex items-baseline gap-2 min-w-0">{breadcrumb}</div>
+        <div className="flex flex-1 basis-80 items-baseline gap-2 min-w-0 overflow-hidden">{breadcrumb}</div>
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
         {/* Issue #1374 — Unified/Split toggle, right-aligned with the other
             toolbar controls. `data-testid` pins the persisted-preference
             test; the label mirrors GitHub's own "Split / Unified" naming. */}
@@ -142,7 +143,7 @@ export function DiffOverlayShell({
           data-testid="diff-view-toggle"
           onClick={toggleViewMode}
           title={viewMode === 'split' ? 'Switch to unified view' : 'Switch to split view'}
-          className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro text-text-secondary hover:text-accent-cyan hover:bg-bg-card transition-colors border border-border-subtle shrink-0"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro text-text-secondary hover:text-accent-cyan hover:bg-bg-card transition-colors border border-border-subtle shrink-0"
         >
           {viewMode === 'split' ? '⬛⬛ Split' : '⬛ Unified'}
         </button>
@@ -150,11 +151,12 @@ export function DiffOverlayShell({
           <DiffQuickActionsButtons actions={quickActions} />
         )}
         <span
-          className={`text-text-muted text-micro shrink-0 ${quickActions ? '' : 'ml-auto'}`}
+          className="text-text-muted text-micro shrink-0"
           title={modeLabel.title}
         >
           {modeLabel.text}
         </span>
+        </div>
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
         {typeof children === 'function' ? children(viewMode, setViewMode) : children}
