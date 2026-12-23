@@ -133,6 +133,22 @@ drop the freshness stamp rather than waiting out the window — which is
 why they keep working unchanged against the stretched permanent-negative
 window.
 
+### Write-path invalidation for Stage and Revert
+
+**Stage File** and **Revert File** in the diff overlay change what git says
+about a file, and staging in a linked worktree sends no `GIT_CHANGED`: the index
+of such a worktree lies outside the folder the watcher observes. After either
+one succeeds, the overlay calls `invalidateWorktreeChanges(gitPath)`
+(`src/hooks/invalidateWorktreeChanges.ts`). It drops the cached working-tree
+status, the Node Change Set of every node on that path and the repository
+summary, and refetches those that are on screen. When the path is the Mesh root,
+it also refetches Mesh health.
+`notifyByPath` also reaches the overlay's own subscription, once per client, so
+the overlay folds those calls into one reload of the open diff. Branch status
+and the open PR do not depend on the index or on uncommitted edits. The overlap
+report compares the files on disk, which staging does not touch; a revert
+reaches it through the watcher.
+
 ## Active keys are pinned
 
 A key is **active** from its first keyed `subscribe` until its last one

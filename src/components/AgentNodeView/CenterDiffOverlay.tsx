@@ -61,6 +61,7 @@ import { useMeshStore } from '../../stores/meshStore';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useToastStore } from '../../stores/toastStore';
 import { useGitPathInvalidation } from '../../hooks/useGitPathInvalidation';
+import { invalidateWorktreeChanges } from '../../hooks/invalidateWorktreeChanges';
 import { Diff } from '../Diff/Diff';
 import { buildDiffClipboardText } from '../Diff/diffPatchText';
 import { PrDiffView } from './PrDiffView';
@@ -272,6 +273,16 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     [diff.source, diff.nodeId, diff.filePath, diff.rootPath],
   );
 
+  const refreshQueuedRef = useRef(false);
+  const refreshDiffOnce = () => {
+    if (refreshQueuedRef.current) return;
+    refreshQueuedRef.current = true;
+    queueMicrotask(() => {
+      refreshQueuedRef.current = false;
+      void fetchDiff({ background: true });
+    });
+  };
+
   useEffect(() => {
     includeLargeRef.current = false;
   }, [diff.filePath, diff.source, diff.nodeId, diff.rootPath]);
@@ -298,7 +309,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   // during a heavy edit session collapses to one trailing refetch instead of
   // one per emit (each refetch hits the libgit2 walk + a per-line syntect
   // pass).
-  useGitPathInvalidation(diff.rootPath, () => fetchDiff({ background: true }), {
+  useGitPathInvalidation(diff.rootPath, refreshDiffOnce, {
     minRefetchIntervalMs: 2_000,
   });
 
@@ -314,14 +325,17 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const addToast = useToastStore((s) => s.addToast);
   const quickActions = {
     onStageFile: () => {
-      stageFile(diff.rootPath, diff.filePath)
+      const path = diff.filePath;
+      stageFile(diff.rootPath, path)
         .then(() => {
           setDrawerVersion((v) => v + 1);
+          invalidateWorktreeChanges(diff.rootPath);
+          addToast('Review', `Staged ${path}`, 'success');
         })
         .catch((e) => {
           addToast(
-            'DiffOverlay',
-            `Stage failed for ${diff.filePath}: ${formatError(e)}`,
+            'Review',
+            `Stage failed for ${path}: ${formatError(e)}`,
             'error',
           );
         });
@@ -334,7 +348,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
       const text = buildDiffClipboardText(diff.filePath, files);
       navigator.clipboard.writeText(text).catch((e) => {
         addToast(
-          'DiffOverlay',
+          'Review',
           `Copy failed: ${formatError(e)}`,
           'error',
         );
@@ -349,10 +363,12 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     revertFile(diff.rootPath, path)
       .then(() => {
         setDrawerVersion((v) => v + 1);
+        invalidateWorktreeChanges(diff.rootPath);
+        addToast('Review', `Reverted ${path} to HEAD`, 'success');
       })
       .catch((e) => {
         addToast(
-          'DiffOverlay',
+          'Review',
           `Revert failed for ${path}: ${formatError(e)}`,
           'error',
         );

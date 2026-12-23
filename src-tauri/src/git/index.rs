@@ -18,6 +18,17 @@ use crate::env::to_host_path;
 #[path = "index_tests.rs"]
 mod tests;
 
+fn on_disk(path: &Path) -> Option<std::fs::Metadata> {
+    std::fs::symlink_metadata(path).ok()
+}
+
+fn is_in_head(repo: &git2::Repository, path: &Path) -> bool {
+    repo.head()
+        .ok()
+        .and_then(|head| head.peel_to_tree().ok())
+        .is_some_and(|tree| tree.get_path(path).is_ok())
+}
+
 /// Stage one file (by repo-relative path) into the index.
 ///
 /// Handles the change kinds the diff surfaces can show:
@@ -41,17 +52,18 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     assert_inside_repo(root, rel)?;
 
     let mut index = repo.index().map_err(|e| e.to_string())?;
-    if abs.exists() {
+    if on_disk(&abs).is_some() {
         index
             .add_path(rel)
             .map_err(|e| format!("failed to stage {}: {}", file_path, e))?;
     } else {
-        // Missing on disk = deleted (or rename source). Remove from the
-        // index so the deletion is staged; `remove_path` is a no-op-safe
-        // Err when the path isn't in the index, which we surface as-is.
+        let entries = index.len();
         index
             .remove_path(rel)
             .map_err(|e| format!("failed to stage deletion of {}: {}", file_path, e))?;
+        if index.len() == entries && !is_in_head(&repo, rel) {
+            return Err(format!("failed to stage {}: no such file", file_path));
+        }
     }
     index
         .write()
@@ -83,16 +95,13 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     let abs = root.join(rel);
     assert_inside_repo(root, rel)?;
 
-    // Is the path tracked in HEAD? (Unborn HEAD → nothing is tracked.)
-    let in_head = repo
-        .head()
-        .ok()
-        .and_then(|h| h.peel_to_commit().ok())
-        .and_then(|c| c.tree().ok())
-        .map(|tree| tree.get_path(rel).is_ok())
-        .unwrap_or(false);
+    let file = on_disk(&abs);
 
-    if in_head {
+    if is_in_head(&repo, rel) {
+        if file.is_some_and(|file| file.file_type().is_symlink()) {
+            std::fs::remove_file(&abs)
+                .map_err(|e| format!("failed to replace {}: {}", file_path, e))?;
+        }
         // `git checkout HEAD -- <path>`: check the HEAD blob out over the
         // worktree. `force` overwrites local edits — that's the whole point
         // of Revert, and the button is explicitly labelled destructive.
@@ -103,6 +112,7 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<(), String> {
             .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
         let mut opts = git2::build::CheckoutBuilder::new();
         opts.force()
+            .disable_pathspec_match(true)
             .path(rel)
             .map_err(|e| format!("failed to revert {}: {}", file_path, e))?;
         repo.checkout_tree(&obj, Some(&mut opts))
@@ -110,15 +120,20 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<(), String> {
         Ok(())
     } else {
         // Not in HEAD → added/untracked/rename-target. Reverting = remove.
-        if abs.exists() {
+        // Drop any staged entry too (a previously `git add`ed new file).
+        let mut index = repo.index().map_err(|e| e.to_string())?;
+        let entries = index.len();
+        index
+            .remove_path(rel)
+            .map_err(|e| format!("failed to unstage {}: {}", file_path, e))?;
+        if index.len() != entries {
+            index
+                .write()
+                .map_err(|e| format!("failed to write index: {}", e))?;
+        }
+        if file.is_some() {
             std::fs::remove_file(&abs)
                 .map_err(|e| format!("failed to delete {}: {}", file_path, e))?;
-        }
-        // Drop any staged entry too (a previously `git add`ed new file).
-        if let Ok(mut index) = repo.index() {
-            if index.remove_path(rel).is_ok() {
-                let _ = index.write();
-            }
         }
         Ok(())
     }

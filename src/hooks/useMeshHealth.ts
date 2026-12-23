@@ -5,7 +5,7 @@ import { type MeshHealth } from '../lib/tauri';
 import { meshGitStateBatcher } from '../lib/meshGitStateBatch';
 import { isMeshGitUnavailable } from '../lib/meshFolder';
 
-const healthClient = createDualKeyCache<number, MeshHealth>({
+export const healthClient = createDualKeyCache<number, MeshHealth>({
   fetcher: (meshId) => meshGitStateBatcher.meshHealth(meshId),
   name: 'useMeshHealth',
   minRefetchIntervalMs: 5_000,

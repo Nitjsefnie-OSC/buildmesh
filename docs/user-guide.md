@@ -264,7 +264,9 @@ appears and the file is not presented as successfully reviewed.
 In the lists of changed files, `?` marks a file git does not track yet; once
 you stage it, the mark is `A`. A binary file or a symlink says `binary` or
 `symlink` where other files show their line counts, and the diff of a symlink
-shows the path it points to.
+shows the path it points to. **Stage File** and **Revert File** above a diff act
+on that file, and a message confirms when it is done. Revert puts the file back
+as it is in the last commit, or deletes a file that commit does not have.
 
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
