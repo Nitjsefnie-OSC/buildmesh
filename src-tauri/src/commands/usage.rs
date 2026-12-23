@@ -1,5 +1,6 @@
 //! Tauri commands for provider usage fetching.
 
+use crate::preferences::harness_logins::{self, HarnessLogin, LoginHarness};
 use crate::preferences::{self, HarnessProfile, ProviderAccount};
 use crate::services::usage::last_known::{LastKnown, UsageLastKnownCache};
 use crate::services::usage::outcome::UsageOutcome;
@@ -272,13 +273,7 @@ pub async fn get_provider_meters(
             let profiles = preferences::harness_profiles();
             let accounts = Arc::new(preferences::provider_accounts());
             let ids = poll_ids(&accounts, &profiles);
-            // Additional Codex logins are read only while the Codex meter
-            // itself is polled (installed + enabled).
-            let logins = if ids.iter().any(|id| id == usage::logins::LOGIN_PROVIDER) {
-                codex_logins()
-            } else {
-                Vec::new()
-            };
+            let logins = polled_logins(&ids);
             // Derive credential presence from the same effective account
             // snapshot the fetch workers receive. No worker reloads preferences.
             let configured_keys = configured_keyed_providers(&accounts);
@@ -314,7 +309,9 @@ pub async fn get_provider_meters(
         .collect();
     let login_handles: Vec<_> = logins
         .into_iter()
-        .map(|login| tauri::async_runtime::spawn_blocking(move || read_login(login, force_refresh)))
+        .map(|(provider, login)| {
+            tauri::async_runtime::spawn_blocking(move || read_login(provider, login, force_refresh))
+        })
         .collect();
     let default_login_handle = tauri::async_runtime::spawn_blocking(default_meter_login);
 
@@ -339,7 +336,7 @@ pub async fn get_provider_meters(
             .map_err(|e| format!("usage fetch task failed: {}", e))?;
         if reading.outcome.is_reading() {
             readings.push((
-                usage::logins::last_known_key(&reading.login.id),
+                usage::logins::last_known_key(reading.provider, &reading.login.id),
                 reading.usage.clone(),
                 reading.read_at,
             ));
@@ -372,11 +369,7 @@ pub async fn get_provider_meters(
         &configured_keys,
         &previous,
     );
-    let login_rows = login_readings
-        .into_iter()
-        .filter_map(|reading| usage::logins::login_row(reading, &previous))
-        .collect();
-    let mut rows = usage::logins::merge_login_rows(rows, default_login, login_rows);
+    let mut rows = merge_logins(rows, default_login, login_readings, &previous);
     attach_history(&mut rows, &mut history, &read_at);
     Ok(rows)
 }
@@ -393,36 +386,87 @@ fn attach_history(
     }
 }
 
-/// The stored additional Codex logins. A preferences read failure shows the
-/// default meter only.
-fn codex_logins() -> Vec<preferences::harness_logins::HarnessLogin> {
+fn polled_logins(ids: &[String]) -> Vec<(&'static str, HarnessLogin)> {
     match preferences::load() {
-        Ok(prefs) => preferences::harness_logins::logins_for(&prefs, usage::logins::LOGIN_PROVIDER)
-            .into_iter()
-            .cloned()
-            .collect(),
+        Ok(prefs) => logins_to_read(&prefs, ids, &crate::env::minimax_data_dir()),
         Err(error) => {
-            tracing::warn!(
-                "usage: Codex logins unavailable, showing the default meter only: {error}"
-            );
+            tracing::warn!("usage: logins unavailable, showing provider meters only: {error}");
             Vec::new()
         }
     }
 }
 
-/// Fetch one additional login's reading and label it from its own token.
+fn logins_to_read(
+    prefs: &preferences::AppPreferences,
+    ids: &[String],
+    minimax_home: &std::path::Path,
+) -> Vec<(&'static str, HarnessLogin)> {
+    let additional = |provider: &'static str, harness: &LoginHarness| {
+        let polled = ids.iter().any(|id| id == provider);
+        harness_logins::logins_for(prefs, harness.id)
+            .into_iter()
+            .filter(|_| polled)
+            .map(|login| (provider, login.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut logins = additional(usage::logins::CODEX_PROVIDER, &harness_logins::CODEX);
+    let minimax = additional(usage::logins::MINIMAX_PROVIDER, &harness_logins::MCODE);
+    if !minimax.is_empty() {
+        let default = HarnessLogin {
+            id: harness_logins::DEFAULT_LOGIN_ID.to_string(),
+            harness_id: harness_logins::MCODE.id.to_string(),
+            label: usage::logins::DEFAULT_LOGIN_LABEL.to_string(),
+            home: minimax_home.to_string_lossy().into_owned(),
+        };
+        logins.push((usage::logins::MINIMAX_PROVIDER, default));
+        logins.extend(minimax);
+    }
+    logins
+}
+
+fn merge_logins(
+    rows: Vec<ProviderMeters>,
+    default_codex: usage::types::MeterLogin,
+    readings: Vec<usage::logins::LoginReading>,
+    previous: &HashMap<String, LastKnown>,
+) -> Vec<ProviderMeters> {
+    let (mut codex, mut minimax, mut minimax_default) = (Vec::new(), Vec::new(), None);
+    for reading in readings {
+        let is_minimax = reading.provider == usage::logins::MINIMAX_PROVIDER;
+        let is_default = reading.login.id == harness_logins::DEFAULT_LOGIN_ID;
+        let row = usage::logins::login_row(reading, previous);
+        match (is_minimax, is_default) {
+            (true, true) => minimax_default = row,
+            (true, false) => minimax.extend(row),
+            (false, _) => codex.extend(row),
+        }
+    }
+    let rows =
+        usage::logins::merge_login_rows(rows, usage::logins::CODEX_PROVIDER, default_codex, codex);
+    usage::logins::merge_minimax_login_rows(rows, minimax_default, minimax)
+}
+
 fn read_login(
-    login: preferences::harness_logins::HarnessLogin,
+    provider: &'static str,
+    login: HarnessLogin,
     force_refresh: bool,
 ) -> usage::logins::LoginReading {
     let home = std::path::PathBuf::from(&login.home);
-    let reading = usage::catalog::cached_codex_login_outcome_and_usage(&home, force_refresh);
-    let identity = usage::adapters::codex::read_login_identity(&home);
+    let (reading, email) = if provider == usage::logins::MINIMAX_PROVIDER {
+        let reading = usage::catalog::cached_minimax_login_outcome_and_usage(&home, force_refresh);
+        (reading, None)
+    } else {
+        (
+            usage::catalog::cached_codex_login_outcome_and_usage(&home, force_refresh),
+            usage::adapters::codex::read_login_identity(&home).email,
+        )
+    };
     usage::logins::LoginReading {
+        provider,
         login: usage::types::MeterLogin {
             id: login.id,
             label: login.label,
-            email: identity.email,
+            email,
         },
         outcome: reading.outcome,
         usage: reading.usage,
@@ -435,7 +479,7 @@ fn read_login(
 fn default_meter_login() -> usage::types::MeterLogin {
     let identity = usage::adapters::codex::read_login_identity(&crate::env::codex_dir());
     usage::types::MeterLogin {
-        id: preferences::harness_logins::DEFAULT_LOGIN_ID.to_string(),
+        id: harness_logins::DEFAULT_LOGIN_ID.to_string(),
         label: usage::logins::DEFAULT_LOGIN_LABEL.to_string(),
         email: identity.email,
     }

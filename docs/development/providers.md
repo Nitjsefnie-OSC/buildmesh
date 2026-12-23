@@ -1230,8 +1230,19 @@ Code except:
   default data directory, then every login directory including those of removed
   logins still on disk. A node's `Stop` settles it only when its session is
   found. The directory a session was found in is remembered.
-- **Usage.** There is no meter per MiniMax login. The MiniMax meter reads the
-  Provider Account's API key, not the CLI's own sign-in.
+- **Usage.** The MiniMax Provider Account meter reads an API key, so once an
+  additional login exists the default login is read too, under
+  `minimax@default`. `logins::merge_minimax_login_rows` puts that reading in the
+  key's row, or keeps the key's row labelled "API key" while the default login
+  has no current usage. Each login's access token goes to the quota endpoint
+  `mcode` uses (`/v1/api/openplatform/coding_plan/remains`). `mcode` also sends
+  `X-Group-Id`, looked up from an endpoint that accepts only requests signed by
+  the MiniMax client; Buildmesh does not imitate that signature and omits the
+  header. A reading with a real account has not been checked. Tokens are never
+  refreshed, because MiniMax rotates the refresh token and a second refresher
+  would sign out a running agent; an expired one falls
+  back to the last known reading, or shows the reason when there is none. With
+  both regions signed in, `preferences/mcode-region.json` picks the one to read.
 
 These facts were checked against `@minimax-ai/code` 0.9.2. A Provider Route to
 MiniMax (Claude Code or Codex with a MiniMax API key) uses a Provider Account,

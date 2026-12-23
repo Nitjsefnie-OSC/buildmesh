@@ -75,6 +75,39 @@ fn the_signed_in_region_is_found_beside_a_signed_out_one() {
 }
 
 #[test]
+fn the_selected_region_is_read_when_both_are_signed_in() {
+    let home = tempfile::tempdir().unwrap();
+    for region in ["cn", "en"] {
+        let namespace = home.path().join(format!("auth/prod/{region}/mcode-public"));
+        write_state(&namespace, "authenticated");
+        std::fs::write(
+            namespace.join("auth-state.json"),
+            serde_json::json!({"status": "authenticated", "region": region}).to_string(),
+        )
+        .unwrap();
+        write_auth(
+            &namespace,
+            serde_json::json!({"accessToken": region, "accountId": region}),
+        );
+    }
+    std::fs::create_dir_all(home.path().join("preferences")).unwrap();
+    for region in ["en", "cn"] {
+        std::fs::write(
+            home.path().join("preferences/mcode-region.json"),
+            serde_json::json!({"version": 1, "regions": {"prod": region}}).to_string(),
+        )
+        .unwrap();
+        let UsageSignIn::Ready(credential) = read_usage_sign_in(home.path()) else {
+            panic!("expected a credential");
+        };
+        assert_eq!(credential.access_token, region);
+        assert_eq!(credential.china, region == "cn");
+        let identity = read_login_identity(home.path());
+        assert_eq!(identity.subscription.as_deref(), Some(region));
+    }
+}
+
+#[test]
 fn the_older_flat_state_file_counts_only_until_a_region_has_its_own() {
     let home = tempfile::tempdir().unwrap();
     write_state(&home.path().join("auth"), "authenticated");

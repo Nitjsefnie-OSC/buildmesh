@@ -167,3 +167,98 @@ fn minimax_rendered_output_matches_the_pinned_fixture() {
         "minimax's rendered meter output must stay byte-identical"
     );
 }
+
+fn login_home(region: &str, records: serde_json::Value) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    let namespace = home.path().join(format!("auth/prod/{region}/mcode-public"));
+    std::fs::create_dir_all(&namespace).unwrap();
+    let state = serde_json::json!({"status": "authenticated", "region": region});
+    std::fs::write(namespace.join("auth-state.json"), state.to_string()).unwrap();
+    let auth = serde_json::json!({"schemaVersion": 1, "records": records});
+    std::fs::write(namespace.join("auth.json"), auth.to_string()).unwrap();
+    home
+}
+
+fn read_login(home: &Path, body: &'static str) -> (UsageOutcome, String, bool) {
+    let (sent, seen) = std::sync::mpsc::channel();
+    let port = crate::services::usage::adapter::spawn_loopback(1, move |request| {
+        let auth = request
+            .headers()
+            .iter()
+            .find(|header| header.field.equiv("Authorization"))
+            .map(|header| header.value.to_string())
+            .unwrap_or_default();
+        sent.send(format!("{} {auth}", request.url())).unwrap();
+        let _ = request.respond(tiny_http::Response::from_string(body));
+    });
+    let china = std::cell::Cell::new(false);
+    let outcome = login_usage(home, 1000, |cn| {
+        china.set(cn);
+        format!("http://127.0.0.1:{port}")
+    });
+    (outcome, seen.try_recv().unwrap_or_default(), china.get())
+}
+
+const LOGIN_BODY: &str = r#"{"base_resp":{"status_code":0},"model_remains":[
+    {"model_name":"video","current_interval_remaining_percent":1},
+    {"model_name":"general","current_interval_status":3,"current_interval_remaining_percent":100,
+     "current_weekly_status":1,"current_weekly_remaining_percent":58,"weekly_end_time":1780876800000}]}"#;
+
+#[test]
+fn a_login_is_read_with_its_own_newest_token() {
+    let home = login_home(
+        "cn",
+        serde_json::json!({
+            "a": {"accessToken": "new", "generation": 4, "expiresAtMs": 2000},
+            "b": {"accessToken": "old", "generation": 3, "expiresAtMs": 2000}
+        }),
+    );
+    let (outcome, request, china) = read_login(home.path(), LOGIN_BODY);
+    assert_eq!(
+        request,
+        "/v1/api/openplatform/coding_plan/remains?business=Agent Bearer new"
+    );
+    assert!(china, "the China region has its own host");
+    let UsageOutcome::Reading { windows, .. } = outcome else {
+        panic!("expected a reading, got {outcome:?}");
+    };
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].label, "Weekly");
+    assert_eq!(windows[0].used_percent, Some(42.0));
+}
+
+#[test]
+fn a_signed_in_login_that_cannot_be_read_says_why() {
+    let reason = |outcome: UsageOutcome| match outcome {
+        UsageOutcome::Unavailable { reason } => reason,
+        other => panic!("expected Unavailable, got {other:?}"),
+    };
+    let record =
+        |expires: i64| serde_json::json!({"a": {"accessToken": "t", "expiresAtMs": expires}});
+
+    let (outcome, request, _) = read_login(login_home("en", record(1000)).path(), LOGIN_BODY);
+    assert_eq!(reason(outcome), LOGIN_NEEDS_REFRESH);
+    assert_eq!(request, "", "an expired token is not sent");
+
+    let home = login_home("en", record(2000));
+    let refused = r#"{"base_resp":{"status_code":1004,"status_msg":"cookie is missing"}}"#;
+    assert_eq!(
+        reason(read_login(home.path(), refused).0),
+        LOGIN_NEEDS_REFRESH
+    );
+    let failed = r#"{"base_resp":{"status_code":2013,"status_msg":"bad group"}}"#;
+    let shown = reason(read_login(home.path(), failed).0);
+    assert!(shown.contains("bad group (2013)"), "{shown}");
+
+    let unreadable = login_home("en", serde_json::json!({}));
+    let shown = reason(read_login(unreadable.path(), LOGIN_BODY).0);
+    assert_eq!(shown, LOGIN_UNREADABLE);
+}
+
+#[test]
+fn a_signed_out_login_has_no_credential() {
+    let home = tempfile::tempdir().unwrap();
+    let (outcome, request, _) = read_login(home.path(), LOGIN_BODY);
+    assert!(matches!(outcome, UsageOutcome::NoCredential { .. }));
+    assert_eq!(request, "");
+}
