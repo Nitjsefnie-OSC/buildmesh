@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addToast, dismissToast, useToastStore } from '../../src/stores/toastStore';
-import { needsAttention, NOTIFICATION_HISTORY_LIMIT, restoreNotifications } from '../../src/lib/notifications';
+import { attentionCountLabel, needsAttention, NOTIFICATION_HISTORY_LIMIT, restoreNotifications } from '../../src/lib/notifications';
 import { TOAST_TTL_MS } from '../../src/lib/toastUtils';
 
 // Spelled out rather than imported from `meshSyncFeedback`: these tests are
@@ -13,6 +13,11 @@ const action = { kind: 'worktree-cleanup' as const, path: '/repo/worktrees/block
 beforeEach(() => {
   useToastStore.setState({ toasts: [], notifications: [], worktreeRevision: 0, cleanupError: null, cleanupLoading: false });
 });
+
+it.each([[0, '0 need attention'], [1, '1 needs attention'], [2, '2 need attention']])(
+  'words a count of %i as "%s"', (count, label) => {
+    expect(attentionCountLabel(count)).toBe(label);
+  });
 
 describe('notification history', () => {
   it('captures toasts before the visible cap and retains history after dismissal and expiry', () => {
