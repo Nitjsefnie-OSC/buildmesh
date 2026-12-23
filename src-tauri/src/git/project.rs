@@ -729,6 +729,17 @@ pub fn can_cut_worktrees(selected: &str) -> bool {
     }
 }
 
+pub fn init_repository(path: &std::path::Path) -> Result<(), String> {
+    let init = || {
+        let mut options = git2::RepositoryInitOptions::new();
+        options.initial_head("main")?.no_reinit(true);
+        Repository::init_opts(path, &options)
+    };
+    init()
+        .map(|_| ())
+        .map_err(|error: git2::Error| error.message().to_string())
+}
+
 /// Exact open: discovering an ancestor would mistake an empty checkout husk
 /// inside the source repository for an already materialized worktree.
 pub fn is_materialized_checkout(path: &str) -> bool {

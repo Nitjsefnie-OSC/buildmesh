@@ -47,6 +47,7 @@ import type { AgentNode } from '../../types/generated/AgentNode';
 import { getDefaultProvider } from '../../lib/tauri/provider';
 import { formatError } from '../../lib/errorUtils';
 import { addToast } from '../../stores/toastStore';
+import { startTemporaryMesh } from '../../lib/temporaryMesh';
 import { startMeshSetup } from '../Prompts/startMeshSetup';
 
 interface CanvasEmptyStateContainerProps {
@@ -109,6 +110,7 @@ export function CanvasEmptyStateContainer({
   const callbacks = useMemo(
     () => ({
       onCreateMesh: openCreateMesh,
+      onStartTemporaryMesh: startTemporaryMesh,
       onOpenSpawnMenu: (meshId: number | null) => {
         // The caller-supplied id wins, else the sidebar selection,
         // else the first mesh in the list. Read lazily via

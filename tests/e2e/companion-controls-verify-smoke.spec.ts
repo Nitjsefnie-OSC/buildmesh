@@ -84,6 +84,9 @@ const fill = (button: Locator) => button.evaluate(element => getComputedStyle(el
 
 async function expectHoverRepaints(page: Page, button: Locator) {
   await page.mouse.move(0, 0);
+  await expect.poll(() => button.evaluate(element => element.matches(':hover'))).toBe(false);
+  await button.evaluate(element =>
+    Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
   const rest = await fill(button);
   await button.hover();
   await expect.soft(button, `${button} should repaint on hover`)

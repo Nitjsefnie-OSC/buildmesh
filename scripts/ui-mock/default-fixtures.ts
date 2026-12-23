@@ -61,7 +61,7 @@ export function buildDefaultFixtures() {
     use_worktree: true, worktree_mode: 'perNode', default_provider: null,
     base_ref: 'origin/main', scratchpad: '', sandbox: false,
     pre_spawn_pool_size: 1, color: null, root_build_command: null, root_run_command: null,
-    circuit_run_capacity: 2, worktree_directory: null, custom_commands: [],
+    circuit_run_capacity: 2, worktree_directory: null, custom_commands: [], temporary: false,
   };
 
   const nodeDefaults = {

@@ -6,6 +6,7 @@ import { useAgentNodeStore, useAllAgentNodes } from '../../stores/agentNodeStore
 import { useNodeActivityStore } from '../../stores/nodeActivityStore';
 import { enterMesh, focusNode } from '../../lib/navigation';
 import { useUIStore } from '../../stores/uiStore';
+import { useStartTemporaryMesh } from '../../hooks/useStartTemporaryMesh';
 import { useProviderList } from '../../hooks/useProviderList';
 import {
   DndContext,
@@ -47,7 +48,10 @@ const EMPTY_SORTABLE_IDS: number[] = [];
 
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: MESH_DRAG_ACTIVATION_PX } };
 
+const FOOTER_BUTTON_CLASS = 'min-w-0 flex-1 whitespace-nowrap px-1 py-2.5 flex items-center justify-center gap-1.5 text-label font-sans text-text-secondary hover:text-text-primary hover:bg-bg-card/40 transition-colors';
+
 export function Sidebar() {
+  const temporaryMesh = useStartTemporaryMesh();
   const panelRef = useRef<HTMLDivElement>(null);
   const resolveWidth = useCallback((next: number) => preferredDockWidth(panelRef.current, next), []);
   const { width, isResizing, handleMouseDown, setWidth } = useSidebarResize(undefined, resolveWidth);
@@ -331,16 +335,28 @@ export function Sidebar() {
           </div>
         </div>
 
-        <button
-          onClick={openCreateMesh}
-          className="w-full px-3 py-2.5 flex items-center justify-center gap-1.5 text-label font-sans text-text-secondary hover:text-text-primary border-t border-dashed border-border-subtle hover:bg-bg-card/40 transition-colors"
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19"/>
-            <line x1="5" y1="12" x2="19" y2="12"/>
-          </svg>
-          New mesh
-        </button>
+        <div className="flex border-t border-dashed border-border-subtle">
+          <button
+            onClick={openCreateMesh}
+            className={FOOTER_BUTTON_CLASS}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            New mesh
+          </button>
+          <button
+            type="button"
+            onClick={temporaryMesh.start}
+            disabled={temporaryMesh.starting}
+            title="Start your default agent in a throwaway folder"
+            aria-label="New temporary mesh"
+            className={`${FOOTER_BUTTON_CLASS} border-l border-dashed border-border-subtle disabled:opacity-50`}
+          >
+            {temporaryMesh.starting ? 'Starting…' : 'Temporary'}
+          </button>
+        </div>
       </div>
     </div>
   );

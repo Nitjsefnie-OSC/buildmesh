@@ -12,6 +12,7 @@ export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, of
   const readiness = useProviderReadiness();
   const [starting, setStarting] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
+  const [startingTemporary, setStartingTemporary] = useState(false);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -43,6 +44,18 @@ export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, of
     }
   }
 
+  async function startTemporary() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setStartingTemporary(true);
+    try {
+      await callbacks.onStartTemporaryMesh?.();
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setStartingTemporary(false);
+    }
+  }
+
   const actionClass = 'min-h-[24px] rounded-md px-2 text-micro text-text-secondary transition-colors hover:bg-bg-card-hover hover:text-text-primary';
   return (
     <div className="mt-3 space-y-3 text-micro text-text-secondary">
@@ -55,6 +68,11 @@ export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, of
         {repositoryReady && callbacks.onOpenTerminal && (
           <button type="button" disabled={starting} onClick={() => void startTerminal()} className={actionClass}>
             {starting ? 'Starting Terminal…' : 'Start Terminal'}
+          </button>
+        )}
+        {!repositoryReady && harnessReady && callbacks.onStartTemporaryMesh && (
+          <button type="button" data-testid="canvas-empty-temporary-mesh" disabled={startingTemporary} onClick={() => void startTemporary()} className={actionClass}>
+            {startingTemporary ? 'Starting…' : 'Try something in a temporary mesh'}
           </button>
         )}
         {!repositoryReady && !harnessReady && (

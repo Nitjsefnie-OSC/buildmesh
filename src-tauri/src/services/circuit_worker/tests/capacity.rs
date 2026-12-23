@@ -366,5 +366,6 @@ fn zero_test_mesh() -> crate::models::Mesh {
         circuit_run_capacity: 2,
         worktree_directory: None,
         custom_commands: vec![],
+        temporary: false,
     }
 }

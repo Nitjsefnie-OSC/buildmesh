@@ -843,12 +843,16 @@ pub async fn get_mesh_row(mesh_id: i64) -> Result<MeshRow, String> {
 #[tauri::command]
 pub async fn close_build_run(node_id: i64) -> Result<(), String> {
     crate::commands::run_blocking("close_build_run", move || {
-        let node_lock = get_node_spawn_lock(node_id);
-        let _node_guard = node_lock.lock();
-        let _ = BUILD_RUN_REGISTRY.kill_session(node_id);
+        close_build_run_blocking(node_id);
         Ok(())
     })
     .await
+}
+
+pub(crate) fn close_build_run_blocking(node_id: i64) {
+    let node_lock = get_node_spawn_lock(node_id);
+    let _node_guard = node_lock.lock();
+    let _ = BUILD_RUN_REGISTRY.kill_session(node_id);
 }
 
 /// Subscribe this webview to raw Build/Run PTY bytes for `session_id`.

@@ -57,6 +57,8 @@ interface MeshState {
     parentDir: string,
     color?: string | null
   ) => Promise<Mesh>;
+  createTemporaryMesh: () => Promise<Mesh>;
+  keepMesh: (id: number) => Promise<void>;
   deleteMesh: (id: number) => Promise<void>;
   updateMeshColor: (id: number, color: string | null) => Promise<void>;
   selectMesh: (id: number | null) => void;
@@ -199,6 +201,40 @@ export const useMeshStore = create<MeshState>((set, get) => {
       set({ error: formatError(e) });
       throw e;
     }
+  },
+
+  createTemporaryMesh: async () => {
+    try {
+      const mesh = await api.createTemporaryMesh();
+      collectionRevision += 1;
+      set((state) => ({
+        meshes: [...state.meshes, mesh],
+        meshesById: new Map([...state.meshesById, [mesh.id, mesh]]),
+      }));
+      return mesh;
+    } catch (e) {
+      set({ error: formatError(e) });
+      throw e;
+    }
+  },
+
+  keepMesh: async (id) => {
+    try {
+      await api.keepMesh(id);
+    } catch (e) {
+      set({ error: formatError(e) });
+      throw e;
+    }
+    commitRowMutation(id);
+    set((state) => {
+      const existing = state.meshesById.get(id);
+      if (!existing) return state;
+      const updated = { ...existing, temporary: false };
+      return {
+        meshes: state.meshes.map((m) => (m.id === id ? updated : m)),
+        meshesById: new Map([...state.meshesById, [id, updated]]),
+      };
+    });
   },
 
   deleteMesh: async (id): Promise<void> => {

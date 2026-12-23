@@ -27,6 +27,12 @@ export const canCutWorktrees = (path: string) =>
 export const createMesh = (name: string, path: string, color?: string | null) =>
   _invoke<Mesh>('create_mesh', { name, path, color: color ?? null });
 
+export const createTemporaryMesh = () =>
+  _invoke<Mesh>('create_temporary_mesh');
+
+export const keepMesh = (meshId: number) =>
+  _invoke<void>('keep_mesh', { meshId });
+
 /** Clone a GitHub repo (`owner/repo` or a github.com URL) into
  * `<parentDir>/<repo>` and create a mesh from it in one step. */
 export const cloneMeshRepo = (url: string, parentDir: string, color?: string | null) =>

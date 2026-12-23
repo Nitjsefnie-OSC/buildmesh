@@ -3035,6 +3035,24 @@ fn v53_restores_mesh_custom_commands_as_an_empty_ordered_list() {
 }
 
 #[test]
+fn v57_marks_every_existing_mesh_as_not_temporary() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::init_schema(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO meshes (id, name, path) VALUES (1, 'API', 'C:/api');
+         ALTER TABLE meshes DROP COLUMN temporary;
+         UPDATE app_settings SET value = '56' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+
+    crate::db::init_schema(&conn).unwrap();
+    crate::db::init_schema(&conn).unwrap();
+
+    let mesh = crate::db::mesh::get_mesh_by_id_inner(&conn, 1).unwrap();
+    assert_eq!((mesh.name.as_str(), mesh.temporary), ("API", false));
+}
+
+#[test]
 fn v54_adds_node_usage_tables_and_backfills_current_sessions() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::db::init_schema(&conn).unwrap();

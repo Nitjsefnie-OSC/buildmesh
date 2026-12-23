@@ -23,6 +23,7 @@ pub const DEFAULT_WORKTREE_MODE: &str = "branched";
 pub(super) static SPAWNS_IN_FLIGHT: once_cell::sync::Lazy<
     parking_lot::Mutex<std::collections::HashSet<i64>>,
 > = once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(std::collections::HashSet::new()));
+static SPAWN_RELEASED: parking_lot::Condvar = parking_lot::Condvar::new();
 
 /// RAII claim on a session id in [`SPAWNS_IN_FLIGHT`]. Dropping releases
 /// the claim on every exit path, including a cancelled async task.
@@ -49,6 +50,19 @@ impl SpawnInFlightClaim {
             None
         }
     }
+
+    pub(crate) fn claim_before(session_id: i64, deadline: std::time::Instant) -> Option<Self> {
+        let mut guard = SPAWNS_IN_FLIGHT.lock();
+        while guard.contains(&session_id) {
+            if SPAWN_RELEASED.wait_until(&mut guard, deadline).timed_out()
+                && guard.contains(&session_id)
+            {
+                return None;
+            }
+        }
+        guard.insert(session_id);
+        Some(Self { session_id })
+    }
 }
 
 impl Drop for SpawnInFlightClaim {
@@ -59,6 +73,7 @@ impl Drop for SpawnInFlightClaim {
         // tokio worker. `try_lock` would silently leak the claim on
         // contention, which is the opposite of what the bug requires.
         SPAWNS_IN_FLIGHT.lock().remove(&self.session_id);
+        SPAWN_RELEASED.notify_all();
     }
 }
 

@@ -71,6 +71,7 @@ fn map_mesh_row(row: &rusqlite::Row) -> rusqlite::Result<Mesh> {
                 )
             })?
         },
+        temporary: row.get::<_, i32>(36)? != 0,
     })
 }
 
@@ -166,7 +167,16 @@ pub(crate) fn create_mesh_with_base_ref_inner(
     if let Some(id) = existing {
         return get_mesh_by_id_inner(db, id);
     }
+    insert_mesh_inner(db, name, path, base_ref, use_worktree)
+}
 
+fn insert_mesh_inner(
+    db: &Connection,
+    name: &str,
+    path: &str,
+    base_ref: &str,
+    use_worktree: bool,
+) -> SqlResult<Mesh> {
     // Append at end of position list
     let next_position: i64 = db.query_row(
         "SELECT COALESCE(MAX(position), 0) + 1 FROM meshes",
@@ -186,6 +196,28 @@ pub(crate) fn create_mesh_with_base_ref_inner(
     )?;
     let id = db.last_insert_rowid();
     get_mesh_by_id_inner(db, id)
+}
+
+pub fn create_temporary_mesh(name: &str, path: &str) -> SqlResult<Mesh> {
+    let db = write_conn();
+    let tx = db.unchecked_transaction()?;
+    let mesh = insert_mesh_inner(&tx, name, path, "origin/main", false)?;
+    set_mesh_temporary_inner(&tx, mesh.id, true)?;
+    let mesh = get_mesh_by_id_inner(&tx, mesh.id)?;
+    tx.commit()?;
+    Ok(mesh)
+}
+
+pub fn keep_mesh(id: i64) -> SqlResult<usize> {
+    let db = write_conn();
+    set_mesh_temporary_inner(&db, id, false)
+}
+
+fn set_mesh_temporary_inner(db: &Connection, id: i64, temporary: bool) -> SqlResult<usize> {
+    db.execute(
+        "UPDATE meshes SET temporary = ?1 WHERE id = ?2",
+        params![i32::from(temporary), id],
+    )
 }
 
 pub fn get_mesh_by_id(id: i64) -> SqlResult<Mesh> {

@@ -114,3 +114,5 @@ Use the next numeric filename and include:
 - [0083: Local verify runs what a diff can affect, and CI runs everything](0083-local-verify-runs-what-a-diff-can-affect.md)
 
 - [0084: Probe scope is a label, not a control](0084-probe-scope-is-a-label.md)
+
+- [0085: A Temporary Mesh owns its folder, and only discard deletes it](0085-temporary-mesh-owns-its-folder.md)

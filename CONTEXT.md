@@ -85,15 +85,15 @@ _Avoid_: Provider menu, launch dropdown.
 
 **Spawn Context**:
 The fully resolved state Buildmesh carries mid-spawn — the loaded `AgentNode`, the resolved **Spawn Source** (so the provisioner can branch on Issue / PR / Manual adoption mode without re-reading the node row), the mesh-derived `base_ref` (post-fetch for PR/Issue spawns, mesh `base_ref` otherwise), the resolved `worktree_mode` (`"branched"` or `"detached"`), the `use_worktree` flag, the optional **Pre-spawn Worktree** claim, and the resolved `host_path` (Windows form for git operations). It is the boundary between *resolving* what to spawn and *provisioning* the on-disk Worktree Node. The provisioner (`git::worktree::provision`) reads these fields and returns one of `Reused` / `Adopted` / `Upgraded` / `Created`. What the provisioner owns beyond that, and which inputs stay with the launch phase, is in [agent-nodes.md](docs/development/agent-nodes.md).
-_Avoid_: spawn state, spawn config, resolved spawn params (these miss the temporal "between phases" sense); **Spawn Recipe** (that's the per-**Agent Harness** shell + env-var bundle, not the resolved state of one attempt).
+_Avoid_: spawn state, spawn config, resolved spawn params; **Spawn Recipe** (that's the per-**Agent Harness** shell + env-var bundle, not the resolved state of one attempt).
 
 **Spawn Source**:
 The runtime classification of an **Agent Node** spawn — how it was triggered. One of three values: `Manual` (user clicked Spawn from the mesh panel — no `source_issue`, no `source_pr`), `Issue` (spawned from the Issues Probe — `source_issue` is set, the node carries a `gh{N}-` branch name), or `PullRequest` (spawned from the PR Probe — `source_pr` is set, the node carries a `pr{N}-` branch name). The Worktree Node provisioner uses Spawn Source to decide between the two Pre-spawn Worktree adoption modes: `Issue` and `PullRequest` move the pool's plain-slug directory to the node's `gh{N}-`/`pr{N}-` name (`git worktree move` + checkout to the resolved base SHA); `Manual` adopts the pool's pre-assigned slug as the node's own name and `git checkout -B` aligns the worktree's mode with the mesh's `worktree_mode`. Distinct from **Spawn Option** (which is a menu entry — what the user *could have* picked) and from **Spawn Context** (which is the resolved state of one attempt).
-_Avoid_: spawn kind, spawn type, spawn trigger (these miss the runtime-vs-menu distinction).
+_Avoid_: spawn kind, spawn type, spawn trigger.
 
 **Probe Context Lens**:
 The ownership perspective of a Probe destination: **Host** for machine-wide provider and account state, **Mesh** for one repository workspace and its configuration, or **Agent** for one Agent Node's changes and history. A lens names what the destination is about; a focused Agent Node may still provide a secondary working-tree view for the Mesh-owned File Explorer Panel. A destination either reads the machine or follows the current Mesh or Agent Node selection — it never holds a captured subject of its own, so the selection is the only thing that decides what a destination is about and the inspector names the subject rather than offering a way to freeze it.
-_Avoid_: active context, Probe scope (both are too vague about ownership).
+_Avoid_: active context, Probe scope.
 
 **Probe View Tabs**:
 A mutually exclusive navigation choice inside a Probe destination: which view the panel shows — whether an in-destination view (Project Settings sections, Circuits Activity/Queue/History/Manage) or a grouped destination (Files/Agent Changes, Issues/Pull Requests). Distinct from **Probe Filter Segments**: view tabs change what the panel is showing, never the data within a view.
@@ -107,6 +107,9 @@ _Avoid_: filter buttons, toggle group, mode switch.
 **Mesh**:
 A project workspace scoped to a selected local folder. That folder may be a Git repository root, a subfolder of its nearest containing repository, or a filesystem-only folder for agents without worktree isolation. Different folder scopes can share one repository while remaining separate Meshes.
 _Avoid_: Project, repo, folder
+
+**Temporary Mesh**:
+A **Mesh** whose folder Buildmesh created and deletes on discard ([ADR 0085](docs/adr/0085-temporary-mesh-owns-its-folder.md)).
 
 **View Mode**:
 The Workspace canvas's five-valued scope switch (`single` | `mesh` | `chat` | `pinned` | `all`) — what the canvas renders, and how. `single` solos the active node; `chat` shows the selected Mesh's **Channel**; both are excluded from the "grid" variants, and the other three are grid modes. **Mesh Grid** is scoped to the sidebar-selected Mesh and never guesses one: with no Mesh selected it is an explicit empty state, and entering it asks for a Mesh rather than picking one. Mesh selection is sticky — re-clicking the selected Mesh keeps that scope, and returns to it from a cross-Mesh mode, instead of clearing the selection. **All Nodes** carries a one-way invariant: `viewMode === 'all'` requires `selectedMeshId === null`, and it is the only route out of Mesh scope. The reverse is not required — a null mesh selection is also valid in `pinned` and `single` modes.
