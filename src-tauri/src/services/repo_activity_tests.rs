@@ -1152,3 +1152,41 @@ fn merges_missing_from_the_closed_feed_are_looked_up_five_at_a_time_until_github
     assert_eq!(source.calls(), ["activity"]);
     assert_eq!(room_ids(mesh_id).len(), 7);
 }
+
+#[test]
+fn an_old_merge_that_changed_again_does_not_read_the_closed_feed() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    db::write_conn()
+        .execute(
+            "UPDATE agent_nodes SET created_at = '2026-11-01 08:00:00' WHERE id = ?1",
+            [node.id],
+        )
+        .unwrap();
+    let old = merge_at(5, "2026-12-01T09:00:00Z");
+    let source = Scripted::new(vec![changed(vec![old])]);
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "open"]);
+}
+
+#[test]
+fn a_later_merge_whose_card_is_in_the_room_does_not_read_the_closed_feed() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let source = Scripted::new(vec![RepoActivity::Unchanged, changed(vec![merge(5)])]);
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+    open_card(mesh_id, &node, 5);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+
+    assert_eq!(source.calls(), ["activity", "open"]);
+    assert_eq!(
+        credits(mesh_id),
+        [("pr-merged/5".to_string(), Some(node.id))]
+    );
+}
