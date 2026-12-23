@@ -925,7 +925,7 @@ export default function TerminalScreen({
               onClick={copyAll}
               data-testid="copy-all"
               className="chip-btn"
-              style={copied ? { color: "var(--green)", borderColor: "var(--green)" } : undefined}
+              style={copied ? { color: "var(--green-strong)", borderColor: "var(--green)" } : undefined}
             >
               {copied ? "Copied ✓" : "Copy all"}
             </button>

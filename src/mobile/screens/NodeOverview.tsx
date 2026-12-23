@@ -10,6 +10,7 @@ import { NodePullRequest } from './PullRequests';
 import { NodeCircuitRunPanel } from './CircuitRun';
 import { StartReview } from './StartReview';
 import { NodeGlancePanel } from '../components/NodeGlancePanel';
+import { statusColor } from "../statusColors";
 import { textSize } from "../textSize";
 import { nodeIdentity } from '../../lib/nodeIdentity';
 import { writeTextToClipboard } from '../../lib/clipboard';
@@ -260,8 +261,8 @@ export default function NodeOverview({
       <AppBar
         title={node.name}
         subtitle={
-          <span className="status-label" style={{ color: status.hex }}>
-            <StatusGlyph shape={status.glyph} hex={status.hex} size={14} /> {status.label}
+          <span className="status-label" style={{ color: statusColor(node.status).text }}>
+            <StatusGlyph shape={status.glyph} color={statusColor(node.status).graphic} size={14} /> {status.label}
           </span>
         }
         onBack={onBack}

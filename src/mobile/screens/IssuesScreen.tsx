@@ -163,7 +163,7 @@ export default function IssuesScreen({
       <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
         {feed && <FeedCompletenessNote completeness={feed.completeness} label="issues" />}
         {error && !menuIssue && (
-          <div style={{ color: "var(--red)", padding: 12, fontSize: textSize(13) }}>
+          <div style={{ color: "var(--red-strong)", padding: 12, fontSize: textSize(13) }}>
             {error}
           </div>
         )}
@@ -237,7 +237,7 @@ export default function IssuesScreen({
                 </span>
               </button>
               {issue.author && <div style={{ fontSize: textSize(12), color: "var(--text-dim)" }}>@{issue.author}</div>}
-              {issue.blocked_by.some(number => openNumbers.has(number)) && <div style={{ fontSize: textSize(12), color: "var(--red)", overflowWrap: "anywhere" }}>Blocked by {issue.blocked_by.filter(number => openNumbers.has(number)).map(number => `#${number}`).join(", ")}</div>}
+              {issue.blocked_by.some(number => openNumbers.has(number)) && <div style={{ fontSize: textSize(12), color: "var(--red-strong)", overflowWrap: "anywhere" }}>Blocked by {issue.blocked_by.filter(number => openNumbers.has(number)).map(number => `#${number}`).join(", ")}</div>}
               <IssueTags key={`${mesh.id}-${issue.number}`} meshId={mesh.id} issue={issue} onAuthFailed={onAuthFailed} onError={message => { if (!owner?.aborted) setError(message); }} onChange={(label, present) => {
                 if (owner?.aborted) return;
                 setFeed(current => current && ({ ...current, items: current.items.map(row => row.number !== issue.number ? row : { ...row, labels: [...row.labels.filter(value => value.toLowerCase() !== label.toLowerCase()), ...(present ? [label] : [])] }) }));

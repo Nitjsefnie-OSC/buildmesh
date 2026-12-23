@@ -130,7 +130,7 @@ export default function ArchivedNodesScreen({
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
         {error && (
-          <div style={{ color: "var(--red)", padding: 12, fontSize: textSize(13) }}>
+          <div style={{ color: "var(--red-strong)", padding: 12, fontSize: textSize(13) }}>
             {error}
           </div>
         )}

@@ -20,6 +20,7 @@
   --text-dim: #94a3b8;
   --text-faint: #8690a0;
   --accent: #00d4ff;
+  --accent-strong: #00d4ff;
   --accent-rest: rgba(0, 212, 255, 0.8);
   --accent-dim: #0ea5e9; /* pressed step of the accent (desktop accent-blue) */
   --on-accent: #0a0a0e; /* text/icons drawn on accent fills */
@@ -27,7 +28,9 @@
   --violet: #8b5cf6;
   --violet-strong: #c4b5fd;
   --green: #22c55e;
+  --green-strong: #22c55e;
   --red: #ef4444;
+  --red-strong: #ef4444;
   --amber: #f59e0b;
   --amber-strong: #f59e0b;
   --amber-wash: rgba(245, 158, 11, 0.10);
@@ -74,6 +77,7 @@
   --text-dim: #475569;
   --text-faint: #5b6471;
   --accent: #0891b2;
+  --accent-strong: #155e75;
   --accent-rest: rgba(8, 145, 178, 0.8);
   --accent-dim: #0284c7;
   --on-accent: #0a0a0e;
@@ -81,7 +85,9 @@
   --violet: #7c3aed;
   --violet-strong: #5b21b6;
   --green: #16a34a;
+  --green-strong: #166534;
   --red: #dc2626;
+  --red-strong: #991b1b;
   --amber: #d97706;
   --amber-strong: #92400e;
   --amber-wash: rgba(217, 119, 6, 0.10);
@@ -122,7 +128,7 @@
 .usage-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; overflow-wrap: anywhere; min-width: 0; }
 .usage-card h2 { font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); margin: 0; }
 .usage-card p { font-size: calc(14px * var(--mobile-text-scale, 1)); }
-.usage-card a { color: var(--accent); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); padding: 12px 0; }
+.usage-card a { color: var(--accent-strong); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); padding: 12px 0; }
 .usage-value { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: calc(14px * var(--mobile-text-scale, 1)); flex-wrap: wrap; }
 .usage-value > span:last-child { font-variant-numeric: tabular-nums; }
 .usage-window { margin-top: 14px; }
@@ -141,7 +147,7 @@
 .usage-peak { display: grid; gap: 6px; margin-top: 8px; }
 .usage-peak-chip { padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-dim); font-size: calc(var(--mobile-type-metadata-small) * var(--mobile-text-scale, 1)); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
 .usage-peak-chip.is-peak { border-color: var(--amber-wash-border); background: var(--amber-wash); color: var(--amber-strong); }
-.usage-error { padding: 12px 16px; color: var(--red); overflow-wrap: anywhere; flex-shrink: 0; }
+.usage-error { padding: 12px 16px; color: var(--red-strong); overflow-wrap: anywhere; flex-shrink: 0; }
 
 * {
   box-sizing: border-box;
@@ -545,11 +551,11 @@ button {
   cursor: pointer;
 }
 .deck-chip.approve {
-  color: var(--green);
+  color: var(--green-strong);
   border-color: var(--green-border);
 }
 .deck-chip.reject {
-  color: var(--red);
+  color: var(--red-strong);
   border-color: var(--red-border-strong);
 }
 .deck-chip:active:not(:disabled) {
@@ -717,12 +723,12 @@ button {
 }
 .banner.warn {
   background: var(--amber-dim);
-  color: var(--amber);
+  color: var(--amber-strong);
   border-bottom: 1px solid var(--amber-border);
 }
 .banner.error {
   background: var(--red-dim);
-  color: var(--red);
+  color: var(--red-strong);
   border-bottom: 1px solid var(--red-border);
 }
 
@@ -746,11 +752,11 @@ button {
   color: var(--text);
 }
 .toast.success {
-  color: var(--green);
+  color: var(--green-strong);
   border-color: var(--green-border-soft);
 }
 .toast.error {
-  color: var(--red);
+  color: var(--red-strong);
   border-color: var(--red-border-soft);
 }
 
@@ -1033,7 +1039,7 @@ button {
   font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1));
 }
 .summary-strip .needs-you {
-  color: var(--amber);
+  color: var(--amber-strong);
 }
 .agents-search {
   width: calc(100% - 8px);
@@ -1098,7 +1104,7 @@ button {
   color: var(--text-faint);
 }
 .mesh-note-busy {
-  color: var(--accent);
+  color: var(--accent-strong);
 }
 .problem-item {
   background: var(--surface);
@@ -1275,7 +1281,7 @@ button {
   border: 1px solid var(--red-border-strong);
   border-radius: var(--radius-control);
   padding: 10px 16px;
-  color: var(--red);
+  color: var(--red-strong);
   font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1));
   cursor: pointer;
   min-height: 44px;
@@ -1390,7 +1396,7 @@ button {
   padding-bottom: 16px;
 }
 .inline-error {
-  color: var(--red);
+  color: var(--red-strong);
   background: var(--red-dim);
   border-radius: var(--radius-control);
   padding: 12px;
@@ -1654,7 +1660,7 @@ button:disabled {
 .pulls-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pulls-heading h2 { flex: 1; font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); }
 .pull-request-card { padding: 16px; margin-block: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow-wrap: anywhere; }
-.pull-request-card a { color: var(--accent); }
+.pull-request-card a { color: var(--accent-strong); }
 .pull-request-card p { font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1)); color: var(--text-dim); }
 /* Circuit Run status on the node card: two lines, then an ellipsis. The
    amber tone marks a run that is waiting for the person, not merely running. */
@@ -1669,7 +1675,7 @@ button:disabled {
   text-align: left;
   overflow-wrap: anywhere;
 }
-.node-circuit-line[data-needs-you="true"] { color: var(--amber); }
+.node-circuit-line[data-needs-you="true"] { color: var(--amber-strong); }
 /* The node screen's Circuit Run panel. */
 .circuit-run { min-width: 0; margin-block: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow-wrap: anywhere; }
 .circuit-run h2 { margin: 0 0 4px; font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); }

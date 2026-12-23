@@ -7,7 +7,7 @@ export function NodeRequestPreview({ nodeId, request }: { nodeId: number; reques
           data-testid={`attn-prompt-${nodeId}`}
           style={{
             fontSize: textSize(12),
-            color: "var(--amber)",
+            color: "var(--amber-strong)",
             marginTop: 8,
             textAlign: "left",
             overflowWrap: "anywhere",

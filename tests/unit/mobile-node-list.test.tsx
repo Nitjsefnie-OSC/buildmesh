@@ -1399,8 +1399,8 @@ describe("NodeList", () => {
     const glyph = row1.firstElementChild as HTMLElement;
     expect(glyph.getAttribute("data-testid")).toBe("status-glyph");
     expect(glyph.getAttribute("data-shape")).toBe("solid"); // running
-    expect(glyph.style.color).toBe(hexToRgbString("#00d4ff"));
-    expect(screen.getByTestId("node-status-1").style.color).toBe(hexToRgbString("#00d4ff"));
+    expect(glyph.style.color).toBe("var(--accent)");
+    expect(screen.getByTestId("node-status-1").style.color).toBe("var(--accent-strong)");
     // Issue #1377: the awaiting-input node renders as a triage-deck card
     expect(screen.getByTestId("attn-card-3")).toBeTruthy();
   });

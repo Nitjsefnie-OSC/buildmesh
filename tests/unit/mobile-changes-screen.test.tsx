@@ -84,28 +84,33 @@ describe("mobile ChangesScreen status badges", () => {
     const addedButton = screen.getByTestId("changes-file-added.ts");
     const addedBadge = addedButton.querySelector("span");
     expect(addedBadge?.textContent).toBe("A");
-    expect(addedBadge?.style.color).toBe("rgb(34, 197, 94)"); // #22c55e
+    expect(addedBadge?.style.color).toBe("var(--green-strong)");
+    expect(addedBadge?.style.background).toBe("var(--green-dim)");
 
     const modifiedButton = screen.getByTestId("changes-file-modified.ts");
     const modifiedBadge = modifiedButton.querySelector("span");
     expect(modifiedBadge?.textContent).toBe("M");
-    expect(modifiedBadge?.style.color).toBe("rgb(245, 158, 11)"); // #f59e0b
+    expect(modifiedBadge?.style.color).toBe("var(--amber-strong)");
+    expect(modifiedBadge?.style.background).toBe("var(--amber-dim)");
 
     const deletedButton = screen.getByTestId("changes-file-deleted.ts");
     const deletedBadge = deletedButton.querySelector("span");
     expect(deletedBadge?.textContent).toBe("D");
-    expect(deletedBadge?.style.color).toBe("rgb(239, 68, 68)"); // #ef4444
+    expect(deletedBadge?.style.color).toBe("var(--red-strong)");
+    expect(deletedBadge?.style.background).toBe("var(--red-dim)");
 
     const renamedButton = screen.getByTestId("changes-file-renamed.ts");
     const renamedBadge = renamedButton.querySelector("span");
     expect(renamedBadge?.textContent).toBe("R");
-    expect(renamedBadge?.style.color).toBe("rgb(196, 181, 253)");
+    expect(renamedBadge?.style.color).toBe("var(--violet-strong)");
+    expect(renamedBadge?.style.background).toBe("var(--violet-strong-dim)");
 
     const untrackedButton = screen.getByTestId("changes-file-untracked.ts");
     const untrackedBadge = untrackedButton.querySelector("span");
     // Crucial check: untracked must render "?" and muted grey, NOT "M" and amber
     expect(untrackedBadge?.textContent).toBe("?");
-    expect(untrackedBadge?.style.color).toBe("rgb(134, 144, 160)");
+    expect(untrackedBadge?.style.color).toBe("var(--text-faint)");
+    expect(untrackedBadge?.style.background).toBe("var(--surface-3)");
   });
 
   it("discloses the changed-file window when the desktop counted more files than it sent", async () => {
