@@ -87,4 +87,16 @@ describe('buildDiffClipboardText', () => {
     const root = applyTo({ [name]: 'a\n' }, file(name, 'modified', [hunk(1, 1, ['-a', '+z'])]));
     expect(readFileSync(join(root, name), 'utf8')).toBe('z\n');
   });
+
+  it.fails('#3389: applies to a file with Windows line endings', () => {
+    const root = applyTo({ 'crlf.txt': 'a\r\nb\r\n' },
+      file('crlf.txt', 'modified', [hunk(1, 1, [' a', '-b', '+c'])]));
+    expect(readFileSync(join(root, 'crlf.txt'), 'utf8')).toBe('a\r\nc\r\n');
+  });
+
+  it.fails('#3389: applies to a file with no final newline', () => {
+    const root = applyTo({ 'bare.txt': 'a\nb' },
+      file('bare.txt', 'modified', [hunk(1, 1, ['-a', '+z', ' b'])]));
+    expect(readFileSync(join(root, 'bare.txt'), 'utf8')).toBe('z\nb');
+  });
 });
