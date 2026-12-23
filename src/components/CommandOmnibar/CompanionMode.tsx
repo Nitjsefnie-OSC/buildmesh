@@ -48,7 +48,7 @@ export function CompanionMode({ initialPrompt, onBack }: { initialPrompt: string
         onKeyDown={event => {
           if (event.key === 'Enter' && prompt.trim() && !running) { event.preventDefault(); void execute(prompt); }
         }} />
-      {!running && <button type="button" disabled={!prompt.trim()} className={PRIMARY_ACTION_CLASS} onClick={() => void execute(prompt)}>Ask</button>}
+      {!running && <button type="button" disabled={!prompt.trim()} className={`${PRIMARY_ACTION_CLASS} h-8 leading-none`} onClick={() => void execute(prompt)}>Ask</button>}
     </div>
     <div className="max-h-[55vh] overflow-y-auto p-4 border-t border-border-subtle space-y-3 break-words">
       {starting && <p role="status">Starting Companion…</p>}

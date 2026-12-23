@@ -17,6 +17,6 @@ export function CompanionPill() {
       useCompanionStore.setState({ visible: true });
       useUIStore.getState().openOmnibar('files');
     }}>{label}</button>
-    <button type="button" aria-label="Cancel Companion task" title="Cancel Companion task" className={`${PILL_ACTION_CLASS} w-6 shrink-0 text-label`} onClick={() => void useCompanionStore.getState().cancel()}>×</button>
+    <button type="button" aria-label="Cancel Companion task" title="Cancel Companion task" className={`${PILL_ACTION_CLASS} flex w-6 shrink-0 items-center justify-center text-label`} onClick={() => void useCompanionStore.getState().cancel()}>×</button>
   </div>;
 }

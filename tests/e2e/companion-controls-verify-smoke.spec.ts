@@ -269,3 +269,21 @@ test('enlarged text does not push the pill over its neighbours in the smallest w
   expect.soft(icon.x + icon.width, 'search icon end').toBeLessThanOrEqual(field.x + field.width);
   expect(field.x + field.width, 'command field end').toBeLessThanOrEqual(cell.right);
 });
+
+test('the prompt row keeps its height when a task starts with enlarged text', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('buildmesh.text-scale', '150'));
+  await openApp(page, { task: null });
+  await page.evaluate(task => {
+    (window as unknown as MockWindow).__BUILDMESH_MOCK__.on('companion_execute_prompt', task);
+  }, { ...confirmingTask, status: 'running', confirmation: null });
+  const { prompt, ask } = await openAsk(page);
+  const row = prompt.locator('xpath=..');
+  await prompt.fill('Stop the idle nodes');
+  await expect(ask).toBeEnabled();
+  const withAsk = (await row.boundingBox())!.height;
+
+  await ask.click();
+  await expect(modeButtons(page).cancelTask).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  expect((await row.boundingBox())!.height, 'prompt row height while a task runs').toBe(withAsk);
+});
