@@ -1,5 +1,6 @@
 import { Channel } from '@tauri-apps/api/core';
 import { _invoke } from './_invoke';
+import type { WorktreeCloseSafety } from '../worktreeClose';
 import type { BranchInfo } from '../../types/generated/BranchInfo';
 import type { DiffCounts } from '../../types/generated/DiffCounts';
 import type { DiffHunk } from '../../types/generated/DiffHunk';
@@ -224,6 +225,9 @@ export const deleteBranches = (meshId: number, worktreePath: string, branchNames
 
 export const deleteWorktrees = (worktreePaths: string[]) =>
   _invoke<void>('delete_worktrees', { worktreePaths });
+
+export const getWorktreesCloseSafety = (worktreePaths: string[]) =>
+  _invoke<WorktreeCloseSafety[]>('get_worktrees_close_safety', { worktreePaths });
 
 // Issue #657: returns the trimmed `git fetch --prune` stderr so the
 // frontend can surface git's own output (or an empty string on a no-op).

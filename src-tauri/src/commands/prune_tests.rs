@@ -1049,6 +1049,38 @@ fn remove_worktrees_removes_linked_worktree() {
 }
 
 #[test]
+fn worktrees_close_safety_reports_each_path_in_order() {
+    let dir = TempDir::new();
+    let repo = init_repo(dir.path());
+    let add = |name: &str| {
+        branch_from_head(&repo, name);
+        let wt_dir = TempDir::new();
+        let reference = repo.find_reference(&format!("refs/heads/{name}")).unwrap();
+        repo.worktree(
+            name,
+            wt_dir.path(),
+            Some(git2::WorktreeAddOptions::new().reference(Some(&reference))),
+        )
+        .unwrap();
+        wt_dir
+    };
+    let clean = add("clean");
+    let dirty = add("dirty");
+    std::fs::write(dirty.path().join("kept.txt"), "unsaved").unwrap();
+
+    let safety = worktrees_close_safety(&[
+        clean.path_str(),
+        "/nonexistent/worktree".to_string(),
+        dirty.path_str(),
+    ]);
+
+    assert_eq!(safety.len(), 3);
+    assert!(safety[0].worktree_path.is_some() && !safety[0].has_uncommitted);
+    assert!(safety[1].worktree_path.is_none(), "unreadable, not safe");
+    assert!(safety[2].has_uncommitted);
+}
+
+#[test]
 fn remove_worktrees_cannot_remove_main() {
     let _db = crate::db::test_support::isolated();
     let dir = TempDir::new();

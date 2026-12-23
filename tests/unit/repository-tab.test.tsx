@@ -202,6 +202,8 @@ function mockBackend(
         return Promise.resolve(prune);
       case 'delete_branches':
         return Promise.resolve();
+      case 'get_worktrees_close_safety':
+        return Promise.resolve([{ worktree_path: null, has_uncommitted: false, has_unpushed: false, is_detached: false }]);
       case 'delete_worktrees':
         return Promise.resolve();
       case 'prune_remote_tracking':
@@ -477,6 +479,74 @@ describe('RepositoryTab (issue #1460)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    [{ worktree_path: '/x', has_uncommitted: true, has_unpushed: false, is_detached: false }, 'orphan (uncommitted changes)'],
+    [{ worktree_path: '/x', has_uncommitted: false, has_unpushed: true, is_detached: true }, 'orphan (commits on no branch)'],
+    [{ worktree_path: '/x', has_uncommitted: false, has_unpushed: true, is_detached: false }, 'No unsaved work was found'],
+    [{ worktree_path: null, has_uncommitted: false, has_unpushed: false, is_detached: false }, 'orphan (could not be checked)'],
+  ])('names the unsaved work a worktree delete would destroy (%#)', async (safety, expected) => {
+    const user = userEvent.setup();
+    mockBackend();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_worktrees_close_safety' ? Promise.resolve([safety]) : backend(cmd, args));
+    openProbeDestination('worktrees');
+    expect(await screen.findByText('feature/done')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Select recommended/i }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+
+    const confirm = await screen.findByRole('button', { name: /^Delete$/ });
+    expect(confirm.closest('[role="dialog"]')?.textContent).toContain(expected);
+    expect(invoke).toHaveBeenCalledWith('get_worktrees_close_safety', { worktreePaths: ['/repos/demo/.worktrees/orphan'] });
+  });
+
+  it('locks the selection while the unsaved-work check runs', async () => {
+    const user = userEvent.setup();
+    mockBackend();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    let answer = (_: unknown) => {};
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_worktrees_close_safety' ? new Promise((resolve) => { answer = resolve; }) : backend(cmd, args));
+    openProbeDestination('worktrees');
+    expect(await screen.findByText('feature/done')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Select recommended/i }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+
+    expect(screen.getByRole('button', { name: 'Checking…' })).toHaveProperty('disabled', true);
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /Select recommended/i })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Refresh branches and worktrees' })).toHaveProperty('disabled', true);
+
+    await act(async () => {
+      answer([{ worktree_path: '/x', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
+    });
+    expect(await screen.findByRole('button', { name: /^Delete$/ })).toBeTruthy();
+  });
+
+  it('calls only the main checkout clean, because only it is read for changes', async () => {
+    mockBackend();
+    openProbeDestination('worktrees');
+    expect(await screen.findByText('feature/done')).toBeTruthy();
+    const badges = screen.queryAllByText('clean');
+    for (const badge of badges) expect(badge.closest('label')?.textContent).toContain('HEAD');
+    expect(screen.getByText('feature/done').closest('label')?.textContent).not.toContain('clean');
+  });
+
+  it('does not offer the delete when the unsaved-work check fails', async () => {
+    const user = userEvent.setup();
+    mockBackend();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_worktrees_close_safety' ? Promise.reject('git is locked') : backend(cmd, args));
+    openProbeDestination('worktrees');
+    expect(await screen.findByText('feature/done')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /Select recommended/i }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+
+    expect(await screen.findByText(/Could not check the worktrees for unsaved work: git is locked/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).toBeNull();
   });
 
   it('opens a confirmation dialog before deleting, and only invokes delete_branches/delete_worktrees after confirm', async () => {
