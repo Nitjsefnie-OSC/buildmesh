@@ -319,6 +319,25 @@ describe('triggerNewAgentShortcut (#1253 Ctrl+T / ⌘+T new-agent)', () => {
     expect(passedProvider).not.toBe('anthropic');
   });
 
+  it.each([
+    ['mesh' as const, 'selected'],
+    ['all' as const, 'focused'],
+  ])('spawns in the Mesh on screen when the active node is in another one (%s → %s)', async (viewMode, expected) => {
+    const otherMesh = { ...MESH, id: MESH.id + 1, name: 'other' };
+    useMeshStore.setState({ meshesById: new Map([[MESH.id, MESH], [otherMesh.id, otherMesh]]) });
+    useUIStore.setState({ viewMode });
+    seedAgentNodes([{ ...NODE, mesh_id: otherMesh.id, provider: 'minimax' }], NODE.id);
+    vi.spyOn(useMeshStore.getState(), 'getDefaultProvider').mockResolvedValue('claude');
+    const selectSpy = vi.spyOn(useAgentNodeStore.getState(), 'selectProviderForMesh').mockResolvedValue({} as AgentNode);
+
+    await triggerNewAgentShortcut();
+
+    const target = expected === 'selected' ? MESH : otherMesh;
+    expect(selectSpy).toHaveBeenCalledWith(
+      target.id, target.name, target.path, expected === 'selected' ? 'claude' : 'minimax', undefined,
+    );
+  });
+
   it('uses the selected mesh and its default provider from Chat', async () => {
     const otherMesh = { ...MESH, id: MESH.id + 1 };
     useMeshStore.setState({ meshesById: new Map([[MESH.id, MESH], [otherMesh.id, otherMesh]]) });
