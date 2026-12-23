@@ -1048,11 +1048,11 @@ scrolling content**, so it composites the wash onto a solid `bg-card` base
 rather than onto transparency (`--surface-2` + status text/border on
 mobile).
 
-On desktop a toast covers the workspace but never a modal or the Command
-Omnibar. The order is explicit: workspace layers and hover cards sit at
-`z-40` or below, the toast stack at `z-[45]`, modals, the Command Omnibar and
-title-bar popovers at `z-50`, and help tips and portaled menus above those.
-Only the preview of a node being dragged leaves the workspace band.
+On desktop the toast stack sits at `z-[45]`. An overlay drawn inside a
+terminal, or a view that fills the workspace such as the circuit editor, goes
+at `z-40` or below, so a toast shows over it. A modal, the Command Omnibar, a
+title-bar popover or a menu portaled to `body` goes at `z-50` or above, so a
+toast never covers it.
 
 ### Terminal
 
