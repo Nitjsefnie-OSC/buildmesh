@@ -1007,7 +1007,6 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  overflow: hidden;
 }
 .summary-strip button {
   display: flex;
@@ -1027,14 +1026,20 @@ button {
 }
 .summary-strip button:first-child {
   border-left: 0;
+  border-radius: calc(var(--radius-card) - 1px) 0 0 calc(var(--radius-card) - 1px);
+}
+.summary-strip button:last-child {
+  border-radius: 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0;
+}
+.summary-strip button:focus-visible {
+  position: relative;
 }
 .summary-strip button:active {
   background: var(--surface-2);
 }
 .summary-strip button[aria-pressed="true"] {
-  background: var(--surface-3);
+  background: linear-gradient(var(--accent), var(--accent)) bottom / 100% 2px no-repeat var(--surface-3);
   color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .summary-strip strong {
   font-size: calc(18px * var(--mobile-text-scale, 1));
@@ -1127,7 +1132,6 @@ button {
   border: 1px solid var(--red-border);
   border-radius: var(--radius-card);
   margin: 8px;
-  overflow: hidden;
 }
 .problem-item .card {
   margin: 0;

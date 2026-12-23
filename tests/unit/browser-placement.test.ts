@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setClippedAway } from '../../src/lib/topLayer';
 import { clearOfOverlays, measurePlacement } from '../../src/components/Browser/browserPlacement';
 
 const PAGE = { left: 100, top: 100, right: 900, bottom: 700 };
@@ -43,6 +44,17 @@ describe('measurePlacement', () => {
   });
   it('hides a pane that has no size', () => {
     expect(measurePlacement(mount('<div id="page"></div>', { page: box(0, 0, 0, 0) }))).toBeNull();
+  });
+  it('keeps the page while the menu over it is clipped away with its trigger', () => {
+    const page = mount('<div id="page"></div><div id="menu" role="menu"></div>', {
+      page: PAGE, menu: box(700, 90, 890, 250),
+    });
+    const menu = document.getElementById('menu')!;
+    expect(measurePlacement(page)).toBeNull();
+    setClippedAway(menu, true);
+    expect(measurePlacement(page)).not.toBeNull();
+    setClippedAway(menu, false);
+    expect(measurePlacement(page)).toBeNull();
   });
   it('hides the page under an open menu and under an unlabelled cover', () => {
     const page = mount('<div id="page"></div><div id="menu" role="menu"></div><div id="cover"></div>', {

@@ -196,8 +196,7 @@ describe('NodeItem context menu (issue #776)', () => {
     expect(menu.parentElement).toBe(document.body);
   });
 
-  it('skips disabled Regenerate and focuses the first enabled menuitem without scrolling', () => {
-    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus');
+  it('skips disabled Regenerate and focuses the first enabled menuitem', () => {
     renderNode();
     openContextMenu();
     const regenerate = screen.getByText(/Regenerate/).closest('button')!;
@@ -206,8 +205,6 @@ describe('NodeItem context menu (issue #776)', () => {
     expect(document.activeElement).toBe(pin);
     expect(pin.getAttribute('tabindex')).toBe('0');
     expect(regenerate.getAttribute('tabindex')).toBe('-1');
-    expect(focusSpy.mock.calls.some((call) => call[0]?.preventScroll === true)).toBe(true);
-    focusSpy.mockRestore();
   });
 
   it('keeps keyboard navigation on enabled actions when the first item is disabled', () => {
@@ -530,7 +527,7 @@ describe('NodeItem context menu (issue #776)', () => {
       // the `contextMenu` object reference).
       fireEvent.contextMenu(screen.getByText('calm-sweet-wolf'), { clientX: 950, clientY: 100 });
       await waitFor(() => {
-        expect(menu.style.left).toBe(`${window.innerWidth - 200 - 4}px`);
+        expect(menu.style.left).toBe(`${950 - 200}px`);
       });
     });
 

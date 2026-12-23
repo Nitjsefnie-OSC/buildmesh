@@ -32,6 +32,16 @@ moving a CLI. If it appears in the Spawn Menu but does not start, report the CLI
 name/version, macOS version and the redacted `logs/buildmesh.log` from **Settings
 → Data & Diagnostics → Open data folder**.
 
+## Agent fails to start with an `add_item` Git error
+
+On Windows, an error naming a Git under an MSYS2 folder, such as
+`devkitPro\msys2\usr\bin\git.exe: *** fatal error - add_item`, means that
+copy's MSYS runtime stopped before Git ran. Buildmesh uses a native Git from
+your `PATH` or a standard Git for Windows location instead, and falls back to
+the MSYS2 copy only when it finds no other. Install Git for Windows, restart
+Buildmesh, then select **Retry** on the node. **Copy error** puts the complete
+message on the clipboard for a report.
+
 ## WSL worktree launch fails with an ownership error
 
 On Windows, `repository path ... is not owned by current user` can mean Git

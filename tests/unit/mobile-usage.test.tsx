@@ -180,4 +180,18 @@ describe('mobile usage', () => {
     await act(async () => resolve([]));
     expect(auth).not.toHaveBeenCalled();
   });
+
+  it('keeps a separate card per login of one provider', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const login = (id: string, label: string): MobileProviderUsage => ({
+      name: `MiniMax (${label})`,
+      meter: { ...row.meter, provider: 'minimax', login: { id, label } },
+    });
+    vi.mocked(getUsage).mockResolvedValue([login('default', 'Default'), login('work', 'Work')]);
+    render(<UsageScreen onNavigate={vi.fn()} onAuthFailed={vi.fn()} />);
+    expect(await screen.findByLabelText('MiniMax (Default) usage')).toBeTruthy();
+    expect(screen.getByLabelText('MiniMax (Work) usage')).toBeTruthy();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
 });

@@ -50,41 +50,54 @@ suite installs a stub for it in `tests/setup/vitest.setup.ts`.
 - **`useAriaMenu`** owns the WAI-ARIA non-modal menu keyboard contract:
   arrows wrap, Home and End jump, Tab leaves and closes without trapping focus,
   and Escape calls `onClose` (returning focus to the trigger is the caller's
-  job). Keys apply only while `document.activeElement` is inside the menu root.
+  job). A popup menu takes Escape through the `useEscapeKey` stack, so a view
+  underneath does not also react; an inline menu (`closeOnTab: false`) leaves
+  Escape to its dialog unless focus is inside it. The other keys apply only
+  while `document.activeElement` is inside the menu root.
   Real focus moves with the caret, so hover handlers just focus the row. The
   first item is focused in a layout effect so the first ArrowDown cannot race
   it, and items are queried from the DOM on each use rather than cached. With
-  `skipDisabled`, arrows start from the focused item and pass over disabled ones.
-  `preventScroll` keeps focus moves from scrolling the page, and while
+  `skipDisabled`, arrows start from the focused item and pass over disabled ones. While
   `submenuContainsFocus` returns true the menu leaves every key except Escape and
   Tab to its submenu.
 - **`useSubmenu`** drives hover-and-click picker submenus. `pointerover` arms
   the hover and `mouseenter` opens only when armed, so a menu mounting under a
   resting cursor does not open its submenu. Leaving by hover closes after a
   cancellable 120 ms delay, covering the diagonal path from trigger to submenu;
-  every other close is immediate. Focus uses `preventScroll` so scrolling
+  every other close is immediate. If the submenu held focus when that delay
+  ends, focus returns to its trigger so the parent menu keeps the keyboard. Focus uses `preventScroll` so scrolling
   ancestors do not jump.
-- **`useContextMenu`** owns a right-click menu: it opens at the pointer, keeps
-  the menu inside the viewport, moves focus to the first enabled item, runs the
-  `useAriaMenu` keyboard contract, closes on an outside press and returns focus
-  to the row. Spread `menuProps` on the portaled menu element, put each item
-  directly inside it (or inside a `role="presentation"` wrapper), and pass a
-  `contentKey` when items can arrive after opening. The menu is measured by its
-  layout size, because `animate-scale-in` shrinks its bounding box on the first
-  frame.
+- **`useContextMenu`** owns a right-click menu. It opens at the pointer, ends
+  at the pointer when there is no room after it, and otherwise fits the window
+  and scrolls. It moves focus to the first enabled item, lets the pointer and
+  the `useAriaMenu` keys share that one highlight (except while a submenu is
+  open, whose focus a crossing pointer must not steal), and returns focus to
+  `returnFocusRef`. It closes on an outside press, an outside wheel turn, a
+  window resize and window blur; an outside press leaves focus on a control
+  the user pressed. Spread `menuProps` on the portaled menu element, put each
+  item directly inside it (or inside a `role="presentation"` wrapper), and pass
+  a `contentKey` when items can arrive after opening. Render the portal outside
+  a parent that handles focus or keys, because React events bubble to it.
 - **`useSubmenuArrows`** adds ArrowRight and ArrowLeft between a menu and the
   one `aria-haspopup` item that opens its `useSubmenu`. `useContextMenu`
   includes it; the grid header's kebab calls it directly.
-- **`useViewportClamp`** shifts non-portaled dropdowns upward when they
-  overflow the viewport's bottom edge. It uses the individual `translate`
-  property because entrance animations own `transform`, measures on mount, and
-  re-measures when the menu content or viewport resizes, so callers do not pass
-  dependency arrays.
-- **`useAnchoredPosition`** positions fixed, portal-friendly menus in viewport
-  coordinates, follows the trigger while ancestors scroll (one animation frame
-  per burst) and re-measures when the content resizes. `constrainToViewport`
-  flips the horizontal alignment and bounds the height; the geometry lives in
-  `src/lib/overlayLayout.ts`, which the Circuit editor shares.
+- **`useAnchoredPosition`** hangs a fixed menu from its trigger. It opens below,
+  flips above, and bounds the height so long content scrolls inside the menu. A
+  menu that has flipped stays above while it fits, so filtering its content does
+  not make it jump. It follows the trigger while ancestors scroll, hides while
+  the trigger is scrolled out of view (keeping focus, and marked so the native
+  Browser pane ignores it), and re-measures when the content resizes. The
+  height it sets is a bound, so give the menu `overflow-y: auto`. A CSS `max-height` on the menu stays its upper limit. Portal the
+  menu to `document.body`: one left inside a scroll container stretches it, and
+  focusing an item then scrolls it. Inside a dialog, portal to the dialog and
+  pass `topLayer`. The geometry lives in `src/lib/overlayLayout.ts`, which the
+  Circuit editor shares.
+- **`useFlyoutPosition`** keeps a submenu beside its row: on `side` while that
+  has room, hanging down, else up, else sliding along the row. It puts the panel
+  in the browser's top layer (`src/lib/topLayer.ts`), so a menu that scrolls or
+  animates cannot clip it while its DOM stays inside the parent for hover and
+  focus. It hides, keeping focus, while its row is scrolled out of view or its
+  parent menu is hidden. The geometry lives in `src/lib/flyoutPlacement.ts`.
 - **`useEscapeKey`** registers on one document `keydown` dispatcher in the
   bubble phase. Handlers form a stack and only the most recently mounted one
   runs; Escape during IME composition is ignored. Registration happens in a

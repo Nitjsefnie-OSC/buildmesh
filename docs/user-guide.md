@@ -2043,7 +2043,14 @@ your other logins are not affected.
 
 MiniMax Code does not record an email or plan, so a login shows only its name and
 whether it is signed in. A login that uses only an API key shows as not signed
-in. The **Usage** tab does not show a meter per MiniMax login.
+in.
+
+With more than one login, the **Usage** tab shows one MiniMax meter per signed-in
+login, labelled with its name. The **Default** meter then replaces the one for
+your MiniMax API key, which stays, labelled **API key**, while the default login
+has no current usage to show. Buildmesh never renews a sign-in itself, so a login you have
+not used for a while shows its last known usage, or says its sign-in has expired
+when there is none. Start MiniMax Code with that login to renew it.
 
 Logins apply to native launches. A Mesh opened from a WSL path keeps the WSL
 MiniMax login, and a launch that asks for another login there is refused. When an

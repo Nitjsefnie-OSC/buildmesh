@@ -35,6 +35,7 @@ vi.mock('../../src/lib/tauri/agent', async (importOriginal) => {
 });
 
 import { NodeCard } from '../../src/components/AgentNodeView/NodeCard';
+import { useToastStore } from '../../src/stores/toastStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
@@ -168,6 +169,33 @@ describe('NodeCard status overlay', () => {
 
     await user.click(screen.getByRole('button', { name: 'Node details' }));
     expect(focusNodeMock).toHaveBeenCalledWith(5, { probeTab: 'properties' });
+  });
+
+  it('copies the complete error message and reports a refused copy', async () => {
+    const user = userEvent.setup();
+    const message = 'provision_for_spawn: manual warm upgrade failed:\n0 [main] git (78996) *** fatal error - add_item';
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      useToastStore.setState({ toasts: [] });
+      renderCard(makeNode({ id: 5, status: 'error', cli_session_id: null }), { 5: message });
+
+      await user.click(screen.getByRole('button', { name: 'Copy error' }));
+      expect(writeText).toHaveBeenCalledWith(message);
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'success' });
+
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      await user.click(screen.getByRole('button', { name: 'Copy error' }));
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'error' });
+    } finally {
+      writeText.mockRestore();
+      useToastStore.setState({ toasts: [] });
+    }
+  });
+
+  it('offers no copy action without a captured error', () => {
+    renderCard(makeNode({ id: 5, status: 'error', cli_session_id: null }));
+    expect(screen.getByTestId('node-terminal-overlay')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy error' })).toBeNull();
   });
 
   it('distinguishes resumable vs non-resumable suspended nodes', async () => {

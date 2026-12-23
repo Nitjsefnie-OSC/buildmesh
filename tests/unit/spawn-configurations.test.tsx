@@ -469,8 +469,25 @@ describe('Spawn configuration submenu placement', () => {
     expect(top).toBeGreaterThanOrEqual(0);
   });
 
-  it('keeps the panel inside the viewport when the row is above it', async () => {
-    // The row has been scrolled past the top of the viewport.
+  it('keeps the panel inside the viewport when the row is partly above it', async () => {
+    setViewport(1024, 768);
+    const aboveRow = { top: -10, bottom: 14, left: 100, right: 220, width: 120, height: 24, x: 100, y: -10, toJSON: () => ({}) };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(aboveRow as DOMRect);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(280);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(600);
+
+    render(<GroupedProviderMenu providers={[option]} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Codex configurations', exact: true }));
+    const panel = await screen.findByTestId('spawn-configurations');
+
+    expect(panel.style.clipPath).toBe('');
+    const top = parseFloat(panel.style.top);
+    const maxHeight = parseFloat(panel.style.maxHeight);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(top + maxHeight).toBeLessThanOrEqual(768);
+  });
+
+  it('hides the panel while its row is scrolled off the viewport', async () => {
     setViewport(1024, 768);
     const aboveRow = { top: -40, bottom: -16, left: 100, right: 220, width: 120, height: 24, x: 100, y: -40, toJSON: () => ({}) };
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(aboveRow as DOMRect);
@@ -481,10 +498,7 @@ describe('Spawn configuration submenu placement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Codex configurations', exact: true }));
     const panel = await screen.findByTestId('spawn-configurations');
 
-    const top = parseFloat(panel.style.top);
-    const maxHeight = parseFloat(panel.style.maxHeight);
-    expect(top).toBeGreaterThanOrEqual(0);
-    expect(top + maxHeight).toBeLessThanOrEqual(768);
+    expect(panel.style.clipPath).toBe('inset(100%)');
   });
 
   it('re-places the panel when the editor content grows', async () => {

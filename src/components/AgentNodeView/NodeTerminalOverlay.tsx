@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { writeTextToClipboard } from '../../lib/clipboard';
 import { canResumeSuspendedNode } from '../../lib/suspended';
+import { addToast } from '../../stores/toastStore';
 import type { AgentNode } from '../../types/generated/AgentNode';
 
 export type OverlayStatus = 'error' | 'lost' | 'suspended';
@@ -53,6 +55,16 @@ export function NodeTerminalOverlay({
       return;
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const copyableError = node.status === 'error' ? errorMessage : undefined;
+
+  const copyError = async (message: string) => {
+    if (await writeTextToClipboard(message)) {
+      addToast(node.name, 'Error copied to the clipboard.', 'success');
+    } else {
+      addToast(node.name, "Couldn't copy the error: the clipboard is not available here.", 'error');
     }
   };
 
@@ -113,7 +125,7 @@ export function NodeTerminalOverlay({
     >
       <div className={`w-full max-w-sm rounded-lg border ${toneClass} bg-bg-card p-4 shadow-md`}>
         <h3 className="text-meta font-semibold text-text-primary">{title}</h3>
-        <p className="mt-1.5 max-h-28 overflow-y-auto break-words text-micro leading-relaxed text-text-secondary [overflow-wrap:anywhere]">
+        <p className="mt-1.5 max-h-28 select-text overflow-y-auto break-words text-micro leading-relaxed text-text-secondary [overflow-wrap:anywhere]">
           {description}
         </p>
 
@@ -138,6 +150,16 @@ export function NodeTerminalOverlay({
           >
             Node details
           </button>
+
+          {copyableError && (
+            <button
+              type="button"
+              onClick={() => void copyError(copyableError)}
+              className={SECONDARY_BTN}
+            >
+              Copy error
+            </button>
+          )}
         </div>
 
         <div className="mt-3 flex justify-end border-t border-border-subtle pt-2">

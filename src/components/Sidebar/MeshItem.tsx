@@ -1,4 +1,4 @@
-import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { memo, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -23,6 +23,8 @@ import { useMeshOverlapReport } from '../../hooks/useMeshOverlapReport';
 import { nodeOverlapMarker } from '../../lib/meshOverlap';
 import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
 import { useElementVisibility } from '../../hooks/useElementVisibility';
+import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
+import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { focusWithoutScroll, useSubmenu } from '../../hooks/useSubmenu';
 import { getNodeStatusConfig, needsAgentAttention, signalCapabilitiesForNode } from '../../lib/status';
@@ -54,7 +56,7 @@ import type { AgentNode } from '../../types/generated/AgentNode';
 const MESH_TOOL_TABS = TOOL_DISCOVERY_TILES.map(tile => tile.tab).filter(tab =>
   PROBE_TAB_DEFINITIONS[tab].lens === 'mesh' || tab === 'sessions',
 );
-const MENU_ROW_CLASS = 'w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover flex items-center gap-2';
+const MENU_ROW_CLASS = 'w-full text-left px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none flex items-center gap-2';
 const MENU_ICON_CLASS = 'size-3.5 shrink-0';
 
 /// Build the tooltip text for the sidebar drift `!` badge. Lists the
@@ -418,7 +420,7 @@ function MeshItemView({
     submenu: tools,
     contentKey: menuGithubUrl,
   });
-  const { isOpen: contextMenuOpen, position: menuPosition, menuRef, activeIndex, setActiveIndex } = contextMenu;
+  const { isOpen: contextMenuOpen, activeIndex, setActiveIndex } = contextMenu;
   useEffect(() => {
     if (contextMenuOpen && githubUrl) setMenuGithubUrl(githubUrl);
   }, [contextMenuOpen, githubUrl]);
@@ -483,27 +485,7 @@ function MeshItemView({
     }
   };
 
-  useLayoutEffect(() => {
-    const submenu = submenuRef.current;
-    const wrapper = toolsTriggerRef.current?.parentElement;
-    const menu = menuRef.current;
-    if (!menuPosition || !submenu || !wrapper || !menu) return;
-
-    const position = () => {
-      const margin = 4;
-      const x = menuPosition.x + menu.clientLeft + wrapper.offsetLeft;
-      const y = menuPosition.y + menu.clientTop + wrapper.offsetTop;
-      const maxX = window.innerWidth - submenu.offsetWidth - margin;
-      const maxY = window.innerHeight - submenu.offsetHeight - margin;
-      const right = x + wrapper.offsetWidth;
-      const preferredX = right <= maxX ? right : x - submenu.offsetWidth;
-      submenu.style.left = `${Math.max(margin, Math.min(preferredX, maxX)) - x}px`;
-      submenu.style.top = `${Math.max(margin, Math.min(y, maxY)) - y}px`;
-    };
-    position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
-  }, [menuPosition, menuRef, menuGithubUrl, submenuOpen, submenuRef]);
+  useFlyoutPosition({ panelRef: submenuRef, getAnchor: () => toolsTriggerRef.current, open: submenuOpen });
 
   const dotSummary = useMemo(() => {
     const labels = members.map((node) => getNodeStatusConfig(node).label);
@@ -810,7 +792,8 @@ function MeshItemView({
                 role="menu"
                 aria-labelledby={`${toolsMenuId}-trigger`}
                 onKeyDown={handleToolsKeys}
-                className="absolute z-10 w-max max-w-[calc(100vw-8px)] max-h-[calc(100vh-8px)] overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md py-1"
+                style={TOP_LAYER_STYLE}
+                className="z-10 w-max max-w-[calc(100vw-8px)] max-h-[calc(100vh-8px)] overflow-y-auto bg-bg-overlay border border-border-default rounded-md shadow-md py-1"
               >
                 {MESH_TOOL_TABS.map(tab => {
                   const { icon: Icon, label } = PROBE_TAB_DEFINITIONS[tab];

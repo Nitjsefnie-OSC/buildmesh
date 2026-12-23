@@ -271,7 +271,7 @@ not use `text-muted` for information the user needs to act on — that is what
 | `accent-amber` | `#f59e0b` | `#d97706` | Warning / diff-modified / needs attention |
 | `status-warning-strong` | `#f59e0b` | `#92400e` | The amber **as text** — Circuits gate-category labels |
 | `accent-red` | `#ef4444` | `#dc2626` | Error / diff-deleted / destructive |
-| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** — failure lines on Relay and on Companion action cards, where `status-error` measures 4.44:1 on `bg-card` in the light theme |
+| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** — failure lines on Relay and on Companion action cards, where `status-error` measures 4.44:1 on `bg-card` in the light theme, and the **Cancel task** label in Companion mode |
 
 On light backgrounds the accents darken one step (cyan-500 → cyan-600 etc.)
 because the dark-theme hues fall below 3:1 on near-white. Always consume the
@@ -655,7 +655,9 @@ it is updated too.
   - **Agent actions** keep violet: `accent-violet-strong` for the label, the
     link and the icon it carries (the icon inherits the label's colour); the
     graphic `accent-violet` is for rings and washes (see
-    [Accents](#accents)).
+    [Accents](#accents)). Companion's filled controls (Ask, Confirm execution
+    and the title-bar pill) rest on `bg-accent-violet/20` and hover on
+    `bg-accent-violet/30`, and a disabled Ask takes the neutral pair above.
   - **Low-emphasis calls to action inside a card, banner or settings row** —
     the update prompt's Install & Restart / Restart now / Retry, the remote-access
     Enable button and the diff overlay's Back to Terminals — use the accent
@@ -1148,14 +1150,22 @@ specificity and import order; custom properties don't.
   `src/mobile/styles.css`, the type scale against the mobile scale above, and
   the status vocabulary against the table generated from `STATUS_CONFIG`.
 - A filled action button is a composed surface too, so its label is measured
-  against the fill composited over the surface the button actually sits on:
-  `tests/unit/action-button-contrast.test.ts` reads each button's own class
-  list, recomposes the translucent resting fill over the dialog panel, the
-  settings panel, the entry card and the discard banner's own wash, and
-  asserts 4.5:1 for the enabled label in the normal, hover and pressed
-  states of both themes (issue #2775). The pre-fix recipe — white on
+  against the fill composited over the surface the button actually sits on.
+  `tests/unit/action-button-contrast.test.ts` lists filled buttons with their
+  surfaces, reads each one's own class list and recomposes the translucent
+  resting fill over the dialog and settings panels, an entry card, the flat
+  panel surface, the app background, the Mesh Channel composer, and the amber
+  washes of the discard banners, a waiting action card and Relay's busy
+  prompt. It asserts 4.5:1 for the enabled label in the normal, hover and
+  pressed states of both themes (issue #2775). No listed button may fade when
+  disabled; the neutral disabled fill and label are held to the same ratio,
+  and the Mesh Channel and Relay actions must name both. Listed or not, every
+  accent-filled button in `src/components/` must rest at 80%, turn solid on
+  hover and `accent-blue` when pressed. The pre-fix recipe — white on
   `status-error`, white on `accent-cyan` — is measured in the same file and
   asserted to FAIL, so the check cannot pass for the wrong reason.
+  `tests/e2e/primary-action-states-verify-smoke.spec.ts` reads the painted
+  states of the Mesh Channel and Relay actions in a browser, in both themes.
 - **Coverage limits.** What the checks above do *not* establish: a token pair
   measured against a neutral surface is not a measurement of a composed
   component (a Mesh tint, a wash, a gradient, or a translucent fill over an

@@ -64,7 +64,7 @@ A named startup recipe selecting one **Agent Harness**, an optional **Provider R
 _Avoid_: Harness profile (identifies the harness itself), Model Provider (identifies credentials and billing).
 
 **Harness Login**:
-One signed-in subscription account of a native **Agent Harness**, kept in its own harness home folder (`CODEX_HOME` for Codex, `MINIMAX_DATA_DIR` for MiniMax Code). The default login is the harness's ordinary home and is never stored; additional logins are named and apply to native launches only. With more than one login for a harness the **Spawn Menu** asks which login to launch with, a **Launch Configuration** may pin one, and each Codex login is its own **Usage Identity** with its own **Usage Meter**.
+One signed-in subscription account of a native **Agent Harness**, kept in its own harness home folder (`CODEX_HOME` for Codex, `MINIMAX_DATA_DIR` for MiniMax Code). The default login is the harness's ordinary home and is never stored; additional logins are named and apply to native launches only. With more than one login for a harness the **Spawn Menu** asks which login to launch with, a **Launch Configuration** may pin one, and each login is its own **Usage Identity** with its own **Usage Meter**.
 _Avoid_: Account (reserved for **Provider Account**), profile (a Codex `config.toml` profile is a different thing).
 
 **Provider Route**:
