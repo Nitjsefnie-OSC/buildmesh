@@ -311,13 +311,26 @@ context; `label` lets the name say both.
 
 ### Toasts sit under sheets and above the navigation
 
-The browser client stacks its overlays as toast (300), `Sheet` (350), offline overlay
+The browser client layers its overlays as toast (300), `Sheet` (350), offline overlay
 (400). Every sheet uses the one `.sheet-wrap` level, so a toast that is still open can
 never cover a sheet's buttons, whichever screen opened it.
 
-A toast sits 16px above `MobileNav`. The bar's height follows the text size and the
-phone's safe area, so `MobileNav` measures itself and publishes `--mobile-nav-height`
-while it is mounted. On a screen without the bar the variable is absent and the toast
+Several toasts can be open at once, so none positions itself. `App` renders one
+`.toast-stack`, which holds the position and the layer and lays the open toasts out in a
+column. A toast that belongs to a screen renders into it through a portal: `App` passes
+the element down as `toastStack`, and the toast goes away with its screen. A toast wraps
+long paths and URLs rather than growing wider than the screen. When the toasts are taller
+than the space above the navigation, the stack scrolls. Its scrollbar is hidden because a
+toast slides in from below, which would flash a bar beside it.
+
+The stack's box ends 4px outside the toasts, just enough for their focus rings, and is not
+rendered while it is empty, so a tap anywhere else reaches the screen underneath. Keep
+`pointer-events: none` off the stack: on iOS a swipe on a child that takes taps does not
+scroll such a container ([WebKit bug 183870](https://bugs.webkit.org/show_bug.cgi?id=183870)).
+
+The lowest toast sits 16px above `MobileNav`. The bar's height follows the text size and
+the phone's safe area, so `MobileNav` measures itself and publishes `--mobile-nav-height`
+while it is mounted. On a screen without the bar the variable is absent and the stack
 falls back to the bottom safe area.
 
 ## Launch and resume visit ownership
