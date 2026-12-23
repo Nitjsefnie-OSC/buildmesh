@@ -655,7 +655,9 @@ it is updated too.
   - **Agent actions** keep violet: `accent-violet-strong` for the label, the
     link and the icon it carries (the icon inherits the label's colour); the
     graphic `accent-violet` is for rings and washes (see
-    [Accents](#accents)).
+    [Accents](#accents)). Companion's filled controls (Ask, Confirm execution
+    and the title-bar pill) rest on `bg-accent-violet/20` and hover on
+    `bg-accent-violet/30`, and a disabled Ask takes the neutral pair above.
   - **Low-emphasis calls to action inside a card, banner or settings row** —
     the update prompt's Install & Restart / Restart now / Retry, the remote-access
     Enable button and the diff overlay's Back to Terminals — use the accent
