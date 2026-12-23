@@ -70,9 +70,9 @@ const LOGIN_HARNESSES: LoginHarnessCopy[] = [
     description: <>
       Sign MiniMax Code in to more than one MiniMax account. Each login keeps its
       own MiniMax folder (sign-in, settings and sessions). With more than one
-      login, the spawn menu asks which login to launch with. The Usage tab does
-      not show a meter per MiniMax login. Logins apply to native launches; WSL
-      launches keep their own default login.
+      login, the spawn menu asks which login to launch with and the Usage tab
+      shows a meter per login. Logins apply to native launches; WSL launches
+      keep their own default login.
     </>,
     signInHint: 'Signing in opens your browser on whichever MiniMax account it is already signed in to. Switch accounts there first, or open the sign-in link in a private window.',
     switchWarning: 'To use both accounts at the same time, add another login instead. Switching replaces the account in this login only: MiniMax Code signs out of it first, so agents running on this login lose access until you finish signing in. Other logins are not affected.',

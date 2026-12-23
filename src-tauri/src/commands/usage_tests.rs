@@ -929,7 +929,7 @@ fn history_goes_to_the_row_it_was_recorded_for() {
     };
     let store = HashMap::from([
         ("codex".to_string(), samples(1.0)),
-        (usage::logins::last_known_key("work"), samples(2.0)),
+        (usage::logins::last_known_key("codex", "work"), samples(2.0)),
     ]);
 
     let mut rows = vec![row(Some("default"), true), row(Some("work"), true)];
@@ -943,4 +943,39 @@ fn history_goes_to_the_row_it_was_recorded_for() {
     let mut disabled = vec![row(None, false)];
     attach_history(&mut disabled, &mut store.clone(), &read_at);
     assert!(disabled[0].history.is_empty());
+}
+
+#[test]
+fn minimax_logins_are_read_with_the_default_one_only_when_another_exists() {
+    let login = |harness: &str, id: &str| HarnessLogin {
+        id: id.into(),
+        harness_id: harness.into(),
+        label: id.into(),
+        home: format!("/homes/{id}"),
+    };
+    let mut prefs = preferences::AppPreferences {
+        harness_logins: vec![login("codex", "home")],
+        ..Default::default()
+    };
+    let default_home = std::path::Path::new("/homes/ordinary");
+    let read = |prefs: &preferences::AppPreferences, ids: &[&str]| {
+        let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        logins_to_read(prefs, &ids, default_home)
+            .into_iter()
+            .map(|(provider, login)| (provider, login.id, login.home))
+            .collect::<Vec<_>>()
+    };
+    let codex = ("codex", "home".to_string(), "/homes/home".to_string());
+    assert_eq!(read(&prefs, &["codex", "minimax"]), vec![codex.clone()]);
+
+    prefs.harness_logins.push(login("mcode", "work"));
+    assert_eq!(
+        read(&prefs, &["codex", "minimax"]),
+        vec![
+            codex.clone(),
+            ("minimax", "default".into(), "/homes/ordinary".into()),
+            ("minimax", "work".into(), "/homes/work".into()),
+        ]
+    );
+    assert_eq!(read(&prefs, &["codex"]), vec![codex], "MiniMax is disabled");
 }
