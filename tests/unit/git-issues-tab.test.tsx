@@ -253,6 +253,17 @@ describe('GitIssuesTab (#378)', () => {
     });
   });
 
+  it('says the mesh has no GitHub remote instead of claiming it has no issues', async () => {
+    mockBackend({ issues: [] });
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_github_url_for_mesh' ? Promise.resolve(null) : backend(cmd, args));
+    render(<GitIssuesTab />);
+
+    expect(await screen.findByText('No GitHub remote')).toBeTruthy();
+    expect(screen.queryByText('No open issues')).toBeNull();
+  });
+
   it('shows a friendly empty state when there are no open issues', async () => {
     mockBackend({ issues: [] });
     render(<GitIssuesTab />);

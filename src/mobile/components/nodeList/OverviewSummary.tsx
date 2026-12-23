@@ -40,7 +40,7 @@ export function ProblemSection({ problemNodes, meshes, providers, circuitRuns, o
   if (problemNodes.length === 0) return null;
   return (
     <section aria-label="Problems" className="problem-section">
-      <SectionHeading color="var(--red)">Check these first</SectionHeading>
+      <SectionHeading color="var(--red-strong)">Check these first</SectionHeading>
       {problemNodes.map((node) => (
         <div key={node.id} className="problem-item">
           <NodeRow

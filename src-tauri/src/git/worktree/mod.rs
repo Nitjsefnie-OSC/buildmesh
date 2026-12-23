@@ -127,6 +127,20 @@ pub struct WorktreeCloseSafety {
     pub is_detached: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+#[ts(export, export_to = "WorktreeDeleteCheck.ts")]
+pub enum WorktreeDeleteCheck {
+    Missing,
+    BranchMissing,
+    Unreadable,
+    Inspected {
+        has_uncommitted: bool,
+        has_unpushed: bool,
+        is_detached: bool,
+    },
+}
+
 #[cfg(test)]
 #[path = "worktree_tests.rs"]
 mod tests;

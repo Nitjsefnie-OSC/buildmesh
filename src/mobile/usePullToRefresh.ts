@@ -24,26 +24,6 @@ import { useCallback, useEffect, useRef, useState, type TouchEvent } from "react
 // before the pull engages (and reset the anchor if a horizontal swipe
 // takes over mid-drag).
 //
-// Performance (#1377 review feedback, round 2): the previous build STILL
-// called `setPull(dy)` on every raw touchmove (despite the comment that
-// said it didn't) AND animated inline `height` on the indicator — both
-// forced a full NodeList re-render at 60–120 Hz AND a main-thread layout
-// reflow per pixel. The fixed path:
-//
-//   1. **No React state on the pull distance.** The handler writes the
-//      pull distance directly into a CSS custom property (`--pull-y`) on
-//      a child indicator element via ref, at requestAnimationFrame
-//      cadence. React state only holds `isPastThreshold` — a boolean
-//      that flips once per threshold crossing, used solely for the
-//      "Pull to refresh" / "Release to refresh" label.
-//
-//   2. **GPU-accelerated translation.** The indicator uses
-//      `transform: translateY(var(--pull-y))` with `will-change: transform`,
-//      not animated height. The element is `position: absolute` over the
-//      list so the list's height doesn't reflow during the drag — the
-//      indicator floats over the top of the list, anchored to the top
-//      edge of the scroller.
-//
 // Unmount safety (#1377 review feedback): the refresh callback's
 // `finally` previously called `setRefreshing(false)` against an unmounted
 // component if the user navigated away mid-refresh. `mountedRef` guards
@@ -77,14 +57,7 @@ export function usePullToRefresh(
   isPastThreshold: boolean;
   refreshing: boolean;
   handlers: PullHandlers;
-  /// Imperative API for the indicator element. The hook reads `pullRef`
-  /// every animation frame (while `pullRef > 0 || refreshingRef`) and
-  /// mirrors it into the `--pull-y` custom property on the returned
-  /// element. The element's styles.css rule is the only place that
-  /// consumes the custom property — the indicator does NOT live in the
-  /// document flow (it's `position: absolute`), so the list below it
-  /// doesn't reflow during the drag.
-  bindIndicator: (el: HTMLElement | null) => void;
+  bindRegion: (el: HTMLElement | null) => void;
 } {
   const [isPastThreshold, setIsPastThreshold] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -118,14 +91,11 @@ export function usePullToRefresh(
       mountedRef.current = false;
     };
   }, []);
-  // rAF loop for mirroring `pullRef` into the indicator's `--pull-y` CSS
-  // variable. Active only while `pull > 0 || refreshing`, so the
-  // steady-state idle has zero rAF cost.
-  const indicatorRef = useRef<HTMLElement | null>(null);
+  const regionRef = useRef<HTMLElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const mirrorPull = useCallback(() => {
-    const el = indicatorRef.current;
+    const el = regionRef.current;
     if (el) {
       const px = refreshingRef.current ? MAX_PULL_PX : pullRef.current;
       el.style.setProperty("--pull-y", `${Math.round(px)}px`);
@@ -231,12 +201,12 @@ export function usePullToRefresh(
     onTouchCancel: endGesture,
   };
 
-  const bindIndicator = useCallback((el: HTMLElement | null) => {
-    indicatorRef.current = el;
+  const bindRegion = useCallback((el: HTMLElement | null) => {
+    regionRef.current = el;
     if (el) {
       el.style.setProperty("--pull-y", "0px");
     }
   }, []);
 
-  return { isPastThreshold, refreshing, handlers, bindIndicator };
+  return { isPastThreshold, refreshing, handlers, bindRegion };
 }

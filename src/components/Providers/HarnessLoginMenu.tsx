@@ -14,12 +14,6 @@ export function loginUnavailableReason(login: HarnessLoginStatus): string | unde
   return 'Not signed in. Sign in from Settings › Launch Configurations.';
 }
 
-/**
- * The login submenu: sits between the Codex harness row and its Launch
- * Configurations when more than one Codex login is configured. Picking a
- * login spawns Codex's defaults with it; its disclosure opens the
- * configurations offered under that login.
- */
 export function HarnessLoginMenu({ option, anchor, keyboard, logins, configurationRows, decorate, onSelect, onClose, onDismiss, onEditingChange }: {
   option: SpawnOption;
   anchor: HTMLElement;
@@ -116,7 +110,7 @@ export function HarnessLoginMenu({ option, anchor, keyboard, logins, configurati
                 {login.email && <span className="block truncate text-text-secondary">{login.email}</span>}
                 {/* The full reason (where to sign in) rides the row's title. */}
                 {unavailable && <span className="block text-text-muted">Not signed in</span>}
-                {login.same_account_as && <span className="block whitespace-normal text-status-warning">Same ChatGPT account as {login.same_account_as}</span>}
+                {login.same_account_as && <span className="block whitespace-normal text-status-warning">Same account as {login.same_account_as}</span>}
                 {limitedLiveStatus && <span className="block text-text-muted">Limited live status</span>}
               </button>
               {!unavailable && <button type="button" tabIndex={-1} aria-label={`${login.label} configurations`}

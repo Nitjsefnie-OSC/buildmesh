@@ -117,14 +117,15 @@ describe('renamed diff-status contrast (#2742)', () => {
   const meta = fileDiffStatusMeta('renamed');
 
   it('mirrors the renamed dark foreground and wash into the mobile and Android tokens', () => {
-    expect(sameColour(cssColour(mobileToken('violet-strong')), cssColour(meta.hex))).toBe(true);
-    expect(sameColour(cssColour(mobileToken('violet-strong-dim')), cssColour(meta.hexBg))).toBe(true);
-    expect(sameColour(androidColour('violetStrong'), cssColour(meta.hex))).toBe(true);
+    const foreground = { ...token('dark', textTokenName(meta.color)), a: 1 };
+    expect(sameColour(cssColour(mobileToken('violet-strong')), foreground)).toBe(true);
+    expect(sameColour(cssColour(mobileToken('violet-strong-dim')), { ...foreground, a: 0.15 })).toBe(true);
+    expect(sameColour(androidColour('violetStrong'), foreground)).toBe(true);
   });
 
   it('clears 4.5:1 on the mobile chip as rendered', () => {
-    const foreground = cssColour(meta.hex);
-    const wash = cssColour(meta.hexBg);
+    const foreground = cssColour(mobileToken('violet-strong'));
+    const wash = cssColour(mobileToken('violet-strong-dim'));
     const background = over(wash, wash.a, token('dark', 'bg-base'));
     const ratio = contrastRatio(foreground, background);
     expect(ratio, `dark mobile renamed badge: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
@@ -132,7 +133,7 @@ describe('renamed diff-status contrast (#2742)', () => {
 
   it.each(['dark', 'light'] as const)('clears 4.5:1 for the theme-aware letter over the matching violet wash in the %s theme', (theme) => {
     const foreground = token(theme, textTokenName(meta.color));
-    const wash = cssColour(meta.hexBg);
+    const wash = cssColour(mobileToken('violet-strong-dim'));
     const background = over(foreground, wash.a, token(theme, 'bg-base'));
     const ratio = contrastRatio(foreground, background);
     expect(ratio, `${theme} renamed badge: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);

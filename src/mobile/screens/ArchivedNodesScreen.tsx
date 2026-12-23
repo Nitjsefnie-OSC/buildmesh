@@ -130,7 +130,7 @@ export default function ArchivedNodesScreen({
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 12 }}>
         {error && (
-          <div style={{ color: "var(--red)", padding: 12, fontSize: textSize(13) }}>
+          <div style={{ color: "var(--red-strong)", padding: 12, fontSize: textSize(13) }}>
             {error}
           </div>
         )}
@@ -149,6 +149,7 @@ export default function ArchivedNodesScreen({
         {filtered.map((s) => {
           const open = selectedId === s.session_id;
           const busy = busyId === s.session_id;
+          const toggle = () => setSelectedId(open ? null : s.session_id);
           // Issue #2332 — provenance is what decides the executor, so it is
           // read once here and drives both the label and whether Resume is
           // offered at all.
@@ -156,25 +157,7 @@ export default function ArchivedNodesScreen({
           return (
             <div
               key={s.session_id}
-              role="button"
-              tabIndex={0}
-              // Issue #1259 — mirror native <button> activation keys for
-              // the role="button" wrapper so keyboard / switch-access users
-              // can actually expand the card (WCAG 2.1.1, 4.1.2).
-              // preventDefault stops Space from scrolling the page between
-              // repeated activations.
-              onClick={() => setSelectedId(open ? null : s.session_id)}
-              onKeyDown={(e) => {
-                // Only respond when the card itself is the focused element.
-                // The nested "Resume node" button handles its own keyboard
-                // activation; without this guard, a bubbled keydown from it
-                // would collapse the card on top of the spawn action.
-                if (e.target !== e.currentTarget) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setSelectedId(open ? null : s.session_id);
-                }
-              }}
+              onClick={toggle}
               data-testid={`node-${s.session_id}`}
               className="card"
               style={{
@@ -182,12 +165,26 @@ export default function ArchivedNodesScreen({
                 borderColor: open ? "var(--border-strong)" : "transparent",
               }}
             >
-              <div
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle();
+                }}
                 style={{
-                  fontSize: textSize(13),
+                  display: "block",
+                  width: "100%",
+                  margin: "0 0 4px",
+                  padding: 0,
+                  background: "none",
+                  border: "none",
                   color: "var(--text)",
+                  font: "inherit",
+                  fontSize: textSize(13),
                   fontWeight: 500,
-                  marginBottom: 4,
+                  textAlign: "left",
+                  cursor: "pointer",
                   overflow: "hidden",
                   ...(open
                     ? { whiteSpace: "pre-wrap" as const, overflowWrap: "anywhere" as const }
@@ -195,7 +192,7 @@ export default function ArchivedNodesScreen({
                 }}
               >
                 {s.first_message?.trim() || "(no first message)"}
-              </div>
+              </button>
               <div
                 style={{
                   display: "flex",

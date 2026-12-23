@@ -36,6 +36,7 @@ programs for you.
 - [Reuse prompts when spawning agents](#reuse-prompts-when-spawning-agents)
 - [Launch Configurations](#launch-configurations)
 - [Use more than one Codex login](#use-more-than-one-codex-login)
+- [Use more than one MiniMax Code login](#use-more-than-one-minimax-code-login)
 - [Settings that matter](#settings-that-matter)
 - [Get help and report a problem](#get-help-and-report-a-problem)
 - [See how many more agents your machine can run](#see-how-many-more-agents-your-machine-can-run)
@@ -246,7 +247,8 @@ keep working normally in other applications.
    same repository and destination. Submitting the same clone again while it
    is running joins the clone in progress instead of starting a second one.
 4. Use the provider control in the sidebar to choose a harness, then create an
-   Agent Node. `Ctrl+T` (`Cmd+T` on macOS) opens the new-node flow.
+   Agent Node. `Ctrl+T` (`Cmd+T` on macOS) starts one in the Mesh you are
+   looking at.
 5. Give the node a focused task. Watch the terminal and the node status; an
    attention badge means the harness reported that it needs input, but the
    terminal remains the authoritative place to inspect the conversation.
@@ -450,10 +452,14 @@ The conversation shows what each node reports:
   See [Images and files in chat](#images-and-files-in-chat).
 - **Pull requests** appear as a card when a node opens one; the card becomes
   a merged card when it merges, with a link to GitHub. Buildmesh checks a
-  Mesh's pull requests shortly after one of its nodes finishes a turn and
-  every ten minutes otherwise, and it reads the repository's recently closed
+  Mesh's pull requests shortly after one of its nodes finishes a turn, and
+  every ten minutes otherwise. It reads the repository's recently closed
   pull requests, so merges from the last three days appear even if Buildmesh
-  was closed when they happened.
+  was closed when they happened. A card already in the chat is updated however
+  long ago its pull request was merged or closed (older plain lines without
+  pull request details only settle when GitHub's recently closed list names
+  them). When a pull request is re-opened, its card shows as open again at the
+  next check, if a node is still on its branch.
 - **Questions** appear as amber cards. When the agent listed its answers,
   choose one to draft it as a reply to that node, then press **Send**;
   otherwise use **Reply** or **Open terminal**. Text in a drafted answer that
@@ -691,8 +697,11 @@ anything, so keeping it open uses no tokens.
 
 ### The timeline
 
-Each row has a time, an icon, the Mesh and node it came from, and what happened.
-The icon says what kind of event it is:
+Each row has a time, the node it came from with its Mesh below (beside it in a
+narrow window), an icon, and what happened. The bar beside the name has the Mesh's colour. When one node
+reports several times in a row, its name is on the first row and the bar carries
+on down. The name appears again after ten minutes, on a new day, and on
+a question or a failure. The icon says what kind of event it is:
 
 | Icon | Event |
 |---|---|
@@ -700,8 +709,10 @@ The icon says what kind of event it is:
 | Tick | A question that has been answered |
 | Red cross | A node or a Circuit Run failed |
 | Green branch | A pull request was merged |
+| Grey branch with an arrow, or with a cross | A pull request was opened, or closed without merging |
+| Circle with a plus, or with a tick | An issue was opened, or closed |
 | Two arrows | A Circuit Run finished or was cancelled |
-| Lines of text | An update: what an agent found, decided or finished |
+| Small dot | An update: what an agent found, decided or finished |
 | Arrow | A message from you |
 | Star | Companion |
 
@@ -716,11 +727,17 @@ belongs to a node that has been closed.
 A long message shows its first lines; select it to read the rest. **Full
 messages** opens all of them.
 
+Issues and pull requests appear for every Mesh whose `origin` is on GitHub,
+whoever opened or closed them, if your GitHub login may list its issues. Each row is placed at the time GitHub recorded and
+links to GitHub. Buildmesh looks when an agent ends a turn in that Mesh, and every ten
+minutes otherwise, so a row can arrive a few minutes late. After a start it
+goes back three days.
+
 A Circuit Run row names the work it ran for, how long it ran and, if it failed
 or was cancelled, the step it stopped at. Its number is in the tooltip.
 
-Use **Needs you**, **Updates**, **Merged**, **Circuits**, **Failed** and
-**Messages** to choose what the timeline shows. You can select more than one;
+Use **Needs you**, **Updates**, **Merged**, **GitHub**, **Circuits**,
+**Failed** and **Messages** to choose what the timeline shows. You can select more than one;
 **All** clears the choice. The list on the right of that row shows one Mesh.
 Relay remembers these choices.
 
@@ -1681,7 +1698,11 @@ saved into the newly selected one.
 - **Branches and worktrees** lists local branches and worktrees per
   repository, selects the merged/orphaned/clean ones for you, and prunes
   remote-tracking references. Deleting asks for confirmation first, naming how
-  many branches and worktrees it will remove.
+  many branches and worktrees it will remove and which of those worktrees hold
+  uncommitted changes or commits on no branch. If a selected worktree cannot be
+  read, nothing is deleted and the message names it; deselect it to delete the
+  rest. A worktree whose branch or folder is already gone can still be deleted,
+  and the confirmation says what could not be checked.
 
 Both views act on the project root, never on a focused node's worktree.
 
@@ -1750,8 +1771,8 @@ Open **Prompts** from the tool picker or search for **Open Prompts**. The
 with that Mesh selected. The canvas spawn dialog offers the same shortcut.
 You can also choose **Prompts** from a Mesh's right-click menu.
 
-Search by title or prompt text. Expand a row to read and copy the complete
-prompt, or use its spawn button immediately. The button shows the target
+Search by title or prompt text. Expand a row to read the complete prompt, or
+use its spawn button immediately. The button shows the target
 Mesh's default agent icon and starts that agent; hover or focus it to reveal
 the agent's name. The adjacent arrow offers the usual agent,
 Launch Configuration and login choices. Every launch creates a fresh agent using the
@@ -1762,8 +1783,8 @@ Plain Terminal cannot receive an initial prompt. If it is your default, choose
 an agent from the arrow menu.
 
 Choose **New prompt**, enter a title and prompt, then **Save prompt**. The row's
-**Actions** menu offers **Duplicate** and, for your saved prompts, **Edit saved
-prompt** and **Delete prompt** with confirmation. Built-ins remain unchanged.
+**Actions** menu offers **Copy prompt**, **Duplicate** and, for your saved
+prompts, **Edit saved prompt** and **Delete prompt** with confirmation. Built-ins remain unchanged.
 Saved prompts are shared across Meshes in this Buildmesh profile and survive
 restarts. You can browse and create prompts without a selected Mesh. With one
 Mesh, it becomes the launch target automatically; with several, Prompts reuses
@@ -1962,6 +1983,48 @@ To remove a login, choose **Remove**. Configurations pinned to it fall back to
 the login picked in the spawn menu. Its folder stays on disk, so adding a login
 with the same name later reuses its sign-in; delete the folder yourself to
 discard it.
+
+## Use more than one MiniMax Code login
+
+If you have more than one MiniMax account, you can sign MiniMax Code in to each
+one and run agents on both at the same time.
+
+1. Open **Settings → Launch Configurations → MiniMax Code logins**, type a name
+   (for example `Work`) and choose **Add login**. Buildmesh creates a separate
+   MiniMax folder for it under `~/.minimax-accounts/` and copies your global
+   `AGENTS.md` into it once. It does not copy `config.yaml` or `mcp.json`, because
+   those can hold your other account's API keys. Set up custom providers and MCP
+   servers again in the new login if you need them.
+2. Choose **Sign in**. Your browser opens on whichever MiniMax account it is
+   already signed in to, so switch accounts there first, or open the link shown
+   under the login in a private window. MiniMax Code decides whether to use the
+   Global or the China site.
+
+With more than one login, hovering **MiniMax Code** in a spawn menu shows a login
+submenu. Choosing a login, pinning one in a Launch Configuration, resuming and
+removing work as they do for [Codex logins](#use-more-than-one-codex-login).
+
+To use another account alongside the ones you have, add another login; the
+existing logins stay signed in. **Switch account** is for replacing the account in
+one login. It signs that login out first, so agents running on it lose access
+until you finish signing in, and Buildmesh asks before it continues. Agents on
+your other logins are not affected.
+
+MiniMax Code does not record an email or plan, so a login shows only its name and
+whether it is signed in. A login that uses only an API key shows as not signed
+in.
+
+With more than one login, the **Usage** tab shows one MiniMax meter per signed-in
+login, labelled with its name. The **Default** meter then replaces the one for
+your MiniMax API key, which stays, labelled **API key**, while the default login
+has no current usage to show. Buildmesh never renews a sign-in itself, so a login you have
+not used for a while shows its last known usage, or says its sign-in has expired
+when there is none. Start MiniMax Code with that login to renew it.
+
+Logins apply to native launches. A Mesh opened from a WSL path keeps the WSL
+MiniMax login, and a launch that asks for another login there is refused. When an
+additional login is used, Buildmesh removes inherited `MINIMAX_API_KEY`,
+`MINIMAX_CN_API_KEY` and `MAVIS_ACCESS_TOKEN` variables from the process.
 
 ## Settings that matter
 
@@ -2357,7 +2420,8 @@ plus **Build** and **Run** when the effective root commands are configured. Thes
 actions create a fresh Terminal node at the Mesh root even when the Mesh normally
 uses worktrees. Project Settings can also hold up to ten custom one-line commands;
 each appears in the menu in creation order and opens the same kind of interactive
-terminal with that command submitted. Command output and exit status stay in the
+terminal with that command submitted, unless it is a
+[web page](#open-web-pages-in-buildmesh). Command output and exit status stay in the
 terminal. Choose **Manage commands…** from the menu to edit the list.
 
 ## Open web pages in Buildmesh
@@ -2386,9 +2450,10 @@ links Buildmesh recognises, such as OAuth and device-code addresses.
 **Commands.** A custom mesh command can be a web address or an HTML file in
 the Mesh folder instead of a shell command, for example
 `http://localhost:3000` or `docs/index.html`. The whole command must be the
-address, and a file path cannot contain spaces. Choosing it opens a Terminal
-node with the page in front; choosing it again returns to that node. This does
-not depend on **Open links in**.
+address, and a file path cannot contain spaces. Choosing it opens a node
+that holds only the page, with no terminal; choosing it again returns to that
+node. Close the node to close the page. This does not depend on **Open links
+in**.
 
 Pages use the web engine built into your system: Chromium (WebView2) on
 Windows and Safari's engine on macOS. They keep their own sign-ins, separate

@@ -3,8 +3,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::models::{RelayCategory, RelayMessage, RoomEvent, RoomMessage};
 
 use super::mesh_room::{
-    parse_enum, row_message, to_json, CircuitRunWork, CIRCUIT_RUN_LAST_STEP, CIRCUIT_RUN_WORK,
-    CIRCUIT_RUN_WORK_NODE,
+    from_json, parse_enum, row_message, to_json, CircuitRunWork, CIRCUIT_RUN_LAST_STEP,
+    CIRCUIT_RUN_WORK, CIRCUIT_RUN_WORK_NODE,
 };
 use super::{read_conn, write_conn, SqlResult};
 
@@ -42,7 +42,8 @@ pub(crate) const RELAY_DDL: &str = "
         request_key TEXT,
         pr TEXT,
         circuit TEXT,
-        action TEXT
+        action TEXT,
+        issue TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_relay_messages_at
         ON relay_messages(at, id);
@@ -56,7 +57,7 @@ pub(crate) const RELAY_DDL: &str = "
 
 const COLUMNS: &str = "message_id, author, kind, text, at, node_id, recipient, recipient_node_id,
     receipt, event, status, choices, request_key, pr, circuit, action,
-    id, category, mesh_id, source_message_id, resolved_at";
+    id, category, mesh_id, source_message_id, resolved_at, issue";
 
 pub fn mesh_scope(mesh_id: i64) -> String {
     format!("mesh/{mesh_id}")
@@ -71,6 +72,7 @@ fn row_relay(row: &rusqlite::Row<'_>) -> rusqlite::Result<RelayMessage> {
         mesh_id: row.get(18)?,
         source_message_id: row.get(19)?,
         resolved_at: row.get(20)?,
+        issue: from_json(21, row.get(21)?)?,
     })
 }
 
@@ -80,8 +82,8 @@ fn insert_inner(conn: &Connection, entry: &RelayMessage) -> SqlResult<i64> {
         "INSERT INTO relay_messages (
             message_id, category, mesh_id, source_message_id, resolved_at,
             author, kind, text, at, node_id, recipient, recipient_node_id, receipt,
-            event, status, choices, request_key, pr, circuit, action
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+            event, status, choices, request_key, pr, circuit, action, issue
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             message.id,
             entry.category.as_str(),
@@ -103,6 +105,7 @@ fn insert_inner(conn: &Connection, entry: &RelayMessage) -> SqlResult<i64> {
             to_json(&message.pr)?,
             to_json(&message.circuit)?,
             to_json(&message.action)?,
+            to_json(&entry.issue)?,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -126,7 +129,8 @@ pub(crate) fn record_relay_message_inner(
     if let Some(known) = &known {
         let unchanged = known.message == entry.message
             && known.category == entry.category
-            && known.resolved_at == entry.resolved_at;
+            && known.resolved_at == entry.resolved_at
+            && known.issue == entry.issue;
         if !replace || unchanged {
             tx.commit()?;
             return Ok(None);

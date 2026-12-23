@@ -80,7 +80,7 @@ export default function DiffScreen({
         }}
       >
         {error && (
-          <div style={{ color: "var(--red)", padding: 16, fontSize: textSize(13) }}>
+          <div style={{ color: "var(--red-strong)", padding: 16, fontSize: textSize(13) }}>
             {error}{" "}
             <button
               type="button"
@@ -90,7 +90,7 @@ export default function DiffScreen({
                 setRetryNonce((n) => n + 1);
               }}
               style={{
-                color: "var(--accent)",
+                color: "var(--accent-strong)",
                 background: "none",
                 border: "none",
                 padding: 0,
@@ -136,7 +136,7 @@ function DiffBody({
           onClick={onLoadLarge}
           style={{
             marginTop: 12,
-            color: "var(--accent)",
+            color: "var(--accent-strong)",
             background: "none",
             border: "1px solid var(--border)",
             borderRadius: 8,
@@ -220,7 +220,7 @@ function Hunk({ hunk }: { hunk: DiffHunk }) {
       <div
         data-testid="hunk-header"
         style={{
-          color: "var(--accent)",
+          color: "var(--accent-strong)",
           background: "var(--accent-glow)",
           padding: "3px 8px",
           fontSize: textSize(11),
@@ -242,9 +242,9 @@ function Hunk({ hunk }: { hunk: DiffHunk }) {
           l.line_type === "add" ? "+" : l.line_type === "remove" ? "-" : " ";
         const prefixColor =
           l.line_type === "add"
-            ? "var(--green)"
+            ? "var(--green-strong)"
             : l.line_type === "remove"
-            ? "var(--red)"
+            ? "var(--red-strong)"
             : "var(--text-faint)";
         return (
           <div

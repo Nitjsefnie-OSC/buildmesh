@@ -416,6 +416,39 @@ describe("NodeList", () => {
     expect(onOpenNode.mock.calls[0][0].id).toBe(3);
   });
 
+  it("shows a permission request whole and keeps other requests to two lines", async () => {
+    mockApi([
+      waitingNode(3),
+      waitingNode(4, { kind: "question_requested", message: "Staging or production?" }),
+      makeNode(5, "awaiting_input"),
+    ]);
+
+    render(
+      <NodeList
+        onOpenNode={noop}
+        onOpenAgentNodes={noop}
+        onOpenIssues={noop}
+        onOffline={noop}
+        onAuthFailed={noop}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("attention-deck")).toBeTruthy();
+    });
+
+    const question = screen.getByTestId("attn-prompt-4").style;
+    expect(question.webkitLineClamp).toBe("2");
+    expect(question.overflow).toBe("hidden");
+    const unknown = screen.getByTestId("attn-prompt-5").style;
+    expect(unknown.webkitLineClamp).toBe("2");
+    expect(unknown.overflow).toBe("hidden");
+
+    const permission = screen.getByTestId("attn-prompt-3").style;
+    expect(permission.webkitLineClamp).toBe("");
+    expect(permission.overflow).toBe("");
+  });
+
   it("offers an open-to-answer action and no yes/no chips for a question (issue #1966)", async () => {
     mockApi([
       waitingNode(3, {
@@ -1366,8 +1399,8 @@ describe("NodeList", () => {
     const glyph = row1.firstElementChild as HTMLElement;
     expect(glyph.getAttribute("data-testid")).toBe("status-glyph");
     expect(glyph.getAttribute("data-shape")).toBe("solid"); // running
-    expect(glyph.style.color).toBe(hexToRgbString("#00d4ff"));
-    expect(screen.getByTestId("node-status-1").style.color).toBe(hexToRgbString("#00d4ff"));
+    expect(glyph.style.color).toBe("var(--accent)");
+    expect(screen.getByTestId("node-status-1").style.color).toBe("var(--accent-strong)");
     // Issue #1377: the awaiting-input node renders as a triage-deck card
     expect(screen.getByTestId("attn-card-3")).toBeTruthy();
   });

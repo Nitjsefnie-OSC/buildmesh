@@ -56,7 +56,7 @@ export function IssueTags({ meshId, issue, onChange, onError, onAuthFailed }: {
     .sort((a, b) => Number(!!watched(b)) - Number(!!watched(a)) || a.localeCompare(b));
   return <div onClick={e => e.stopPropagation()} style={{ minWidth: 0 }}>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      {issue.labels.map(label => <span key={label} style={{ fontSize: textSize(11), color: watched(label) ? 'var(--accent)' : 'var(--text-dim)', background: 'var(--surface-2)', padding: '2px 6px', borderRadius: 4, overflowWrap: 'anywhere', maxWidth: '100%' }}>{label}</span>)}
+      {issue.labels.map(label => <span key={label} style={{ fontSize: textSize(11), color: watched(label) ? 'var(--accent-strong)' : 'var(--text-dim)', background: 'var(--surface-2)', padding: '2px 6px', borderRadius: 4, overflowWrap: 'anywhere', maxWidth: '100%' }}>{label}</span>)}
       <button className="btn-ghost" aria-label={`Edit tags for issue #${issue.number}`} aria-expanded={open} disabled={busy} onClick={() => setOpen(value => !value)}>Edit tags</button>
     </div>
     {open && <div role="group" aria-label={`Tags for issue #${issue.number}`} style={{ marginTop: 8 }}>
@@ -66,12 +66,12 @@ export function IssueTags({ meshId, issue, onChange, onError, onAuthFailed }: {
       {catalog && <div style={{ maxHeight: 240, overflowY: 'auto' }}>
         {choices.map(label => <label key={label} style={{ display: 'flex', gap: 10, padding: '12px 0', overflowWrap: 'anywhere', alignItems: 'start' }}>
           <input type="checkbox" checked={issue.labels.some(value => value.toLowerCase() === label.toLowerCase())} disabled={busy} onChange={e => void toggle(label, e.target.checked)} />
-          <span style={{ minWidth: 0 }}>{label}{watched(label) && <small style={{ display: 'block', color: 'var(--accent)' }}>Autopilot: {watched(label)!.join(', ')}. Eligible for pickup on the next poll; dependencies and existing runs still apply.</small>}</span>
+          <span style={{ minWidth: 0 }}>{label}{watched(label) && <small style={{ display: 'block', color: 'var(--accent-strong)' }}>Autopilot: {watched(label)!.join(', ')}. Eligible for pickup on the next poll; dependencies and existing runs still apply.</small>}</span>
         </label>)}
         {choices.length === 0 && <p>{search ? 'No matching tags' : 'No repository labels'}</p>}
       </div>}
       {busy && <p role="status">Saving tags…</p>}
-      {writeError && <p role="alert" style={{ color: 'var(--red)' }}>{writeError}</p>}
+      {writeError && <p role="alert" style={{ color: 'var(--red-strong)' }}>{writeError}</p>}
     </div>}
   </div>;
 }

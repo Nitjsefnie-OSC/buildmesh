@@ -323,7 +323,7 @@ export function GitPullRequestsTab() {
   // Mirror of GitIssuesTab's hook call; both tabs share the same
   // per-mesh cache so the IPC is deduped when the user toggles
   // between the two probes on the same mesh.
-  const { url: githubUrl } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
+  const { url: githubUrl, noGitHubRemote } = useMeshGitHubUrl(activeMeshId, activeMeshPath);
   const pullsListUrl = githubUrl ? `${githubUrl}/pulls` : '';
 
   // Client-side filter over the loaded list. Matches title, body, and
@@ -609,6 +609,11 @@ export function GitPullRequestsTab() {
           <LoadingState label="Loading pull requests..." />
         ) : error ? (
           <ErrorState title="Failed to load pull requests" detail={error} />
+        ) : prs.length === 0 && noGitHubRemote ? (
+          <EmptyState
+            label="No GitHub remote"
+            hint="Pull requests need a repository whose origin remote is on GitHub."
+          />
         ) : filteredPrs.length === 0 ? (
           <EmptyState
             label={prs.length === 0 ? `No ${stateFilter} pull requests` : 'No matches'}

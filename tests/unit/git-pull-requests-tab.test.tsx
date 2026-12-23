@@ -425,6 +425,17 @@ describe('GitPullRequestsTab', () => {
     expect(screen.queryByRole('button', { name: 'Load older pull requests' })).toBeNull();
   });
 
+  it('says the mesh has no GitHub remote instead of claiming it has no PRs', async () => {
+    mockBackend({ open: [] });
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'get_github_url_for_mesh' ? Promise.resolve(null) : backend(cmd, args));
+    render(<GitPullRequestsTab />);
+
+    expect(await screen.findByText('No GitHub remote')).toBeTruthy();
+    expect(screen.queryByText('No open pull requests')).toBeNull();
+  });
+
   it('shows a friendly empty state per filter when there are no PRs', async () => {
     mockBackend({ open: [] });
     render(<GitPullRequestsTab />);

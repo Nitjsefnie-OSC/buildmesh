@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   addHarnessLogin,
   cancelHarnessLoginSignIn,
@@ -13,17 +13,16 @@ import { publishHarnessLogins } from '../../hooks/useHarnessLogins';
 import { SettingsSection } from './SettingsRow';
 import { SafeLink } from '../shared/SafeLink';
 
-/** The login commands, injectable so tests drive the section without IPC. */
-export interface CodexLoginsApi {
+export interface HarnessLoginsApi {
   list: () => Promise<HarnessLoginStatus[]>;
-  add: (label: string) => Promise<unknown>;
+  add: (harnessId: string, label: string) => Promise<unknown>;
   rename: (id: string, label: string) => Promise<unknown>;
   remove: (id: string) => Promise<void>;
-  startSignIn: (id: string) => Promise<unknown>;
-  cancelSignIn: (id: string) => Promise<void>;
+  startSignIn: (harnessId: string, id: string) => Promise<unknown>;
+  cancelSignIn: (harnessId: string, id: string) => Promise<void>;
 }
 
-const defaultApi: CodexLoginsApi = {
+const defaultApi: HarnessLoginsApi = {
   list: listHarnessLogins,
   add: addHarnessLogin,
   rename: renameHarnessLogin,
@@ -32,7 +31,6 @@ const defaultApi: CodexLoginsApi = {
   cancelSignIn: cancelHarnessLoginSignIn,
 };
 
-/** How often the list is re-read while `codex login` waits for the browser. */
 export const SIGN_IN_POLL_MS = 2000;
 
 const secondaryButton = 'px-2.5 py-1 border border-border-strong text-text-secondary text-meta rounded-md hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50';
@@ -45,22 +43,49 @@ function statusLine(login: HarnessLoginStatus): string {
   return login.plan ? `${who} · ${login.plan}` : who;
 }
 
-/**
- * Settings › Launch Configurations › Codex logins: add, rename, remove and sign in to
- * additional ChatGPT accounts for Codex. Each login has its own Codex folder;
- * with more than one, the spawn menu asks which to launch with and Usage
- * shows a meter per login.
- */
-export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi }) {
+interface LoginHarnessCopy {
+  id: string;
+  name: string;
+  description: ReactNode;
+  signInHint: string;
+  switchWarning?: string;
+}
+
+const LOGIN_HARNESSES: LoginHarnessCopy[] = [
+  {
+    id: 'codex',
+    name: 'Codex',
+    description: <>
+      Sign Codex in to more than one ChatGPT account. Each login keeps its own
+      Codex folder (sign-in, settings and sessions). With more than one login,
+      the spawn menu asks which login to launch with and the Usage tab shows a
+      meter per login. Logins apply to native Windows launches; WSL launches
+      keep their own default login.
+    </>,
+    signInHint: 'Signing in opens your browser on whichever ChatGPT account it is already signed in to. Switch accounts there first, or open the sign-in link in a private window.',
+  },
+  {
+    id: 'mcode',
+    name: 'MiniMax Code',
+    description: <>
+      Sign MiniMax Code in to more than one MiniMax account. Each login keeps its
+      own MiniMax folder (sign-in, settings and sessions). With more than one
+      login, the spawn menu asks which login to launch with and the Usage tab
+      shows a meter per login. Logins apply to native launches; WSL launches
+      keep their own default login.
+    </>,
+    signInHint: 'Signing in opens your browser on whichever MiniMax account it is already signed in to. Switch accounts there first, or open the sign-in link in a private window.',
+    switchWarning: 'To use both accounts at the same time, add another login instead. Switching replaces the account in this login only: MiniMax Code signs out of it first, so agents running on this login lose access until you finish signing in. Other logins are not affected.',
+  },
+];
+
+const loginKey = (login: HarnessLoginStatus) => `${login.harness_id}/${login.id}`;
+
+export function HarnessLoginsSection({ harnessIds, api = defaultApi }: { harnessIds: string[]; api?: HarnessLoginsApi }) {
   const [logins, setLogins] = useState<HarnessLoginStatus[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ harnessId: string | null; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
   const mounted = useRef(true);
-  // Set on every mount: StrictMode runs the cleanup once and mounts again.
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -72,14 +97,15 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
       const list = Array.isArray(reply) ? reply as HarnessLoginStatus[] : [];
       if (!mounted.current) return;
       setLogins(list);
-      // The spawn menu reads the same list; hand it the fresh sign-in state.
       publishHarnessLogins(list);
     } catch (e) {
-      if (mounted.current) setError(formatError(e));
+      if (mounted.current) setError({ harnessId: null, message: formatError(e) });
     }
   }, [api]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  const shown = LOGIN_HARNESSES.filter((harness) => harnessIds.includes(harness.id));
+  const offered = shown.length > 0;
+  useEffect(() => { if (offered) void refresh(); }, [offered, refresh]);
 
   const signingIn = logins?.some((login) => login.sign_in?.running) ?? false;
   useEffect(() => {
@@ -88,55 +114,88 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
     return () => window.clearInterval(timer);
   }, [signingIn, refresh]);
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (harnessId: string, action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     try {
       await action();
       await refresh();
     } catch (e) {
-      if (mounted.current) setError(formatError(e));
+      if (mounted.current) setError({ harnessId, message: formatError(e) });
     } finally {
       if (mounted.current) setBusy(false);
     }
   };
 
+  return <>
+    {shown.map((harness) => (
+      <LoginHarnessSection
+        key={harness.id}
+        harness={harness}
+        logins={logins?.filter((login) => login.harness_id === harness.id) ?? null}
+        error={error && (error.harnessId ?? shown[0].id) === harness.id ? error.message : null}
+        failed={error !== null && logins === null}
+        busy={busy}
+        signingIn={signingIn}
+        api={api}
+        run={(action) => run(harness.id, action)}
+      />
+    ))}
+  </>;
+}
+
+function LoginHarnessSection({ harness, logins, error, failed, busy, signingIn, api, run }: {
+  harness: LoginHarnessCopy;
+  logins: HarnessLoginStatus[] | null;
+  error: string | null;
+  failed: boolean;
+  busy: boolean;
+  signingIn: boolean;
+  api: HarnessLoginsApi;
+  run: (action: () => Promise<unknown>) => Promise<void>;
+}) {
+  const [newLabel, setNewLabel] = useState('');
+  const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [confirmSwitch, setConfirmSwitch] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const newLabelInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const copy = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
       setCopied(url);
+      setCopyError(null);
       window.setTimeout(() => { if (mounted.current) setCopied(null); }, 2000);
     } catch (e) {
-      setError(formatError(e));
+      setCopyError(formatError(e));
     }
   };
 
   return (
     <SettingsSection
-      title="Codex logins"
-      testId="codex-logins"
-      description={
-        <>
-          Sign Codex in to more than one ChatGPT account. Each login keeps its own
-          Codex folder (sign-in, settings and sessions). With more than one login,
-          the spawn menu asks which login to launch with and the Usage tab shows a
-          meter per login. Logins apply to native Windows launches; WSL launches
-          keep their own default login.
-        </>
-      }
+      title={`${harness.name} logins`}
+      testId={`${harness.id}-logins`}
+      description={harness.description}
     >
       <p className="mb-3 text-meta text-text-muted">
-        Signing in opens your browser on whichever ChatGPT account it is already signed in to.
-        Switch accounts there first, or open the sign-in link in a private window.
+        {harness.signInHint}
       </p>
-      {logins === null && !error && <p className="text-meta text-text-muted">Loading logins…</p>}
+      {logins === null && !failed && <p className="text-meta text-text-muted">Loading logins…</p>}
       {logins && (
-        <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle" aria-label="Codex logins">
+        <ul className="divide-y divide-border-subtle rounded-md border border-border-subtle" aria-label={`${harness.name} logins`}>
           {logins.map((login) => {
             const signIn = login.sign_in;
             const isRenaming = renaming?.id === login.id;
+            const switches = login.signed_in && harness.switchWarning !== undefined;
             return (
-              <li key={login.id} className="px-3 py-2.5" data-login-id={login.id}>
+              <li key={loginKey(login)} className="px-3 py-2.5" data-login-id={login.id}>
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
                     {isRenaming ? (
@@ -157,7 +216,7 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
                     <p className="truncate text-micro text-text-muted" title={login.home}>{login.home}</p>
                     {login.same_account_as && (
                       <p role="note" className="text-meta text-status-warning">
-                        Signed in to the same ChatGPT account as {login.same_account_as}. Sign in again with the other account.
+                        Signed in to the same {harness.id === 'codex' ? 'ChatGPT' : 'MiniMax'} account as {login.same_account_as}. {switches ? 'Switch account on one of them to use the other.' : 'Sign in again with the other account.'}
                       </p>
                     )}
                   </div>
@@ -165,11 +224,14 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
                     <div className="flex shrink-0 gap-2">
                       {signIn?.running ? (
                         <button type="button" className={secondaryButton} disabled={busy}
-                          onClick={() => void run(() => api.cancelSignIn(login.id))}>Cancel sign-in</button>
+                          onClick={() => void run(() => api.cancelSignIn(harness.id, login.id))}>Cancel sign-in</button>
                       ) : (
-                        <button type="button" className={primaryButton} disabled={busy || signingIn}
-                          onClick={() => void run(() => api.startSignIn(login.id))}>
-                          {login.signed_in ? 'Sign in again' : 'Sign in'}
+                        <button type="button" className={switches ? secondaryButton : primaryButton} disabled={busy || signingIn}
+                          onClick={() => {
+                            if (switches) setConfirmSwitch(login.id);
+                            else void run(() => api.startSignIn(harness.id, login.id));
+                          }}>
+                          {switches ? 'Switch account' : login.signed_in ? 'Sign in again' : 'Sign in'}
                         </button>
                       )}
                       {!login.is_default && <>
@@ -193,16 +255,32 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
                           </button>
                         </div>
                       </>
-                    ) : 'Starting codex login…'}
+                    ) : `Starting ${harness.id} login…`}
                   </div>
                 )}
                 {signIn && !signIn.running && signIn.error && (
-                  // The backend keeps a finished sign-in until it is dismissed
-                  // or another sign-in starts, so the error stays until then.
                   <div role="alert" className="mt-2 flex items-start gap-2 text-meta text-status-error">
                     <p className="min-w-0 flex-1">{signIn.error}</p>
                     <button type="button" className={secondaryButton} disabled={busy}
-                      onClick={() => void run(() => api.cancelSignIn(login.id))}>Dismiss</button>
+                      onClick={() => void run(() => api.cancelSignIn(harness.id, login.id))}>Dismiss</button>
+                  </div>
+                )}
+                {confirmSwitch === login.id && (
+                  <div className="mt-2 rounded-md border border-border-subtle px-2.5 py-2 text-meta text-text-secondary" role="group" aria-label={`Switch account for ${login.label}`}>
+                    {harness.switchWarning}
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" className={primaryButton}
+                        onClick={() => {
+                          setConfirmSwitch(null);
+                          newLabelInput.current?.focus();
+                        }}>Add another login</button>
+                      <button type="button" className={secondaryButton} disabled={busy || signingIn}
+                        onClick={() => {
+                          setConfirmSwitch(null);
+                          void run(() => api.startSignIn(harness.id, login.id));
+                        }}>Sign out and switch</button>
+                      <button type="button" className={secondaryButton} onClick={() => setConfirmSwitch(null)}>Cancel</button>
+                    </div>
                   </div>
                 )}
                 {confirmRemove === login.id && (
@@ -223,13 +301,13 @@ export function CodexLoginsSection({ api = defaultApi }: { api?: CodexLoginsApi 
       <form className="mt-3 flex gap-2" onSubmit={(e) => {
         e.preventDefault();
         const label = newLabel;
-        void run(async () => { await api.add(label); setNewLabel(''); });
+        void run(async () => { await api.add(harness.id, label); setNewLabel(''); });
       }}>
-        <input aria-label="New login name" placeholder="Login name, e.g. Work" className={inputClass} maxLength={40}
+        <input ref={newLabelInput} aria-label={`New ${harness.name} login name`} placeholder="Login name, e.g. Work" className={inputClass} maxLength={40}
           value={newLabel} onChange={(e) => setNewLabel(e.target.value)} />
         <button type="submit" className={secondaryButton} disabled={busy || !newLabel.trim()}>Add login</button>
       </form>
-      {error && <p role="alert" className="mt-2 text-meta text-status-error">{error}</p>}
+      {(error ?? copyError) && <p role="alert" className="mt-2 text-meta text-status-error">{error ?? copyError}</p>}
     </SettingsSection>
   );
 }

@@ -30,7 +30,6 @@ pub struct SpawnConfiguration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub resolved: Option<super::launch_configurations::ResolvedLaunchPlan>,
-    /// Harness Login this configuration always launches with (Codex only).
     /// Absent means the login picked in the spawn menu, else the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -93,12 +92,10 @@ pub fn validate(mut value: SpawnConfiguration) -> Result<SpawnConfiguration, Str
     value.login_id =
         super::harness_logins::normalize_login_id(value.login_id.as_deref()).map(str::to_string);
     if value.login_id.is_some() {
-        if !super::harness_logins::supports_logins(option.harness_id()) {
-            return Err("Only Codex configurations can choose a login".into());
-        }
+        super::harness_logins::require_login_harness(option.harness_id())?;
         if option.is_proxied() {
             return Err(
-                "A Provider Route signs in with its own key; choose a login only for native Codex"
+                "A Provider Route signs in with its own key; choose a login only for a native launch"
                     .into(),
             );
         }

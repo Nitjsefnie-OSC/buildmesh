@@ -446,7 +446,8 @@ CREATE TABLE relay_messages (
         request_key TEXT,
         pr TEXT,
         circuit TEXT,
-        action TEXT
+        action TEXT,
+        issue TEXT
     )
 
 table:relay_read_cursors

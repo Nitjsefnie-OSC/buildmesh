@@ -14,7 +14,7 @@ export function AttentionDeck({ attentionNodes, meshes, circuitRuns, providers, 
                   data-testid="attention-section"
                   style={{ marginBottom: 8 }}
                 >
-                  <SectionHeading color="var(--amber)">
+                  <SectionHeading color="var(--amber-strong)">
                     Waiting for input
                   </SectionHeading>
                   <div

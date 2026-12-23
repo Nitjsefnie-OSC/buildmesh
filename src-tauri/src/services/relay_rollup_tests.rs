@@ -466,6 +466,7 @@ fn the_companion_baseline_names_the_fleet_and_stays_inside_its_size_limit() {
         mesh_id: Some(mesh.id),
         source_message_id: None,
         resolved_at: None,
+        issue: None,
         message: said("m/1/pr-merged/12", NOW, "Merged #12"),
     };
     let digest = digest_of(

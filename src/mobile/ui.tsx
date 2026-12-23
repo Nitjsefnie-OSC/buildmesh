@@ -141,6 +141,19 @@ export function Sheet({
 
 export type MobileDestination = "agents" | "capture" | "usage";
 
+function publishNavHeight(nav: HTMLElement | null) {
+  if (!nav || typeof ResizeObserver === "undefined") return undefined;
+  const { style } = document.documentElement;
+  const observer = new ResizeObserver(() =>
+    style.setProperty("--mobile-nav-height", `${nav.offsetHeight}px`),
+  );
+  observer.observe(nav, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    style.removeProperty("--mobile-nav-height");
+  };
+}
+
 export function MobileNav({
   current,
   disabled,
@@ -158,7 +171,7 @@ export function MobileNav({
     { id: "usage", label: "Usage", icon: <UsageIcon size={22} /> },
   ];
   return (
-    <nav className="mobile-nav" aria-label="Main navigation">
+    <nav ref={publishNavHeight} className="mobile-nav" aria-label="Main navigation">
       {destinations.map((destination) => (
         <button
           key={destination.id}

@@ -144,19 +144,32 @@ pub(super) struct SemanticTurn {
 }
 
 const MAX_SEMANTIC_DESCRIPTION: usize = 240;
+const MAX_PERMISSION_DESCRIPTION: usize = 4_000;
 
 pub(super) fn clean_description(value: &str) -> Option<String> {
+    clip_description(value, MAX_SEMANTIC_DESCRIPTION, |_| "…".into())
+}
+
+fn clean_permission_description(value: &str) -> Option<String> {
+    clip_description(value, MAX_PERMISSION_DESCRIPTION, |omitted| {
+        format!("… [cut short: {omitted} more characters]")
+    })
+}
+
+fn clip_description(
+    value: &str,
+    limit: usize,
+    cut_notice: impl FnOnce(usize) -> String,
+) -> Option<String> {
     let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
     if normalized.is_empty() {
         return None;
     }
-    let mut chars = normalized.chars();
-    let clipped: String = chars.by_ref().take(MAX_SEMANTIC_DESCRIPTION).collect();
-    Some(if chars.next().is_some() {
-        format!("{clipped}…")
-    } else {
-        clipped
-    })
+    let Some((end, _)) = normalized.char_indices().nth(limit) else {
+        return Some(normalized);
+    };
+    let (kept, omitted) = normalized.split_at(end);
+    Some(format!("{kept}{}", cut_notice(omitted.chars().count())))
 }
 
 /// The answer choices a structured question request offered (issue #1966).
@@ -232,7 +245,7 @@ pub(super) fn semantic_turn(payload: &HookPayload) -> Option<SemanticTurn> {
         if let Some(command) = command {
             return Some(SemanticTurn {
                 kind: SemanticTurnKind::CommandConfirmation,
-                description: clean_description(&format!("Run: {}", command.trim()))?,
+                description: clean_permission_description(&format!("Run: {}", command.trim()))?,
             });
         }
 
@@ -259,7 +272,7 @@ pub(super) fn semantic_turn(payload: &HookPayload) -> Option<SemanticTurn> {
         };
         return Some(SemanticTurn {
             kind: SemanticTurnKind::PermissionRequest,
-            description: clean_description(&description)?,
+            description: clean_permission_description(&description)?,
         });
     }
 

@@ -372,19 +372,10 @@ export function nodeInputRequest(
 // all read from this single source of truth.
 
 export interface FileDiffStatusMeta {
-  letter: string;
+  letter: 'A' | 'M' | 'D' | 'R' | '?';
   label: string;
   /** Tailwind text colour token for the badge. */
   color: string;
-  /** Literal hex mirror of `color` (the `--color-accent-*` /
-      `--color-text-muted` tokens in src/App.css) for surfaces that render
-      inline styles instead of Tailwind — the mobile diff badge reads these
-      so both platforms share the one vocabulary. */
-  hex: string;
-  /** Translucent chip fill for the same badge: the canonical 15% accent
-      wash (see DIFF_LINE_BG in components/Diff/Diff.tsx), or a solid
-      surface for the hue-less untracked state. */
-  hexBg: string;
 }
 
 // Mirrors `FileDiffStatus` in `lib/tauri.ts` (which is the hand-typed
@@ -392,11 +383,11 @@ export interface FileDiffStatusMeta {
 // — see ADR-0009). Unknown statuses fall back to the `modified` row so a
 // drifted vocabulary doesn't render blank badges.
 const FILE_DIFF_STATUS_META: Record<FileDiffStatus, FileDiffStatusMeta> = {
-  added: { letter: 'A', label: 'Added', color: 'text-accent-green', hex: '#22c55e', hexBg: 'rgba(34, 197, 94, 0.15)' },
-  modified: { letter: 'M', label: 'Modified', color: 'text-accent-amber', hex: '#f59e0b', hexBg: 'rgba(245, 158, 11, 0.15)' },
-  deleted: { letter: 'D', label: 'Deleted', color: 'text-accent-red', hex: '#ef4444', hexBg: 'rgba(239, 68, 68, 0.15)' },
-  renamed: { letter: 'R', label: 'Renamed', color: 'text-accent-violet-strong', hex: '#c4b5fd', hexBg: 'rgba(196, 181, 253, 0.15)' },
-  untracked: { letter: '?', label: 'Untracked', color: 'text-text-muted', hex: '#8690a0', hexBg: '#21212a' },
+  added: { letter: 'A', label: 'Added', color: 'text-accent-green' },
+  modified: { letter: 'M', label: 'Modified', color: 'text-accent-amber' },
+  deleted: { letter: 'D', label: 'Deleted', color: 'text-accent-red' },
+  renamed: { letter: 'R', label: 'Renamed', color: 'text-accent-violet-strong' },
+  untracked: { letter: '?', label: 'Untracked', color: 'text-text-muted' },
 };
 
 export function fileDiffStatusMeta(status: string): FileDiffStatusMeta {

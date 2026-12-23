@@ -291,7 +291,12 @@ function App() {
 
   useEffect(() => {
     const unlisten = listen<ResumeFailedPayload>('resume-failed', (event) => {
-      addToast('Resume', `Node ${event.payload.node_id}: ${event.payload.error}`, 'warning');
+      const { node_id: nodeId, error } = event.payload;
+      const store = useAgentNodeStore.getState();
+      const node = store.nodesById[nodeId];
+      const name = node?.name ?? `Node ${nodeId}`;
+      if (!node || node.status === 'error') store.setNodeError(nodeId, error);
+      addToast(name, error, 'warning');
     });
     return () => { unlisten.then((fn) => fn()); };
   }, []);
@@ -517,7 +522,7 @@ function App() {
           aria-live=polite) so screen readers announce it on arrival without
           moving focus — the container itself stays silent to avoid double
           announcements. */}
-      <div data-native-occluder className="fixed bottom-32 right-4 flex flex-col gap-2 z-50">
+      <div data-native-occluder className="fixed bottom-32 right-4 flex flex-col gap-2 z-[45]">
         {/* Issue #2795 — the clone activity entry sits above the toasts
             because it does not expire: it is the durable place a background
             clone stays visible, and the route back to its progress. */}
@@ -539,7 +544,7 @@ function App() {
                   className="block w-full text-left cursor-pointer rounded-md hover:bg-bg-card-hover focus-visible:outline-2 focus-visible:outline-accent-cyan"
                   onOpen={() => dismissToast(toast.id)}>
                   <span className="block text-micro font-bold uppercase text-status-warning">{toast.provider}</span>
-                  <span className="block text-micro text-text-secondary break-words">{toast.message}</span>
+                  <span className="line-clamp-6 text-micro text-text-secondary break-words">{toast.message}</span>
                   <span className="block text-micro text-accent-cyan mt-2 min-h-6">Open agent →</span>
                 </AgentInputLink> : <>
                 <div

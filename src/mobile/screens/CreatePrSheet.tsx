@@ -139,7 +139,7 @@ export default function CreatePrSheet({
       </h3>
       {sourceError && (
         <div
-          style={{ color: "var(--red)", fontSize: textSize(12), marginBottom: 8 }}
+          style={{ color: "var(--red-strong)", fontSize: textSize(12), marginBottom: 8 }}
           data-testid="pr-source-error"
         >
           {sourceError}
@@ -209,7 +209,7 @@ export default function CreatePrSheet({
       />
       {error && (
         <div
-          style={{ color: "var(--red)", fontSize: textSize(12), marginBottom: 8 }}
+          style={{ color: "var(--red-strong)", fontSize: textSize(12), marginBottom: 8 }}
           data-testid="pr-error"
         >
           {error}
