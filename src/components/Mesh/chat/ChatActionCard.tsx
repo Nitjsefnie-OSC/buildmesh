@@ -102,7 +102,7 @@ export function ChatActionCard({ message, action, decisions, nodeKnown, time }: 
           </details>)}
       {awaiting && <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" aria-label={`Confirm: ${action.summary}`} onClick={() => decisions.onDecide(true)}
-          className="min-h-6 rounded-md bg-accent-cyan px-3 text-meta font-semibold text-on-accent-cyan">Confirm</button>
+          className="min-h-6 rounded-md border border-transparent bg-accent-cyan/80 px-3 text-meta font-medium text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted">Confirm</button>
         <button type="button" aria-label={`Cancel: ${action.summary}`} onClick={() => decisions.onDecide(false)}
           className="min-h-6 rounded-md border border-border-default px-3 text-meta text-text-primary hover:bg-bg-card-hover">Cancel</button>
         <span className="text-micro text-text-secondary">Nothing changes until you confirm.</span>
