@@ -232,7 +232,12 @@ pub(crate) fn check_repo(
 
     let mut closed: Vec<ClosedPullRequest> = fresh.iter().filter_map(closed_pull_request).collect();
     for pr in known.into_iter().flat_map(|watch| &watch.unanswered) {
-        if !closed.iter().any(|held| held.number == pr.number) {
+        let recent = pr
+            .merged_at
+            .as_deref()
+            .and_then(ledger_timestamp_ms)
+            .is_some_and(|merged_at| merged_at >= now_ms - ACTIVITY_BACKFILL_MS);
+        if recent && !closed.iter().any(|held| held.number == pr.number) {
             closed.push(pr.clone());
         }
     }

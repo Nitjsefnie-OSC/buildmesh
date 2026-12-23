@@ -144,7 +144,8 @@ it is read.
 | The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work or an open card, and the same lookups by number. No rows from this section, only merges. |
 
 A merge whose lookup failed or did not fit waits for the next check, whatever that
-check finds. It then reads the closed feed again and looks up at most five of the
+check finds, until 72 hours after it was merged (`ACTIVITY_BACKFILL_MS`). A check
+with such merges reads the closed feed again and looks up at most five of the
 merges the feed still does not list, the failed ones last. A merge GitHub answered
 for is not looked up again until the next start.
 
