@@ -143,6 +143,27 @@ pub(crate) fn create_mesh_blocking(
     finalize_new_mesh(mesh, color, std::path::Path::new(path))
 }
 
+#[command]
+pub async fn create_temporary_mesh() -> Result<Mesh, String> {
+    crate::commands::run_blocking("create_temporary_mesh", || {
+        let mesh = services::temporary_mesh::create(&services::temporary_mesh::root()?)?;
+        let path = std::path::PathBuf::from(&mesh.path);
+        finalize_new_mesh(mesh, None, &path)
+    })
+    .await
+}
+
+#[command]
+pub async fn keep_mesh(mesh_id: i64) -> Result<(), String> {
+    crate::commands::run_blocking("keep_mesh", move || {
+        match db::keep_mesh(mesh_id).map_err(|e| e.to_string())? {
+            0 => Err(format!("mesh {mesh_id} not found (no rows updated)")),
+            _ => Ok(()),
+        }
+    })
+    .await
+}
+
 /// Wall-clock budget for the clone shell-out. Generous: a large repo over a
 /// slow link can legitimately take minutes while the user watches an
 /// indeterminate "Cloning…" state.
@@ -396,6 +417,7 @@ pub async fn list_meshes() -> Result<Vec<Mesh>, String> {
 /// restructuring the FILL_LOCK to block user-initiated deletes, which is
 /// out of scope.
 pub fn delete_mesh_inner(mesh_id: i64) -> Result<(), String> {
+    services::temporary_mesh::discard_files(mesh_id)?;
     let pool_paths = db::list_warm_paths_for_mesh_droppable(mesh_id).map_err(|e| e.to_string())?;
     // Mesh deletion cascades its agent rows directly in SQLite, so the
     // per-node service delete hook is not called. The ids come back from the

@@ -46,6 +46,7 @@ pub const MESH_COLUMNS: &[(&str, Exposure)] = &[
     ("custom_commands", Exposure::Proposable),
     ("worktree_environment", Exposure::Proposable),
     ("setup_proposal", Exposure::Private),
+    ("temporary", Exposure::Private),
 ];
 
 pub struct SettingSpec {

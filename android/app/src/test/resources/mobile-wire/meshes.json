@@ -20,6 +20,7 @@
     "run_command": null,
     "sandbox": false,
     "scratchpad": "",
+    "temporary": false,
     "use_worktree": false,
     "worktree_directory": null,
     "worktree_mode": null

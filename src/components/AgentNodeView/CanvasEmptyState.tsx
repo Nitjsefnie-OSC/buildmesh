@@ -26,6 +26,7 @@ export interface CanvasEmptyStateCallbacks {
   onViewAll: () => void;
   onOpenTerminal?: () => void | Promise<void>;
   onSetUpMesh?: () => void | Promise<void>;
+  onStartTemporaryMesh?: () => void | Promise<void>;
 }
 
 /** Scope owns identity; these counts distinguish missing work from hidden work. */

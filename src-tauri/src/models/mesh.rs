@@ -141,6 +141,7 @@ pub struct Mesh {
     /// reads back as `None`.
     pub worktree_directory: Option<String>,
     pub custom_commands: Vec<MeshCommand>,
+    pub temporary: bool,
 }
 
 /// The folder chosen in the "New mesh" modal's location picker. Returned by

@@ -112,3 +112,5 @@ Use the next numeric filename and include:
 - [0082: Claude cloud sessions are outside participants, driven through the user's own CLI](0082-claude-cloud-sessions-are-outside-participants.md)
 
 - [0083: Local verify runs what a diff can affect, and CI runs everything](0083-local-verify-runs-what-a-diff-can-affect.md)
+
+- [0084: A Temporary Mesh owns its folder, and only discard deletes it](0084-temporary-mesh-owns-its-folder.md)

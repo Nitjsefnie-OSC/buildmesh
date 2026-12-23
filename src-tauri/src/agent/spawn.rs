@@ -34,6 +34,7 @@ mod wire;
 pub use command::{build_spawn_command_prepared, SpawnCommandInput};
 pub(crate) use orchestrator::spawn_with_intent;
 pub(crate) use prepare::resolve_base_ref_for_spawn;
+pub(crate) use prepare::SpawnInFlightClaim;
 pub use prepare::DEFAULT_WORKTREE_MODE;
 pub(crate) fn is_spawn_in_flight(node_id: i64) -> bool {
     prepare::SPAWNS_IN_FLIGHT.lock().contains(&node_id)

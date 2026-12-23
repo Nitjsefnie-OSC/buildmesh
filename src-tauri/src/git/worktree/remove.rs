@@ -372,6 +372,10 @@ pub(super) fn remove_worktree_dir_with_retry(path: &str) -> Result<(), WorktreeR
     remove_worktree_dir(path, WORKTREE_REMOVE_ATTEMPTS)
 }
 
+pub fn remove_owned_directory(path: &str) -> Result<(), String> {
+    remove_worktree_dir_with_retry(path).map_err(|failure| failure.message())
+}
+
 fn remove_worktree_dir(path: &str, rename_attempts: u32) -> Result<(), WorktreeRemovalFailure> {
     let staging = staging_path(path);
 

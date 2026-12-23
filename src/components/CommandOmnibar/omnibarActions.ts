@@ -40,6 +40,7 @@ import {
 } from '../../lib/probeContext';
 import { requestIssueNavigation } from '../../lib/omnibar/issueNavigation';
 import { enterMeshGrid } from '../../lib/gridShortcuts';
+import { startTemporaryMesh } from '../../lib/temporaryMesh';
 import { TROUBLESHOOTING_URL, USER_GUIDE_URL } from '../../lib/helpSupport';
 
 /** Everything `executeOmnibarItem` needs beyond the stores themselves. */
@@ -99,6 +100,9 @@ export function runOmnibarCommand(id: string, ctx: OmnibarActionContext): boolea
       enterMeshGrid();
       return true;
     }
+    case 'new-temporary-mesh':
+      void startTemporaryMesh();
+      return true;
     case 'open-settings':
       useUIStore.getState().openAppSettings();
       return true;

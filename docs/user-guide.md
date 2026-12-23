@@ -11,6 +11,7 @@ programs for you.
   - [Add a custom API provider](#add-a-custom-api-provider)
   - [Reorder the Accounts list](#reorder-the-accounts-list)
 - [Your first session](#your-first-session)
+- [Try something in a temporary mesh](#try-something-in-a-temporary-mesh)
 - [Resize panes with the keyboard](#resize-panes-with-the-keyboard)
 - [Open tools from the title bar](#open-tools-from-the-title-bar)
 - [Coordinate agents with Companion](#coordinate-agents-with-companion)
@@ -302,6 +303,36 @@ nodes retain their separate confirmation for uncommitted or unpushed work.
 The first successful loop is: **install → configure → spawn → inspect → verify
 → integrate**. If a step does not behave as described, start with
 [Troubleshooting](troubleshooting.md).
+
+## Try something in a temporary mesh
+
+Use a temporary mesh when you want to try an idea without choosing a folder or
+setting up a repository first. Choose **Temporary** beside **New mesh** in the
+sidebar, **New temporary mesh** in the command bar, or **Try something in a
+temporary mesh** in an empty workspace.
+
+One click creates an empty folder, adds it as a mesh, and starts your default
+agent there. The folder is a new Git repository with no commits, so the agent's
+files show up as changes. To use another agent, open the spawn menu on the mesh
+row. If the first agent cannot be created, Buildmesh removes the mesh and the
+folder again.
+
+Temporary meshes have an italic name in the sidebar. They stay until you end
+them, including after a restart:
+
+- **Discard**: select the mesh and choose the bin icon, or right-click it and
+  choose **Discard temporary mesh**. After you confirm, Buildmesh stops its
+  agents and deletes the folder and everything in it. There is no undo. If
+  another program is using the folder, the mesh stays in the sidebar so you can
+  close that program and try again.
+- **Keep**: right-click the mesh and choose **Keep this mesh**. It becomes a
+  regular mesh, and deleting it later leaves its files on disk. The folder does
+  not move.
+
+The folders are in `buildmesh-temporary` in your home folder. Worktrees are off
+in a temporary mesh, so several agents in one share the same files. Closing an
+agent does not discard the mesh. You can discard or keep a temporary mesh only
+in the desktop app.
 
 ## Resize panes with the keyboard
 

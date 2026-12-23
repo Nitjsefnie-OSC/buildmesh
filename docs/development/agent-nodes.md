@@ -625,6 +625,19 @@ Buildmesh creates a dedicated worktree per agent node **itself**, via `git2` in 
 
 **What travels with the Spawn Context.** The provisioner also owns the warm-failure cold fallback and the post-success bookkeeping (`forget_after_spawn`, Manual name adoption, `post_spawn_maintenance` trigger) — three sibling inputs (`&ProvisionHooks` for decision flags + `&dyn ProvisionSink` for side effects) travel with the Spawn Context so the spawn pipeline (`agent::spawn::spawn_agent_inner`) doesn't need to thread the entry back out or rebuild the cold context for the retry. The WSL-spelled path the spawned agent will see stays off the Spawn Context and is consumed at command-build time in the launch phase (`agent/spawn/launch.rs`) after `provision_for_spawn` returns — putting it on the Spawn Context would duplicate env-shape logic that phase already owns. PTY size, prefill, and cascade overrides are likewise launch-phase inputs (`LaunchParams`), not Spawn Context fields; the orchestrator passes them straight to `launch_process` rather than couriering them through provision.
 
+### Temporary Mesh
+
+`services::temporary_mesh` creates and discards the folder behind a **Temporary
+Mesh** (`meshes.temporary`, schema v57); the decision is
+[ADR 0084](../adr/0084-temporary-mesh-owns-its-folder.md). Every mesh delete
+passes through `commands::mesh::delete_mesh_inner`, which calls `discard_files`
+first. That call does nothing for a regular mesh. For a temporary one it
+holds each node's `SpawnInFlightClaim`, kills its agent and Build/Run processes,
+closes it through `agent_node::close` (which does not kill by itself), then
+removes the folder, and an error
+leaves the mesh row in place for a retry. The frontend flow, including rollback
+when the first node cannot be created, is `src/lib/temporaryMesh.ts`.
+
 ### Worktree Environment
 
 A Mesh's Worktree Environment (ADR 0073, issue #3080) is a setup command and a

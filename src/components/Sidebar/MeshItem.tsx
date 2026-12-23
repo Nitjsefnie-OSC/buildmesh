@@ -32,10 +32,14 @@ import { NodeCreationForm } from './NodeCreationForm';
 import { useUIStore } from '../../stores/uiStore';
 import { useUnreadCount } from '../../stores/meshRoomStore';
 import { markChannelRead } from '../../stores/relayStore';
+import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
+import { discardTemporaryMesh, keepTemporaryMesh, temporaryMeshDeleteMessage } from '../../lib/temporaryMesh';
 import { MeshRecolorModal } from '../Mesh/MeshRecolorModal';
 import type { SpawnOption } from '../../lib/groups';
 import { OpenExternalIcon } from '../shared/OpenExternalIcon';
 import { FolderOpenIcon } from '../shared/FolderOpenIcon';
+import { PinIcon } from '../shared/PinIcon';
+import { TrashIcon } from '../shared/TrashIcon';
 import { formatError } from '../../lib/errorUtils';
 import {
   effectiveRootBuildCommand,
@@ -189,6 +193,13 @@ function MeshItemView({
   } = useSortable({ id: mesh.id });
   const meshColor = useMemo(() => getMeshColor(mesh.id, mesh.color), [mesh.id, mesh.color]);
   const [recolorOpen, setRecolorOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const handleDiscard = async () => {
+    setDiscardOpen(false);
+    setDiscarding(true);
+    await discardTemporaryMesh(mesh.id).finally(() => setDiscarding(false));
+  };
   const pressPos = useRef<{ x: number; y: number } | null>(null);
   const handlePillClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -423,6 +434,7 @@ function MeshItemView({
   const toolsMenuIndex = manageCommandsIndex + 1;
   const syncMenuIndex = toolsMenuIndex + 1;
   const githubMenuIndex = syncMenuIndex + 1;
+  const keepMenuIndex = githubMenuIndex + (menuGithubUrl ? 1 : 0) + (unreadChat > 0 ? 1 : 0);
 
   const runRootAction = async (action: MeshRootCommandAction) => {
     contextMenu.close();
@@ -569,11 +581,12 @@ function MeshItemView({
                 id={`mesh-item-name-${mesh.id}`}
                 ref={meshTitleRef}
                 onClick={(e) => { e.stopPropagation(); onSelectMesh(mesh.id); }}
-                title={behind > 0 ? `${mesh.name} — ${behind} ${behind === 1 ? 'commit' : 'commits'} behind upstream` : mesh.name}
+                title={mesh.temporary ? `${mesh.name} — temporary mesh` : behind > 0 ? `${mesh.name} — ${behind} ${behind === 1 ? 'commit' : 'commits'} behind upstream` : mesh.name}
                 aria-current={isSelected ? 'true' : undefined}
-                className={`flex min-h-[24px] min-w-[24px] items-center text-left cursor-pointer font-sans font-semibold text-label ${dimmed ? 'text-text-muted' : 'text-text-primary'}`}
+                className={`flex min-h-[24px] min-w-[24px] items-center text-left cursor-pointer font-sans font-semibold text-label ${mesh.temporary ? 'italic' : ''} ${dimmed ? 'text-text-muted' : 'text-text-primary'}`}
               >
                 <span className="min-w-0 truncate">{mesh.name}</span>
+                {mesh.temporary && <span className="sr-only"> (temporary)</span>}
               </button>
               {members.length > 0 && (
                 <button
@@ -587,6 +600,18 @@ function MeshItemView({
                   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" className={`transition-transform ${expanded ? '' : '-rotate-90'}`}>
                     <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
+                </button>
+              )}
+              {mesh.temporary && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); setDiscardOpen(true); }}
+                  disabled={discarding}
+                  title={discarding ? 'Discarding…' : 'Discard this mesh and delete its folder'}
+                  aria-label={`Discard temporary mesh ${mesh.name}`}
+                  className={`grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-text-secondary transition-opacity hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50 ${isSelected ? '' : 'opacity-0 group-hover/mesh:opacity-100 focus-visible:opacity-100'}`}
+                >
+                  <TrashIcon className="size-3.5" />
                 </button>
               )}
               {drifted && (
@@ -694,6 +719,16 @@ function MeshItemView({
           meshName={mesh.name}
           currentColor={meshColor.hex}
           onClose={() => setRecolorOpen(false)}
+        />
+      )}
+
+      {discardOpen && (
+        <ConfirmDialog
+          title={`Discard ${mesh.name}?`}
+          message={temporaryMeshDeleteMessage(mesh, members.length)}
+          confirmLabel="Discard"
+          onConfirm={() => void handleDiscard()}
+          onCancel={() => setDiscardOpen(false)}
         />
       )}
 
@@ -837,6 +872,30 @@ function MeshItemView({
               <span aria-hidden="true" className={`${MENU_ICON_CLASS} text-center`}>✓</span>
               Mark Channel read ({unreadChat} new)
             </button>
+          )}
+          {mesh.temporary && (
+            <>
+              <button
+                role="menuitem"
+                tabIndex={activeIndex === keepMenuIndex ? 0 : -1}
+                onClick={() => { contextMenu.close(); void keepTemporaryMesh(mesh); }}
+                disabled={discarding}
+                className={`${MENU_ROW_CLASS} disabled:opacity-50`}
+              >
+                <PinIcon className={MENU_ICON_CLASS} />
+                Keep this mesh
+              </button>
+              <button
+                role="menuitem"
+                tabIndex={activeIndex === keepMenuIndex + 1 ? 0 : -1}
+                onClick={() => { contextMenu.close(); setDiscardOpen(true); }}
+                disabled={discarding}
+                className={`${MENU_ROW_CLASS} disabled:opacity-50`}
+              >
+                <TrashIcon className={MENU_ICON_CLASS} />
+                Discard temporary mesh…
+              </button>
+            </>
           )}
         </div>,
         document.body,

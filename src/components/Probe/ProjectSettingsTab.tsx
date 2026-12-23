@@ -69,6 +69,7 @@ import {
   concernsMesh,
   subscribeWorktreeDirectoryChanges,
 } from '../../lib/streams/worktreeDirectoryStream';
+import { temporaryMeshDeleteMessage } from '../../lib/temporaryMesh';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { AiContextSection } from './AiContextSection';
 import { SaveIndicator } from '../shared/SaveIndicator';
@@ -394,7 +395,9 @@ export function ProjectSettingsTab() {
                   title="Danger zone"
                   tone="danger"
                   testId="project-settings-danger-zone"
-                  description="Deleting the project stops its agents and forgets it. Files already on disk are left alone, and the directory can be re-added as a new project."
+                  description={mesh?.temporary
+                    ? 'This is a temporary mesh. Deleting it stops its agents and deletes its folder.'
+                    : 'Deleting the project stops its agents and forgets it. Files already on disk are left alone, and the directory can be re-added as a new project.'}
                 >
                   <button
                     type="button"
@@ -516,7 +519,7 @@ export function ProjectSettingsTab() {
           // two facts a user needs to decide (issue #1460 AC4). A zero-node
           // project reads "and its 0 agent nodes", which is still accurate and
           // avoids a branch the reader has to interpret.
-          message={`Delete "${mesh.name}" and its ${agentNodeCount} agent node${agentNodeCount === 1 ? '' : 's'}? Their sessions end and this project disappears from Buildmesh; the directory at ${mesh.path} stays on disk and can be added again as a new project. This cannot be undone.`}
+          message={mesh.temporary ? temporaryMeshDeleteMessage(mesh, agentNodeCount) : `Delete "${mesh.name}" and its ${agentNodeCount} agent node${agentNodeCount === 1 ? '' : 's'}? Their sessions end and this project disappears from Buildmesh; the directory at ${mesh.path} stays on disk and can be added again as a new project. This cannot be undone.`}
           confirmLabel="Delete"
           onConfirm={handleDelete}
           onCancel={() => setShowDeleteConfirm(false)}

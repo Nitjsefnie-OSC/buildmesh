@@ -56,6 +56,7 @@ pub mod relay_rollup;
 pub mod repo_activity;
 pub mod session_recovery;
 pub mod state_recovery;
+pub(crate) mod temporary_mesh;
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 pub(crate) mod test_fixtures;
 pub mod transcript_paths;
