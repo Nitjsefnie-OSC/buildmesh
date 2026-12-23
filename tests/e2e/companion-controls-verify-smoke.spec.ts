@@ -202,7 +202,8 @@ test('pointer and keyboard reach the Companion commands', async ({ page }) => {
   });
 
   const pill = pillButtons(page);
-  await expect(pill.cancel).toHaveAttribute('title', 'Cancel Companion task');
+  await expect.soft(pill.cancel).toHaveAttribute('title', 'Cancel Companion task');
+  await expect.soft(pill.open).toHaveAttribute('title', (await pill.open.textContent())!, { timeout: 1000 });
   await pill.cancel.click();
   expect(await takeCalls()).toEqual([cancelled]);
   await pill.cancel.press('Enter');
@@ -258,9 +259,13 @@ test('enlarged text does not push the pill over its neighbours in the smallest w
     const { left, right } = element.closest('header > *')!.getBoundingClientRect();
     return { left, right };
   });
-  const field = (await page.getByTestId('titlebar-command-search').boundingBox())!;
+  const commandField = page.getByTestId('titlebar-command-search');
+  const field = (await commandField.boundingBox())!;
+  const icon = (await commandField.locator('svg').boundingBox())!;
   const cancelBox = (await cancel.boundingBox())!;
   expect.soft((await open.boundingBox())!.x, 'pill start').toBeGreaterThanOrEqual(cell.left);
   expect.soft(field.x - (cancelBox.x + cancelBox.width), 'gap before the command field').toBeGreaterThan(2.5);
+  expect.soft(icon.x, 'search icon start').toBeGreaterThanOrEqual(field.x);
+  expect.soft(icon.x + icon.width, 'search icon end').toBeLessThanOrEqual(field.x + field.width);
   expect(field.x + field.width, 'command field end').toBeLessThanOrEqual(cell.right);
 });

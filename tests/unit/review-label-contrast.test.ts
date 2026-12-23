@@ -677,7 +677,7 @@ describe('the Companion buttons on their own fills', () => {
   const BUTTONS = [
     { name: 'Ask', source: COMPANION_MODE, label: 'Ask<', surface: 'bg-overlay', filled: true },
     { name: 'Confirm execution', source: COMPANION_MODE, label: 'Confirm execution', surface: 'bg-overlay', filled: true },
-    { name: 'the pill label', source: COMPANION_PILL, label: '✦ Companion', surface: 'bg-surface', filled: true },
+    { name: 'the pill label', source: COMPANION_PILL, label: '{label}', surface: 'bg-surface', filled: true },
     { name: 'the pill cancel glyph', source: COMPANION_PILL, label: '×', surface: 'bg-surface', filled: true },
     { name: 'Cancel task', source: COMPANION_MODE, label: 'Cancel task', surface: footerSurface, filled: false },
   ].map(button => ({ ...button, classes: buttonClasses(button.source, button.label) }));

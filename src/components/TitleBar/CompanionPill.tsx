@@ -11,11 +11,12 @@ export function CompanionPill() {
   const inRelay = useUIStore(s => s.shellMode === 'relay');
   useEffect(() => { void initializeCompanion().catch(error => useCompanionStore.setState({ error: formatError(error) })); }, []);
   if (inRelay || !task || !companionRunning(task)) return null;
-  return <div className="mr-2 flex max-w-[calc(100%-34px)] shrink-0 items-center gap-1">
-    <button type="button" className={`${PILL_ACTION_CLASS} truncate px-2 text-micro`} onClick={() => {
+  const label = `✦ Companion · ${task.steps.length} steps`;
+  return <div className="mr-2 flex max-w-[calc(100%-50px)] shrink-0 items-center gap-1">
+    <button type="button" title={label} className={`${PILL_ACTION_CLASS} truncate px-2 text-micro`} onClick={() => {
       useCompanionStore.setState({ visible: true });
       useUIStore.getState().openOmnibar('files');
-    }}>✦ Companion · {task.steps.length} steps</button>
+    }}>{label}</button>
     <button type="button" aria-label="Cancel Companion task" title="Cancel Companion task" className={`${PILL_ACTION_CLASS} w-6 shrink-0 text-label`} onClick={() => void useCompanionStore.getState().cancel()}>×</button>
   </div>;
 }
