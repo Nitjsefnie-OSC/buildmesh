@@ -45,6 +45,7 @@ struct Scripted {
     cloud_fails: bool,
     states: HashMap<i64, PullRequestMergeState>,
     heads: HashMap<i64, Branch>,
+    branch_reads: RefCell<Vec<i64>>,
 }
 
 impl Scripted {
@@ -99,6 +100,7 @@ impl RepoSource for Scripted {
     }
 
     fn local_branch(&self, node: &AgentNode) -> Option<Branch> {
+        self.branch_reads.borrow_mut().push(node.id);
         Some(Branch {
             name: node.name.clone(),
             owner: Some("acme".to_string()),
@@ -906,6 +908,25 @@ fn an_archived_node_is_credited_through_its_own_worktree_and_gains_no_open_card(
 }
 
 #[test]
+fn an_archived_node_is_not_credited_for_the_branch_its_worktree_is_on_now() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let helper = node_in_worktree(mesh_id, "main", "fix-login", SessionStatus::Archived);
+    let mut source = Scripted::new(vec![changed(vec![merge(5), merge(6)])]);
+    source.closed = vec![merged_pull(5, "fix-login"), merged_pull(6, "main")];
+
+    check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+
+    assert_eq!(
+        credits(mesh_id),
+        [
+            ("pr-merged/5".to_string(), Some(helper.id)),
+            ("pr-merged/6".to_string(), None),
+        ]
+    );
+}
+
+#[test]
 fn a_merge_goes_to_the_first_current_node_that_existed_when_it_merged() {
     let _db = isolated();
     let mesh_id = mesh();
@@ -1040,9 +1061,35 @@ fn a_merge_recorded_without_a_node_is_credited_in_place_on_the_first_check() {
     let mesh_id = mesh();
     let node = node_with(mesh_id, "fix-login", SessionStatus::Idle);
     let recorded_at = ms(MERGED_AT) + 30_000;
-    for id in ["pr-merged/5", "pr-merged/6"] {
-        db::append_room_message(mesh_id, &card(id, None, recorded_at), false, &[]).unwrap();
+    let recorded = |number: i64| {
+        let mut row = card(&format!("pr-merged/{number}"), None, recorded_at);
+        row.event = Some(RoomEvent::Pr);
+        row.pr = Some(RoomPullRequest {
+            number,
+            url: format!("https://github.com/acme/demo/{number}"),
+            title: format!("Item {number}"),
+            state: RoomPullRequestState::Merged,
+            draft: None,
+        });
+        row
+    };
+    let promoted = |number: i64| -> Vec<RelayMessage> {
+        let id = format!("pr-merged/{number}");
+        stream()
+            .into_iter()
+            .filter(|row| row.category == RelayCategory::PrMerged)
+            .filter(|row| row.source_message_id.as_deref() == Some(id.as_str()))
+            .collect()
+    };
+    for number in [5, 6] {
+        Stored
+            .post(mesh_id, recorded(number), false, Vec::new())
+            .unwrap();
+        let rows = promoted(number);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].message.node_id, None);
     }
+    let uncredited = promoted(6);
     let mut source = Scripted::new(vec![
         changed(vec![merge(5), merge(6)]),
         changed(vec![merge(5), merge(6)]),
@@ -1060,7 +1107,17 @@ fn a_merge_recorded_without_a_node_is_credited_in_place_on_the_first_check() {
     assert_eq!(credited.kind, RoomMessageKind::Node);
     assert_eq!(credited.at, recorded_at);
     let other = room.iter().find(|row| row.id == "pr-merged/6").unwrap();
-    assert_eq!(other, &card("pr-merged/6", None, recorded_at));
+    assert_eq!(other, &recorded(6));
+    let rows = promoted(5);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].message.node_id, Some(node.id));
+    assert_eq!(rows[0].message.author, "fix-login");
+    assert_eq!(rows[0].message.kind, RoomMessageKind::Node);
+    assert_eq!(rows[0].message.at, recorded_at);
+    assert_eq!(promoted(6), uncredited);
+    let credited_stream = stream();
+    relay::observe(&relay::ReplyWaiters::default(), mesh_id, &recorded(5)).unwrap();
+    assert_eq!(stream(), credited_stream);
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
     assert_eq!(source.calls(), ["activity", "open"]);
@@ -1104,6 +1161,27 @@ fn a_repository_without_an_activity_list_credits_merges_from_the_feed_it_reads_a
             [("pr-merged/5".to_string(), Some(node.id))]
         );
     }
+}
+
+#[test]
+fn a_repository_without_an_activity_list_reads_an_archived_node_only_for_a_new_merge() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    running_node(mesh_id, "fix-login");
+    let archived = node_in_worktree(mesh_id, "helper", "helper", SessionStatus::Archived);
+    let mut source = Scripted::new(vec![RepoActivity::Unavailable; 2]);
+    source.closed = vec![merged_pull(5, "elsewhere")];
+    let check = |known: Option<&RepoWatch>| {
+        let next = check_repo(&Stored, &source, mesh_id, known, false, ms(NOW)).unwrap();
+        let reads = source.branch_reads.take();
+        let archived_reads = reads.iter().filter(|id| **id == archived.id).count();
+        (archived_reads, next)
+    };
+
+    let (archived_reads, watch) = check(None);
+    assert_eq!(archived_reads, 1);
+    let (archived_reads, _) = check(Some(&watch));
+    assert_eq!(archived_reads, 0);
 }
 
 #[test]
@@ -1151,6 +1229,30 @@ fn merges_missing_from_the_closed_feed_are_looked_up_five_at_a_time_until_github
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
     assert_eq!(source.calls(), ["activity"]);
     assert_eq!(room_ids(mesh_id).len(), 7);
+}
+
+#[test]
+fn a_merge_lookup_that_keeps_failing_stops_once_the_merge_is_three_days_old() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    node_with(mesh_id, "fix-login", SessionStatus::Idle);
+    let merged_at = "2026-12-14T11:30:00Z";
+    let mut replies = vec![changed(vec![merge_at(5, merged_at)])];
+    replies.extend(vec![RepoActivity::Unchanged; 4]);
+    let source = Scripted::new(replies);
+    let last_retry = ms(merged_at) + ACTIVITY_BACKFILL_MS;
+
+    let mut watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "closed", "head 5", "open"]);
+    for at in [ms(NOW), last_retry] {
+        watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, at).unwrap();
+        assert_eq!(source.calls(), ["activity", "closed", "head 5"]);
+    }
+    for at in [last_retry + 1, last_retry + 600_000] {
+        watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, at).unwrap();
+        assert_eq!(source.calls(), ["activity"]);
+    }
+    assert_eq!(credits(mesh_id), [("pr-merged/5".to_string(), None)]);
 }
 
 #[test]
