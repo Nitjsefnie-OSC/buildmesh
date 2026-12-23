@@ -671,7 +671,7 @@ fn login_for_plan(
     let requested = super::harness_logins::normalize_login_id(requested);
     if requested.is_some() && routed {
         return Err(
-            "A Provider Route signs in with its own key; choose a login only for native Codex"
+            "A Provider Route signs in with its own key; choose a login only for a native launch"
                 .into(),
         );
     }

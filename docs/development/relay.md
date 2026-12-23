@@ -125,8 +125,11 @@ stays valid, and moves it once the window holds more than 20 items.
 |---|---|
 | Nothing changed, or only issues | None. Node branches are matched against the open pull requests already held; a cloud node is looked up only if it is new. |
 | A pull request changed | The open pull request feed, if the Mesh has a local node or live work; again at the next check if it did not list the new pull request yet. Cloud nodes are looked up again if the Mesh has live work or an open card. Closed pull requests come from the same reply. |
-| First check of a Mesh since start | The open feed if it has a live node, and the closed feed once if a pull request card is still open |
-| The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work, the closed feed for one with an open card. No rows from this section, only merges. |
+| First check of a Mesh since start | The open feed if it has a live node, the closed feed once if the Mesh has an open or closed pull request card, and a lookup by number for at most five open cards that neither feed names. Lookups that fail or do not fit are tried at the next check. |
+| The list is refused (403, 404 or 410, not a rate limit) | Both feeds for a Mesh with live work or an open card, and the same lookups by number. No rows from this section, only merges. |
+
+The list also decides which pull requests are closed: an open feed that still names
+one cannot open its card again, and a re-opening in the list can.
 
 The cursor is held in memory and advances only after the rows are stored. The
 first check after a start goes back 72 hours (`ACTIVITY_BACKFILL_MS`). Two Meshes on

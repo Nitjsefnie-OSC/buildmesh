@@ -41,6 +41,7 @@ struct Scripted {
     calls: RefCell<Vec<String>>,
     pulls_fail: bool,
     cloud_lags: bool,
+    states: HashMap<i64, PullRequestMergeState>,
 }
 
 impl Scripted {
@@ -72,6 +73,14 @@ impl RepoSource for Scripted {
         } else {
             self.closed.clone()
         })
+    }
+
+    fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String> {
+        self.calls.borrow_mut().push(format!("state {number}"));
+        self.states
+            .get(&number)
+            .cloned()
+            .ok_or("offline".to_string())
     }
 
     fn is_cloud(&self, node: &AgentNode) -> bool {
@@ -388,6 +397,8 @@ fn a_merge_made_while_the_computer_slept_for_days_is_still_recorded() {
         open: None,
         cloud: HashMap::new(),
         awaiting_feed: false,
+        closed: HashSet::new(),
+        unsettled: false,
     };
 
     check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
@@ -459,4 +470,87 @@ fn a_repository_without_an_activity_list_reads_feeds_only_for_active_work() {
         check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
         assert_eq!(source.calls(), ["activity", "closed", "open"]);
     }
+}
+
+fn room_ids(mesh_id: i64) -> Vec<String> {
+    db::list_room_messages(mesh_id)
+        .unwrap()
+        .into_iter()
+        .map(|message| message.id)
+        .collect()
+}
+
+#[test]
+fn a_card_no_feed_names_is_looked_up_until_github_answers_and_then_left_alone() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = running_node(mesh_id, "fix-login");
+    let mut card = relay::line(
+        format!("pr/{}/9", node.id),
+        "fix-login",
+        RoomMessageKind::Node,
+        "Pull request #9 is open".to_string(),
+        1,
+    );
+    card.node_id = Some(node.id);
+    card.pr = Some(RoomPullRequest {
+        number: 9,
+        url: "https://github.com/acme/demo/9".to_string(),
+        title: "Item 9".to_string(),
+        state: RoomPullRequestState::Open,
+        draft: Some(false),
+    });
+    db::append_room_message(mesh_id, &card, false, &[]).unwrap();
+    let mut source = Scripted::new(vec![RepoActivity::Unchanged; 3]);
+
+    let watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "closed", "open", "state 9"]);
+    source.states.insert(
+        9,
+        PullRequestMergeState {
+            merged: true,
+            state: "closed".to_string(),
+            merged_at: Some("2026-12-01T09:00:00Z".to_string()),
+        },
+    );
+    let watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity", "state 9"]);
+    assert_eq!(room_ids(mesh_id), ["pr-merged/9"]);
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(source.calls(), ["activity"]);
+}
+
+#[test]
+fn an_open_feed_that_lags_cannot_reopen_a_closed_card_but_a_reopening_does() {
+    let _db = isolated();
+    let mesh_id = mesh();
+    let node = running_node(mesh_id, "fix-login");
+    let closing = item(
+        5,
+        "2026-12-14T11:30:00Z",
+        serde_json::json!({ "pull_request": { "merged_at": null }, "closed_at": "2026-12-14T11:50:00Z" }),
+    );
+    let other = item(
+        6,
+        "2026-12-14T11:55:00Z",
+        serde_json::json!({ "pull_request": { "merged_at": null } }),
+    );
+    let mut source = Scripted::new(vec![
+        changed(vec![new_pull()]),
+        changed(vec![closing]),
+        RepoActivity::Unchanged,
+        changed(vec![other]),
+        changed(vec![new_pull()]),
+    ]);
+    source.open = vec![open_pull(5, "fix-login"), open_pull(6, "elsewhere")];
+    let opened = format!("pr/{}/5", node.id);
+
+    let mut watch = check_repo(&Stored, &source, mesh_id, None, false, ms(NOW)).unwrap();
+    assert_eq!(room_ids(mesh_id), [opened.clone()]);
+    for _ in 0..3 {
+        watch = check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+        assert_eq!(room_ids(mesh_id), ["pr-closed/5"]);
+    }
+    check_repo(&Stored, &source, mesh_id, Some(&watch), false, ms(NOW)).unwrap();
+    assert_eq!(room_ids(mesh_id), [opened]);
 }

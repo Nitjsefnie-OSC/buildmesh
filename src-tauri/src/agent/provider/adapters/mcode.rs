@@ -278,6 +278,22 @@ fn attention_targets() -> Vec<String> {
         .collect()
 }
 
+const DATA_DIR_ENV: &str = "MINIMAX_DATA_DIR";
+
+const INHERITED_ACCOUNT_ENV: &[&str] = &[
+    "MAVIS_DATA_DIR",
+    "MINIMAX_API_KEY",
+    "MINIMAX_CN_API_KEY",
+    "MAVIS_ACCESS_TOKEN",
+];
+
+pub(crate) fn bind_data_dir(command: &mut std::process::Command, home: &Path) {
+    command.env(DATA_DIR_ENV, home);
+    for name in INHERITED_ACCOUNT_ENV {
+        command.env_remove(name);
+    }
+}
+
 /// Resolve mcode's data root — the directory holding both the Buildmesh
 /// attention plugin and the user's `config.yaml`. `runtime.harness_home`
 /// is the per-launch override (preferred when the caller has already picked a
@@ -751,6 +767,31 @@ impl AgentProvider for McodeAdapter {
             trailing_args: Vec::new(),
             windows_shell: shell_for(platform),
         }
+    }
+
+    fn prepare_launch(
+        &self,
+        input: crate::agent::launch::HarnessLaunchInput<'_>,
+    ) -> crate::agent::launch::PreparedHarnessLaunch {
+        use crate::agent::launch_routing::PreparedLaunchRouting;
+        let login_home = match (input.runtime, input.routing) {
+            (EnvType::Windows, Some(PreparedLaunchRouting::Native { harness_home, .. })) => {
+                harness_home.clone()
+            }
+            _ => None,
+        };
+        let mut prepared = crate::agent::launch::default_prepare(self, input);
+        if let Some(home) = login_home {
+            prepared
+                .environment
+                .env_set
+                .push((DATA_DIR_ENV.into(), home));
+            prepared
+                .environment
+                .env_remove
+                .extend(INHERITED_ACCOUNT_ENV.iter().map(ToString::to_string));
+        }
+        prepared
     }
 
     fn background_recipe(

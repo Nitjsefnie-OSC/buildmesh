@@ -23,19 +23,32 @@ use ts_rs::TS;
 
 use super::AppPreferences;
 
-/// Id of the implicit login that uses the runtime's ordinary Codex home.
 pub const DEFAULT_LOGIN_ID: &str = "default";
 
-/// Harnesses whose sign-in can live in a selectable home.
-pub const LOGIN_HARNESSES: &[&str] = &["codex"];
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoginHarness {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Folder under the user's home that holds Buildmesh-created login homes.
+    pub managed_homes_dir: &'static str,
+    pub seeded_files: &'static [&'static str],
+}
 
-/// Folder under the user's home that holds Buildmesh-created login homes.
-pub const MANAGED_HOMES_DIR: &str = ".codex-accounts";
+pub const CODEX: LoginHarness = LoginHarness {
+    id: "codex",
+    name: "Codex",
+    managed_homes_dir: ".codex-accounts",
+    seeded_files: &["config.toml", "AGENTS.md"],
+};
 
-/// Files copied from the default home when Buildmesh creates a login home, so
-/// the new login starts with the user's settings, MCP servers and global
-/// instructions. Copied once; afterwards each home's files are its own.
-pub const SEEDED_FILES: &[&str] = &["config.toml", "AGENTS.md"];
+pub const MCODE: LoginHarness = LoginHarness {
+    id: "mcode",
+    name: "MiniMax Code",
+    managed_homes_dir: ".minimax-accounts",
+    seeded_files: &["AGENTS.md"],
+};
+
+pub const LOGIN_HARNESSES: &[&LoginHarness] = &[&CODEX, &MCODE];
 
 const MAX_LABEL_CHARS: usize = 40;
 
@@ -45,11 +58,9 @@ const MAX_LABEL_CHARS: usize = 40;
 pub struct HarnessLogin {
     /// Stable slug, unique across logins. Never [`DEFAULT_LOGIN_ID`].
     pub id: String,
-    /// Harness profile id the login belongs to (`codex`).
     pub harness_id: String,
     /// User-chosen display name.
     pub label: String,
-    /// Absolute host path of the harness home (`CODEX_HOME`).
     pub home: String,
 }
 
@@ -73,9 +84,16 @@ impl From<&HarnessLogin> for HarnessLoginRef {
     }
 }
 
-/// Whether `harness_id` (a harness profile id or adapter id) supports logins.
-pub fn supports_logins(harness_id: &str) -> bool {
-    LOGIN_HARNESSES.contains(&harness_id)
+pub fn require_login_harness(harness_id: &str) -> Result<&'static LoginHarness, String> {
+    LOGIN_HARNESSES
+        .iter()
+        .copied()
+        .find(|harness| harness.id == harness_id)
+        .ok_or_else(|| {
+            format!(
+                "Only Codex and MiniMax Code launches can choose a login; this launch uses '{harness_id}'"
+            )
+        })
 }
 
 /// Normalise a login id: blank and [`DEFAULT_LOGIN_ID`] both mean the default.
@@ -96,7 +114,7 @@ pub fn validate_label(label: &str) -> Result<String, String> {
         ));
     }
     if label.eq_ignore_ascii_case("default") {
-        return Err("\"Default\" is the name of your existing Codex login".into());
+        return Err("\"Default\" is the name of your existing login".into());
     }
     Ok(label.to_string())
 }
@@ -149,18 +167,17 @@ pub fn resolve_login(
     let Some(id) = normalize_login_id(requested) else {
         return Ok(None);
     };
-    if !supports_logins(harness_id) {
-        return Err(format!(
-            "Only Codex launches can choose a login; this launch uses '{harness_id}'"
-        ));
-    }
+    let harness = require_login_harness(harness_id)?;
     prefs
         .harness_logins
         .iter()
         .find(|login| login.id == id && login.harness_id == harness_id)
         .map(|login| Some(HarnessLoginRef::from(login)))
         .ok_or_else(|| {
-            format!("Codex login '{id}' no longer exists; choose another login in the spawn menu")
+            format!(
+                "{} login '{id}' no longer exists; choose another login in the spawn menu",
+                harness.name
+            )
         })
 }
 
@@ -172,7 +189,7 @@ pub fn runtime_refusal(
     match env_type {
         crate::models::EnvType::Windows => None,
         crate::models::EnvType::Wsl | crate::models::EnvType::WindowsInterop => Some(format!(
-            "The Codex login '{}' is only available for native Windows launches. \
+            "The login '{}' is only available for native Windows launches. \
              Open this Mesh from a Windows path, or launch with the Default login.",
             login.label
         )),
@@ -180,15 +197,17 @@ pub fn runtime_refusal(
 }
 
 /// The home Buildmesh creates for a new login.
-pub fn managed_home_for(user_home: &Path, id: &str) -> PathBuf {
-    user_home.join(MANAGED_HOMES_DIR).join(id)
+pub fn managed_home_for(harness: &LoginHarness, user_home: &Path, id: &str) -> PathBuf {
+    user_home.join(harness.managed_homes_dir).join(id)
 }
 
-/// Create `home` and copy the [`SEEDED_FILES`] from `default_home` into it.
-///
 /// Existing files in `home` are never overwritten, so pointing a login at a
 /// folder that already has its own settings keeps them.
-pub fn seed_home(home: &Path, default_home: Option<&Path>) -> Result<(), String> {
+pub fn seed_home(
+    harness: &LoginHarness,
+    home: &Path,
+    default_home: Option<&Path>,
+) -> Result<(), String> {
     std::fs::create_dir_all(home)
         .map_err(|e| format!("Could not create the login folder {}: {e}", home.display()))?;
     let Some(default_home) = default_home else {
@@ -197,7 +216,7 @@ pub fn seed_home(home: &Path, default_home: Option<&Path>) -> Result<(), String>
     if default_home == home {
         return Ok(());
     }
-    for name in SEEDED_FILES {
+    for name in harness.seeded_files {
         let source = default_home.join(name);
         let target = home.join(name);
         if source.is_file() && !target.exists() {
@@ -233,6 +252,25 @@ pub fn current_additional_homes(harness_id: &str) -> Vec<PathBuf> {
             Vec::new()
         }
     }
+}
+
+pub fn current_session_homes(harness: &LoginHarness) -> Vec<PathBuf> {
+    session_homes(
+        current_additional_homes(harness.id),
+        &crate::services::usage::types::home_dir().join(harness.managed_homes_dir),
+    )
+}
+
+fn session_homes(mut homes: Vec<PathBuf>, managed_root: &Path) -> Vec<PathBuf> {
+    let mut on_disk: Vec<PathBuf> = std::fs::read_dir(managed_root)
+        .into_iter()
+        .flat_map(|entries| entries.flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && !homes.contains(path))
+        .collect();
+    on_disk.sort();
+    homes.extend(on_disk);
+    homes
 }
 
 #[cfg(test)]

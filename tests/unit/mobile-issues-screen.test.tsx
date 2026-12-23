@@ -14,10 +14,11 @@
  *    render from the `labels[]` array.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import IssuesScreen from "../../src/mobile/screens/IssuesScreen";
 import type { Mesh, GitHubIssue } from "../../src/mobile/api";
+import { nestedInteractive } from "./helpers/nestedInteractive";
 
 const mesh: Mesh = {
   id: 1,
@@ -93,6 +94,9 @@ function mockListIssues(issues: GitHubIssue[]) {
           },
         }),
       };
+    }
+    if (url.includes("/issue-labels")) {
+      return { ok: true, status: 200, json: async () => ({ labels: ["bug"], autopilot_triggers: {} }) };
     }
     return { ok: true, status: 200, json: async () => ({}) };
   });
@@ -280,79 +284,107 @@ describe("IssuesScreen", () => {
     expect(screen.getByTestId("issues-filter")).toBeTruthy();
   });
 
-  // Issue #1259 — the card announces role="button" but ignored Enter/Space,
-  // violating WCAG 2.1.1 (Keyboard) and 4.1.2 (Name, Role, Value). These
-  // tests pin the keyboard activation so a regression is caught at PR time
-  // rather than by a screen-reader / switch-access user.
+  it("puts no control inside another in an expanded card", async () => {
+    mockListIssues(BACKEND_ISSUES);
+    render(
+      <IssuesScreen mesh={mesh} visitId={1} onBack={noop} onSpawned={noop} />,
+    );
+    const card = await screen.findByTestId("issue-101");
+    await userEvent.click(card);
+    expect(screen.getByTestId("issue-view-101")).toBeTruthy();
+
+    expect(nestedInteractive(card)).toEqual([]);
+  });
+
+  it("toggles once per mouse click, on the trigger or elsewhere on the card", async () => {
+    mockListIssues(BACKEND_ISSUES);
+    render(
+      <IssuesScreen mesh={mesh} visitId={1} onBack={noop} onSpawned={noop} />,
+    );
+    const trigger = await screen.findByRole("button", { name: "#101 Add dark mode" });
+
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(screen.getByTestId("issue-101"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(screen.getAllByText("@octo")[0]);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
   describe("keyboard activation (issue #1259)", () => {
-    /// Helper: render with `BACKEND_ISSUES` loaded and return the card for
-    /// issue #101. Centralised so the four tests below only assert on the
-    /// activation behaviour — not the render plumbing.
-    async function loadAndGetCard() {
+    async function tabToTrigger() {
       mockListIssues(BACKEND_ISSUES);
       render(
         <IssuesScreen mesh={mesh} visitId={1} onBack={noop} onSpawned={noop} />,
       );
-      return await screen.findByTestId("issue-101");
+      const trigger = await screen.findByRole("button", { name: "#101 Add dark mode" });
+      await userEvent.click(screen.getByTestId("issues-filter"));
+      await userEvent.tab();
+      expect(document.activeElement).toBe(trigger);
+      return trigger;
     }
 
-    it("expands the card when Enter is pressed", async () => {
-      const card = await loadAndGetCard();
-      // The body pane should not be visible before activation.
+    it.each([
+      ["Enter", "{Enter}"],
+      ["Space", " "],
+    ])("expands and collapses the card with %s", async (_name, key) => {
+      const trigger = await tabToTrigger();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByTestId("issue-body-101")).toBeNull();
 
-      fireEvent.keyDown(card, { key: "Enter" });
-
-      expect(screen.getByTestId("issue-body-101")).toBeTruthy();
-      expect(screen.getByTestId("issue-spawn-101")).toBeTruthy();
-    });
-
-    it("expands the card when Space is pressed", async () => {
-      const card = await loadAndGetCard();
-      expect(screen.queryByTestId("issue-body-101")).toBeNull();
-
-      fireEvent.keyDown(card, { key: " " });
-
-      expect(screen.getByTestId("issue-body-101")).toBeTruthy();
-    });
-
-    it("toggles the card closed when Enter is pressed a second time", async () => {
-      const card = await loadAndGetCard();
-
-      fireEvent.keyDown(card, { key: "Enter" });
+      await userEvent.keyboard(key);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByTestId("issue-body-101")).toBeTruthy();
 
-      fireEvent.keyDown(card, { key: "Enter" });
+      await userEvent.keyboard(key);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByTestId("issue-body-101")).toBeNull();
     });
 
-    it("ignores keys other than Enter and Space", async () => {
-      const card = await loadAndGetCard();
+    it("reaches each nested control by Tab, and using one keeps the card open", async () => {
+      const trigger = await tabToTrigger();
+      await userEvent.keyboard("{Enter}");
 
-      // A random letter must NOT trigger expansion — only Enter / Space
-      // are activation keys for a button role.
-      fireEvent.keyDown(card, { key: "a" });
-      expect(screen.queryByTestId("issue-body-101")).toBeNull();
+      await userEvent.tab();
+      const editTags = screen.getByRole("button", { name: "Edit tags for issue #101" });
+      expect(document.activeElement).toBe(editTags);
+      await userEvent.keyboard("{Enter}");
+      expect(await screen.findByRole("checkbox", { name: "bug" })).toBeTruthy();
+      await userEvent.keyboard(" ");
+      expect(editTags.getAttribute("aria-expanded")).toBe("false");
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
 
-      fireEvent.keyDown(card, { key: "ArrowDown" });
-      expect(screen.queryByTestId("issue-body-101")).toBeNull();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(screen.getByTestId("issue-spawn-101"));
+      await userEvent.tab();
+      expect(document.activeElement).toBe(screen.getByTestId("issue-spawn-101-menu"));
+
+      await userEvent.tab();
+      const link = screen.getByRole("link", { name: "View" });
+      expect(document.activeElement).toBe(link);
+      const followed = vi.fn((event: Event) => event.preventDefault());
+      link.addEventListener("click", followed);
+      await userEvent.keyboard("{Enter}");
+      expect(followed).toHaveBeenCalledOnce();
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
     });
 
-    it("does not collapse the card when Space bubbles up from the nested Spawn button", async () => {
-      // Regression: a naive onKeyDown handler on the role="button" wrapper
-      // collapses the card on Space bubbled up from the inner Spawn
-      // button, doubling the activation (collapse + spawn). The fix
-      // ignores keydowns whose target is not the card itself.
-      const card = await loadAndGetCard();
-      fireEvent.keyDown(card, { key: "Enter" });
-      expect(screen.getByTestId("issue-spawn-101")).toBeTruthy();
+    it("keeps the card open when the launch menu is opened from it", async () => {
+      const trigger = await tabToTrigger();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.tab();
+      await userEvent.tab();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Choose a launch configuration" }),
+      );
 
-      const spawnBtn = screen.getByTestId("issue-spawn-101");
-      fireEvent.keyDown(spawnBtn, { key: " " });
-
-      // Card must still be open — Space should NOT have collapsed it.
-      expect(screen.getByTestId("issue-spawn-101")).toBeTruthy();
-      expect(screen.getByTestId("issue-body-101")).toBeTruthy();
+      await userEvent.keyboard(" ");
+      expect(screen.getByRole("dialog", { name: "Choose a launch configuration" })).toBeTruthy();
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
     });
   });
 });

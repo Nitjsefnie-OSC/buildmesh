@@ -1,33 +1,57 @@
-//! Harness Login management: add, rename and remove additional Codex logins,
-//! report each login's sign-in state, and drive `codex login` for one.
-//!
 //! The stored model and its pure rules live in
 //! [`crate::preferences::harness_logins`]; this module owns the filesystem and
 //! process side effects.
-//!
-//! Signing in runs the user's own `codex login` with `CODEX_HOME` pointing at
-//! the login's home, so Codex writes the new `auth.json` exactly where a launch
-//! will read it. Buildmesh never reads or writes tokens itself. `codex login`
-//! serves its OAuth callback on a fixed local port, so only one sign-in runs at
-//! a time; starting another cancels the first.
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::preferences::harness_logins::{self as model, HarnessLogin, DEFAULT_LOGIN_ID};
-use crate::services::usage::adapters::codex::{read_login_identity, CodexLoginIdentity};
+use crate::preferences::harness_logins::{
+    self as model, HarnessLogin, LoginHarness, DEFAULT_LOGIN_ID, LOGIN_HARNESSES,
+};
 
 /// How long a sign-in may wait for the browser before it is abandoned.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// The harness this module manages logins for.
-const HARNESS: &str = "codex";
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LoginIdentity {
+    pub signed_in: bool,
+    pub email: Option<String>,
+    pub plan: Option<String>,
+    pub subscription: Option<String>,
+}
+
+fn default_home(harness: &LoginHarness) -> PathBuf {
+    if harness == &model::MCODE {
+        crate::env::minimax_data_dir()
+    } else {
+        crate::env::codex_dir()
+    }
+}
+
+fn read_identity(harness: &LoginHarness, home: &Path) -> LoginIdentity {
+    if harness == &model::MCODE {
+        super::mcode_login::read_login_identity(home)
+    } else {
+        super::usage::adapters::codex::read_login_identity(home)
+    }
+}
+
+fn command_for(harness: &LoginHarness, executable: &Path, home: &Path) -> Command {
+    let mut command = crate::process_util::command_no_window(executable);
+    if harness == &model::MCODE {
+        crate::agent::provider::adapters::mcode::bind_data_dir(&mut command, home);
+    } else {
+        command.env("CODEX_HOME", home);
+    }
+    command.stdin(Stdio::null());
+    command
+}
 
 /// One login as the settings pane shows it.
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
@@ -42,26 +66,22 @@ pub struct HarnessLoginStatus {
     pub signed_in: bool,
     pub email: Option<String>,
     pub plan: Option<String>,
-    /// Label of another login that is signed in to the same ChatGPT account.
     pub same_account_as: Option<String>,
     /// The sign-in in progress (or just finished) for this login.
     pub sign_in: Option<SignInState>,
 }
 
-/// Progress of a `codex login` run.
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
 #[ts(export, export_to = "HarnessLoginSignIn.ts")]
 pub struct SignInState {
-    /// `codex login` is still waiting for the browser.
     pub running: bool,
-    /// The authorisation URL `codex login` printed, for opening it in a
-    /// different browser or profile.
     pub url: Option<String>,
     /// Why the sign-in stopped without signing in.
     pub error: Option<String>,
 }
 
 struct SignInSession {
+    harness_id: &'static str,
     login_id: String,
     child: Child,
     #[cfg(target_os = "windows")]
@@ -79,7 +99,6 @@ struct SignInOutput {
 
 static SIGN_IN: Mutex<Option<SignInSession>> = Mutex::new(None);
 
-/// The default login plus every stored Codex login, with sign-in state.
 pub fn list_blocking() -> Result<Vec<HarnessLoginStatus>, String> {
     list_blocking_from(&crate::preferences::ambient_store()?)
 }
@@ -92,41 +111,55 @@ pub fn list_blocking_from(
     store: &crate::preferences::PreferencesStore,
 ) -> Result<Vec<HarnessLoginStatus>, String> {
     let prefs = store.load()?;
-    Ok(list_with(
-        &prefs,
-        &crate::env::codex_dir(),
-        poll_sign_in,
-        read_login_identity,
-    ))
+    Ok(list_with(&prefs, default_home, poll_sign_in, read_identity))
 }
 
-/// [`list_blocking`] with the sign-in poll and the `auth.json` reader passed
-/// in. The poll runs first: `codex login` writes `auth.json` before it exits,
-/// so a sign-in reported finished has already left its `auth.json` for the
-/// reads that follow.
 fn list_with(
     prefs: &crate::preferences::AppPreferences,
-    default_home: &Path,
-    poll: impl FnOnce() -> Option<(String, SignInState)>,
-    read: impl Fn(&Path) -> CodexLoginIdentity,
+    default_home: impl Fn(&LoginHarness) -> PathBuf,
+    poll: impl FnOnce() -> Option<(&'static str, String, SignInState)>,
+    read: impl Fn(&LoginHarness, &Path) -> LoginIdentity,
 ) -> Vec<HarnessLoginStatus> {
     let session = poll();
+    LOGIN_HARNESSES
+        .iter()
+        .flat_map(|harness| {
+            list_harness(
+                harness,
+                prefs,
+                &default_home(harness),
+                session.as_ref(),
+                &read,
+            )
+        })
+        .collect()
+}
+
+fn list_harness(
+    harness: &LoginHarness,
+    prefs: &crate::preferences::AppPreferences,
+    default_home: &Path,
+    session: Option<&(&'static str, String, SignInState)>,
+    read: &impl Fn(&LoginHarness, &Path) -> LoginIdentity,
+) -> Vec<HarnessLoginStatus> {
     let mut entries: Vec<(HarnessLoginStatus, Option<String>)> = Vec::new();
     entries.push(status_entry(
+        harness,
         DEFAULT_LOGIN_ID,
         "Default",
         default_home,
         true,
-        read(default_home),
+        read(harness, default_home),
     ));
-    for login in model::logins_for(prefs, HARNESS) {
+    for login in model::logins_for(prefs, harness.id) {
         let home = Path::new(&login.home);
         entries.push(status_entry(
+            harness,
             &login.id,
             &login.label,
             home,
             false,
-            read(home),
+            read(harness, home),
         ));
     }
     let labels: Vec<(Option<String>, String)> = entries
@@ -138,8 +171,8 @@ fn list_with(
         .enumerate()
         .map(|(index, (mut status, user))| {
             status.same_account_as = duplicate_of(index, user.as_deref(), &labels);
-            if let Some((login_id, state)) = &session {
-                if login_id == &status.id {
+            if let Some((harness_id, login_id, state)) = session {
+                if *harness_id == harness.id && login_id == &status.id {
                     status.sign_in = Some(state.clone());
                 }
             }
@@ -149,11 +182,12 @@ fn list_with(
 }
 
 fn status_entry(
+    harness: &LoginHarness,
     id: &str,
     label: &str,
     home: &Path,
     is_default: bool,
-    identity: CodexLoginIdentity,
+    identity: LoginIdentity,
 ) -> (HarnessLoginStatus, Option<String>) {
     let user = identity
         .signed_in
@@ -162,7 +196,7 @@ fn status_entry(
     (
         HarnessLoginStatus {
             id: id.to_string(),
-            harness_id: HARNESS.to_string(),
+            harness_id: harness.id.to_string(),
             label: label.to_string(),
             home: home.to_string_lossy().into_owned(),
             is_default,
@@ -190,57 +224,43 @@ pub(crate) fn duplicate_of(
         .map(|(_, (_, label))| label.clone())
 }
 
-/// Add a login named `label`, creating its home under the user's home folder
-/// and seeding it from the default home.
-pub fn add_blocking(label: &str) -> Result<HarnessLogin, String> {
-    add_in(
-        &crate::services::usage::types::home_dir(),
-        &crate::env::codex_dir(),
-        label,
-    )
-}
-
-/// [`add_blocking`] with the user's home and the default Codex home supplied.
-pub(crate) fn add_in(
-    user_home: &Path,
-    default_home: &Path,
-    label: &str,
-) -> Result<HarnessLogin, String> {
+pub fn add_blocking(harness_id: &str, label: &str) -> Result<HarnessLogin, String> {
+    let harness = model::require_login_harness(harness_id)?;
     add_in_from(
         &crate::preferences::ambient_store()?,
-        user_home,
-        default_home,
+        harness,
+        &crate::services::usage::types::home_dir(),
+        &default_home(harness),
         label,
     )
 }
 
-/// [`add_in`] against an explicit store.
-///
 /// The caller owns the store, so the login this adds is stored in *that*
 /// profile (issue #1482).
 pub(crate) fn add_in_from(
     store: &crate::preferences::PreferencesStore,
+    harness: &LoginHarness,
     user_home: &Path,
     default_home: &Path,
     label: &str,
 ) -> Result<HarnessLogin, String> {
     let label = model::validate_label(label)?;
     let prefs = store.load()?;
-    ensure_label_free(&prefs.harness_logins, None, &label)?;
+    ensure_label_free(harness, &prefs.harness_logins, None, &label)?;
     let id = model::unique_id_for(&label, &prefs.harness_logins);
     let login = HarnessLogin {
-        harness_id: HARNESS.to_string(),
+        harness_id: harness.id.to_string(),
         label: label.clone(),
-        home: model::managed_home_for(user_home, &id)
+        home: model::managed_home_for(harness, user_home, &id)
             .to_string_lossy()
             .into_owned(),
         id,
     };
     // Create the folder before the preference write, outside the preferences
     // lock: a login is only listed once its home exists.
-    model::seed_home(Path::new(&login.home), Some(default_home))?;
+    model::seed_home(harness, Path::new(&login.home), Some(default_home))?;
     store.try_update(|prefs| {
-        ensure_label_free(&prefs.harness_logins, None, &label)?;
+        ensure_label_free(harness, &prefs.harness_logins, None, &label)?;
         if prefs
             .harness_logins
             .iter()
@@ -255,16 +275,20 @@ pub(crate) fn add_in_from(
 }
 
 fn ensure_label_free(
+    harness: &LoginHarness,
     logins: &[HarnessLogin],
     except_id: Option<&str>,
     label: &str,
 ) -> Result<(), String> {
     if logins.iter().any(|login| {
-        login.harness_id == HARNESS
+        login.harness_id == harness.id
             && Some(login.id.as_str()) != except_id
             && login.label.eq_ignore_ascii_case(label)
     }) {
-        return Err(format!("A Codex login named \"{label}\" already exists"));
+        return Err(format!(
+            "A {} login named \"{label}\" already exists",
+            harness.name
+        ));
     }
     Ok(())
 }
@@ -287,12 +311,14 @@ pub fn rename_blocking_from(
     let label = model::validate_label(label)?;
     let mut renamed: Option<HarnessLogin> = None;
     store.try_update(|prefs| {
-        ensure_label_free(&prefs.harness_logins, Some(id), &label)?;
-        let login = prefs
+        let index = prefs
             .harness_logins
-            .iter_mut()
-            .find(|login| login.id == id)
-            .ok_or_else(|| format!("Codex login '{id}' no longer exists"))?;
+            .iter()
+            .position(|login| login.id == id)
+            .ok_or_else(|| format!("Login '{id}' no longer exists"))?;
+        let harness = model::require_login_harness(&prefs.harness_logins[index].harness_id)?;
+        ensure_label_free(harness, &prefs.harness_logins, Some(id), &label)?;
+        let login = &mut prefs.harness_logins[index];
         login.label = label.clone();
         renamed = Some(login.clone());
         Ok(())
@@ -316,12 +342,14 @@ pub fn remove_blocking_from(
     store: &crate::preferences::PreferencesStore,
     id: &str,
 ) -> Result<(), String> {
-    cancel_sign_in_for(id);
+    for harness in LOGIN_HARNESSES {
+        cancel_sign_in_for(harness, id);
+    }
     store.try_update(|prefs| {
         let before = prefs.harness_logins.len();
         prefs.harness_logins.retain(|login| login.id != id);
         if prefs.harness_logins.len() == before {
-            return Err(format!("Codex login '{id}' no longer exists"));
+            return Err(format!("Login '{id}' no longer exists"));
         }
         for configuration in &mut prefs.spawn_configurations {
             if configuration.login_id.as_deref() == Some(id) {
@@ -333,13 +361,22 @@ pub fn remove_blocking_from(
     Ok(())
 }
 
-/// Start `codex login` for `id`, replacing any sign-in already running.
-pub fn start_sign_in_blocking(id: &str) -> Result<SignInState, String> {
-    let home = home_for(id)?;
+pub fn start_sign_in_blocking(harness_id: &str, id: &str) -> Result<SignInState, String> {
+    let harness = model::require_login_harness(harness_id)?;
+    let home = home_for(harness, id)?;
     std::fs::create_dir_all(&home)
         .map_err(|e| format!("Could not create the login folder {}: {e}", home.display()))?;
-    let executable = crate::agent::detection::resolve_spawn_binary("codex")
-        .ok_or("Codex is not installed or not on PATH; install it and try again")?;
+    let executable =
+        crate::agent::detection::resolve_spawn_binary(harness.id).ok_or_else(|| {
+            format!(
+                "{} is not installed or not on PATH; install it and try again",
+                harness.name
+            )
+        })?;
+    if harness == &model::MCODE {
+        cancel_sign_in_for(harness, id);
+        super::mcode_login::prepare_sign_in(&home, || command_for(harness, &executable, &home))?;
+    }
     // Held until the new session is stored, so two starts cannot both spawn
     // and leave one `codex login` running untracked.
     let mut slot = lock();
@@ -347,16 +384,17 @@ pub fn start_sign_in_blocking(id: &str) -> Result<SignInState, String> {
         terminate(&mut previous);
     }
 
-    let mut command = crate::process_util::command_no_window(&executable);
+    if home_for(harness, id)? != home {
+        return Err(format!("{} login '{id}' has changed", harness.name));
+    }
+    let mut command = command_for(harness, &executable, &home);
     command
         .arg("login")
-        .env("CODEX_HOME", &home)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|e| format!("Could not start `codex login`: {e}"))?;
+        .map_err(|e| format!("Could not start `{} login`: {e}", harness.id))?;
     #[cfg(target_os = "windows")]
     let job = crate::process_util::JobHandle::contain(child.id());
     let output = Arc::new(Mutex::new(SignInOutput::default()));
@@ -367,6 +405,7 @@ pub fn start_sign_in_blocking(id: &str) -> Result<SignInState, String> {
         watch_output(stderr, Arc::clone(&output));
     }
     *slot = Some(SignInSession {
+        harness_id: harness.id,
         login_id: id.to_string(),
         child,
         #[cfg(target_os = "windows")]
@@ -382,22 +421,21 @@ pub fn start_sign_in_blocking(id: &str) -> Result<SignInState, String> {
     })
 }
 
-/// Stop the sign-in for `id` if one is running.
-pub fn cancel_sign_in_blocking(id: &str) -> Result<(), String> {
-    cancel_sign_in_for(id);
+pub fn cancel_sign_in_blocking(harness_id: &str, id: &str) -> Result<(), String> {
+    cancel_sign_in_for(model::require_login_harness(harness_id)?, id);
     Ok(())
 }
 
-fn home_for(id: &str) -> Result<PathBuf, String> {
+fn home_for(harness: &LoginHarness, id: &str) -> Result<PathBuf, String> {
     if id == DEFAULT_LOGIN_ID {
-        return Ok(crate::env::codex_dir());
+        return Ok(default_home(harness));
     }
     let prefs = crate::preferences::load()?;
-    model::logins_for(&prefs, HARNESS)
+    model::logins_for(&prefs, harness.id)
         .into_iter()
         .find(|login| login.id == id)
         .map(|login| PathBuf::from(&login.home))
-        .ok_or_else(|| format!("Codex login '{id}' no longer exists"))
+        .ok_or_else(|| format!("{} login '{id}' no longer exists", harness.name))
 }
 
 fn lock() -> std::sync::MutexGuard<'static, Option<SignInSession>> {
@@ -421,18 +459,21 @@ fn watch_output(stream: impl std::io::Read + Send + 'static, output: Arc<Mutex<S
     });
 }
 
-/// The first OpenAI authorisation URL in a line of `codex login` output.
 pub(crate) fn auth_url_in(line: &str) -> Option<String> {
     let start = line.find("https://")?;
     let url: String = line[start..]
         .chars()
         .take_while(|c| !c.is_whitespace())
         .collect();
-    url.contains("openai.com").then_some(url)
+    let host = url["https://".len()..].split(['/', '?', ':']).next()?;
+    ["openai.com", "minimax.io", "minimax.cn"]
+        .iter()
+        .any(|site| host == *site || host.ends_with(&format!(".{site}")))
+        .then_some(url)
 }
 
 /// Advance the running session (exit, timeout) and report it.
-fn poll_sign_in() -> Option<(String, SignInState)> {
+fn poll_sign_in() -> Option<(&'static str, String, SignInState)> {
     let mut guard = lock();
     let session = guard.as_mut()?;
     if session.finished.is_none() {
@@ -449,9 +490,9 @@ fn poll_sign_in() -> Option<(String, SignInState)> {
             Ok(Some(_)) => Some(SignInState {
                 running: false,
                 url,
-                error: Some(
-                    last_line.unwrap_or_else(|| "`codex login` exited without signing in".into()),
-                ),
+                error: Some(last_line.unwrap_or_else(|| {
+                    format!("`{} login` exited without signing in", session.harness_id)
+                })),
             }),
             Ok(None) if session.started.elapsed() > SIGN_IN_TIMEOUT => {
                 terminate(session);
@@ -463,6 +504,7 @@ fn poll_sign_in() -> Option<(String, SignInState)> {
             }
             Ok(None) => {
                 return Some((
+                    session.harness_id,
                     session.login_id.clone(),
                     SignInState {
                         running: true,
@@ -474,7 +516,10 @@ fn poll_sign_in() -> Option<(String, SignInState)> {
             Err(error) => Some(SignInState {
                 running: false,
                 url,
-                error: Some(format!("Could not check `codex login`: {error}")),
+                error: Some(format!(
+                    "Could not check `{} login`: {error}",
+                    session.harness_id
+                )),
             }),
         };
         session.finished = finished;
@@ -482,20 +527,21 @@ fn poll_sign_in() -> Option<(String, SignInState)> {
     session
         .finished
         .clone()
-        .map(|state| (session.login_id.clone(), state))
+        .map(|state| (session.harness_id, session.login_id.clone(), state))
 }
 
-fn cancel_sign_in_for(id: &str) {
+fn cancel_sign_in_for(harness: &LoginHarness, id: &str) {
     let mut guard = lock();
-    if guard.as_ref().is_some_and(|session| session.login_id == id) {
+    if guard
+        .as_ref()
+        .is_some_and(|session| session.harness_id == harness.id && session.login_id == id)
+    {
         if let Some(mut session) = guard.take() {
             terminate(&mut session);
         }
     }
 }
 
-/// Kill `codex login` and everything it started. On Windows the npm shim runs
-/// Codex as a grandchild that would otherwise keep the callback port open.
 fn terminate(session: &mut SignInSession) {
     #[cfg(target_os = "windows")]
     if let Some(job) = session.job.take() {

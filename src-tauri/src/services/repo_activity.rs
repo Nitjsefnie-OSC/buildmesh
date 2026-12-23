@@ -9,11 +9,11 @@ use crate::models::{
 };
 use crate::services::github::activity::{ActivityCursor, RepoActivity, RepoItem};
 use crate::services::github::wire::GitHubPullRequest;
-use crate::services::github::{feeds, repository, GitHubClient};
+use crate::services::github::{feeds, repository, GitHubClient, PullRequestMergeState};
 use crate::services::mesh_room::{self, now_ms, RoomError};
 use crate::services::mesh_room_activity::{
-    ledger_timestamp_ms, record_pull_requests, ClosedPullRequest, NodeBranch, RoomWriter,
-    ACTIVITY_BACKFILL_MS,
+    ledger_timestamp_ms, record_pull_requests, settle_unlisted_cards, ClosedPullRequest,
+    NodeBranch, RoomWriter, ACTIVITY_BACKFILL_MS,
 };
 use crate::services::{relay, relay_rollup};
 
@@ -36,6 +36,7 @@ impl RelayWriter for AppHandle {
 pub(crate) trait RepoSource {
     fn activity(&self, cursor: &ActivityCursor) -> Result<RepoActivity, String>;
     fn pulls(&self, state: &str) -> Result<Vec<GitHubPullRequest>, String>;
+    fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String>;
     fn is_cloud(&self, node: &AgentNode) -> bool;
     fn local_branch(&self, node: &AgentNode) -> Option<Branch>;
     fn cloud_branch(&self, node: &AgentNode) -> Result<Option<Branch>, String>;
@@ -56,6 +57,10 @@ impl RepoSource for GitHubSource {
 
     fn pulls(&self, state: &str) -> Result<Vec<GitHubPullRequest>, String> {
         feeds::get_repo_pulls_blocking(self.mesh_id, state.to_string(), None).map(|feed| feed.items)
+    }
+
+    fn pull_state(&self, number: i64) -> Result<PullRequestMergeState, String> {
+        feeds::get_pr_merge_state_blocking(self.mesh_id, number)
     }
 
     fn is_cloud(&self, node: &AgentNode) -> bool {
@@ -100,6 +105,8 @@ pub(crate) struct RepoWatch {
     open: Option<Vec<GitHubPullRequest>>,
     cloud: HashMap<i64, Option<Branch>>,
     awaiting_feed: bool,
+    closed: HashSet<i64>,
+    unsettled: bool,
 }
 
 #[derive(Default)]
@@ -171,14 +178,29 @@ pub(crate) fn check_repo(
         RepoActivity::Unavailable => (Vec::new(), cursor, false),
     };
     let pulls_changed = fresh.iter().any(|item| item.pull_request.is_some());
-    let has_card = has_open_card(mesh_id).map_err(String::from)?;
+    let has_card = has_card_like(mesh_id, "pr/")?;
     let awaiting_feed = known.is_some_and(|watch| watch.awaiting_feed);
     let engaged = active || awaiting_feed || (pulls_changed && has_card);
 
     let mut closed: Vec<ClosedPullRequest> = fresh.iter().filter_map(closed_pull_request).collect();
-    if (known.is_none() || !listed) && (has_card || (active && !listed)) {
-        closed.extend(source.pulls("closed")?.iter().map(ClosedPullRequest::from));
+    let has_settled_card = known.is_none() && has_card_like(mesh_id, "pr-closed/")?;
+    if (known.is_none() || !listed) && (has_card || has_settled_card || (active && !listed)) {
+        closed.extend(
+            source
+                .pulls("closed")?
+                .iter()
+                .filter(|pr| !fresh.iter().any(|item| item.number == pr.number))
+                .map(ClosedPullRequest::from),
+        );
     }
+    let mut closed_numbers = known
+        .filter(|_| listed)
+        .map(|watch| watch.closed.clone())
+        .unwrap_or_default();
+    for item in &fresh {
+        closed_numbers.remove(&item.number);
+    }
+    closed_numbers.extend(closed.iter().map(|pr| pr.number));
 
     let current = listed && !pulls_changed && !awaiting_feed;
     let mut open = known
@@ -219,7 +241,7 @@ pub(crate) fn check_repo(
         }));
     }
     if open.is_none() && !branches.is_empty() {
-        open = Some(source.pulls("open")?);
+        open = Some(open_pulls(source, &closed_numbers)?);
     }
     if !branches.is_empty() || !closed.is_empty() {
         record_pull_requests(
@@ -232,6 +254,17 @@ pub(crate) fn check_repo(
             now_ms,
         )
         .map_err(String::from)?;
+    }
+    let mut unsettled = false;
+    if (known.is_none_or(|watch| watch.unsettled) || !listed) && has_card_like(mesh_id, "pr/")? {
+        let listed_open = match open.take() {
+            Some(held) => held,
+            None => open_pulls(source, &closed_numbers)?,
+        };
+        let lookup = |number| source.pull_state(number);
+        unsettled = !settle_unlisted_cards(writer, mesh_id, &listed_open, lookup, now_ms)
+            .map_err(String::from)?;
+        open = Some(listed_open);
     }
     if !fresh.is_empty() {
         let room = db::list_room_messages(mesh_id).map_err(|error| error.to_string())?;
@@ -257,13 +290,24 @@ pub(crate) fn check_repo(
         open,
         cloud,
         awaiting_feed: lagging,
+        closed: closed_numbers,
+        unsettled,
     })
 }
 
-fn has_open_card(mesh_id: i64) -> Result<bool, RoomError> {
-    db::latest_room_message_with_prefix(mesh_id, "pr/")
+fn open_pulls(
+    source: &dyn RepoSource,
+    closed: &HashSet<i64>,
+) -> Result<Vec<GitHubPullRequest>, String> {
+    let mut open = source.pulls("open")?;
+    open.retain(|pr| !closed.contains(&pr.number));
+    Ok(open)
+}
+
+fn has_card_like(mesh_id: i64, prefix: &str) -> Result<bool, String> {
+    db::latest_room_message_with_prefix(mesh_id, prefix)
         .map(|card| card.is_some())
-        .map_err(mesh_room::db_error)
+        .map_err(|error| error.to_string())
 }
 
 fn closed_pull_request(item: &RepoItem) -> Option<ClosedPullRequest> {
