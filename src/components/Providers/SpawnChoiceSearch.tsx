@@ -55,7 +55,7 @@ function findChoices(query: string, parents: SpawnOption[], recipes: SpawnOption
       }
     };
     const harnessLogins = parent.is_proxied ? [] : logins.filter(login => login.harness_id === parent.harness_id);
-    if (logins.length <= 1 || harnessLogins.length === 0) {
+    if (harnessLogins.length <= 1) {
       addRecipes();
       continue;
     }
