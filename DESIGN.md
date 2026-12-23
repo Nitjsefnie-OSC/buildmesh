@@ -271,7 +271,7 @@ not use `text-muted` for information the user needs to act on — that is what
 | `accent-amber` | `#f59e0b` | `#d97706` | Warning / diff-modified / needs attention |
 | `status-warning-strong` | `#f59e0b` | `#92400e` | The amber **as text** — Circuits gate-category labels |
 | `accent-red` | `#ef4444` | `#dc2626` | Error / diff-deleted / destructive |
-| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** — failure lines on Relay and on Companion action cards, where `status-error` measures 4.44:1 on `bg-card` in the light theme |
+| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** — failure lines on Relay and on Companion action cards, where `status-error` measures 4.44:1 on `bg-card` in the light theme, and the **Cancel task** label in Companion mode |
 
 On light backgrounds the accents darken one step (cyan-500 → cyan-600 etc.)
 because the dark-theme hues fall below 3:1 on near-white. Always consume the
@@ -655,7 +655,9 @@ it is updated too.
   - **Agent actions** keep violet: `accent-violet-strong` for the label, the
     link and the icon it carries (the icon inherits the label's colour); the
     graphic `accent-violet` is for rings and washes (see
-    [Accents](#accents)).
+    [Accents](#accents)). Companion's filled controls (Ask, Confirm execution
+    and the title-bar pill) rest on `bg-accent-violet/20` and hover on
+    `bg-accent-violet/30`, and a disabled Ask takes the neutral pair above.
   - **Low-emphasis calls to action inside a card, banner or settings row** —
     the update prompt's Install & Restart / Restart now / Retry, the remote-access
     Enable button and the diff overlay's Back to Terminals — use the accent

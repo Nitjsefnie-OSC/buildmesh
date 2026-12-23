@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { pressUntilFocused } from './utils/keyboard-focus';
 
 test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 
@@ -32,14 +33,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/mobile/index.html');
   await page.getByTestId('mesh-actions-3').click();
 });
-
-async function pressUntilFocused(page: Page, key: 'Tab' | 'Shift+Tab', target: Locator, presses = 30) {
-  for (let index = 0; index < presses; index++) {
-    if (await target.evaluate(element => element === document.activeElement)) return;
-    await page.keyboard.press(key);
-  }
-  await expect(target).toBeFocused();
-}
 
 async function expectFocusRing(page: Page, card: Locator, target: Locator) {
   const accent = await page.evaluate(() => {
