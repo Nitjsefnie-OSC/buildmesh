@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-22). Replaces [ADR-0052](0052-probe-scope-progressive-disclosure.md),
+Accepted (2026-12-23). Replaces [ADR-0052](0052-probe-scope-progressive-disclosure.md),
 which awaited user confirmation and was rejected in use. Like that record, it
 amends the display half of [ADR-0029](0029-probe-context-lenses.md) and
 [ADR-0041](0041-disclosure-over-capture.md): the header no longer shows

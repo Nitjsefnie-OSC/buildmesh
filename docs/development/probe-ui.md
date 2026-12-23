@@ -251,7 +251,8 @@ width, ⊞ opens its grouped tool picker) for fast alternation; it renders
 only while the panel is open and adds no reopen affordance, so the closed-render discipline stands. The strip's tabs are
 icons at every width, named by tooltip and accessible name, and the strip
 carries the panel's close button; the row under it names the destination and
-its subject on one line. Those two rows are the whole header.
+its subject, which wraps below the name when both do not fit. Those two rows are
+the whole header.
 
 Omnibar discovery and the inspector's All tools picker list every
 destination; the title bar's More disclosure lists only the utilities folded
