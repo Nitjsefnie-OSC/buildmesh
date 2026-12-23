@@ -132,9 +132,8 @@ fn discard_proceeds_once_a_starting_agent_finishes() {
     let starting = SpawnInFlightClaim::try_claim(add_node(&mesh)).unwrap();
 
     std::thread::scope(|scope| {
-        let discard = scope.spawn(|| discard_files_in(root.path(), &mesh, SPAWN_WAIT));
-        drop(starting);
-        discard.join().unwrap().unwrap();
+        scope.spawn(move || drop(starting));
+        discard_files_in(root.path(), &mesh, SPAWN_WAIT).unwrap();
     });
 
     assert!(!Path::new(&mesh.path).exists());
@@ -178,4 +177,19 @@ fn a_failed_discard_keeps_the_mesh_for_a_retry() {
     crate::commands::mesh::delete_mesh_inner(mesh.id).unwrap_err();
 
     assert!(db::get_mesh_by_id(mesh.id).unwrap().temporary);
+}
+
+#[test]
+fn a_temporary_mesh_never_takes_over_an_existing_mesh() {
+    let _db = db::test_support::isolated();
+    let root = tempfile::tempdir().unwrap();
+    let kept = create(root.path()).unwrap();
+    db::keep_mesh(kept.id).unwrap();
+    std::fs::remove_dir_all(&kept.path).unwrap();
+
+    assert!(db::create_temporary_mesh(&kept.name, &kept.path).is_err());
+
+    let after = db::get_mesh_by_id(kept.id).unwrap();
+    assert!(!after.temporary);
+    assert_eq!(db::list_meshes().unwrap().len(), 1);
 }

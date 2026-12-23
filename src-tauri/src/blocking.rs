@@ -140,6 +140,7 @@ fn lane_for(label: &str) -> BlockingLane {
             | "delete_worktrees"
             | "create_agent_node"
             | "create_mesh"
+            | "create_temporary_mesh"
             | "create_test_mesh"
             | "delete_agent_node"
             | "delete_mesh"

@@ -167,7 +167,16 @@ pub(crate) fn create_mesh_with_base_ref_inner(
     if let Some(id) = existing {
         return get_mesh_by_id_inner(db, id);
     }
+    insert_mesh_inner(db, name, path, base_ref, use_worktree)
+}
 
+fn insert_mesh_inner(
+    db: &Connection,
+    name: &str,
+    path: &str,
+    base_ref: &str,
+    use_worktree: bool,
+) -> SqlResult<Mesh> {
     // Append at end of position list
     let next_position: i64 = db.query_row(
         "SELECT COALESCE(MAX(position), 0) + 1 FROM meshes",
@@ -192,7 +201,7 @@ pub(crate) fn create_mesh_with_base_ref_inner(
 pub fn create_temporary_mesh(name: &str, path: &str) -> SqlResult<Mesh> {
     let db = write_conn();
     let tx = db.unchecked_transaction()?;
-    let mesh = create_mesh_with_base_ref_inner(&tx, name, path, "origin/main", false)?;
+    let mesh = insert_mesh_inner(&tx, name, path, "origin/main", false)?;
     set_mesh_temporary_inner(&tx, mesh.id, true)?;
     let mesh = get_mesh_by_id_inner(&tx, mesh.id)?;
     tx.commit()?;
