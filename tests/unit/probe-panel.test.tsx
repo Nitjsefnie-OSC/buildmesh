@@ -311,6 +311,17 @@ describe('ProbePanel', () => {
     expect(screen.getByTestId('probe-context-empty').textContent).toContain('Agent lens');
   });
 
+  it.each([
+    ['review', 'Agent lens: focus an agent terminal to review the changes it has made.'],
+    ['runRecord', 'Agent lens: focus an agent terminal to see what it did during its run.'],
+  ] as const)('tells the user what focusing an agent shows on the %s tab', (probeTab, hint) => {
+    seedAgentNodes([]);
+    useUIStore.setState({ probeOpen: true, probeTab });
+    render(<ProbePanel />);
+
+    expect(screen.getByTestId('probe-context-empty').textContent).toBe(`No active agent node${hint}`);
+  });
+
   it('renders the Project Files tab body (Changed Files + File Tree) when the ðŸ“ tab is active', async () => {
     // Issue #376 — the ðŸ“ tab no longer shows a "coming soon" placeholder,
     // it shows the same ChangedFilesSection + collapsible FileTree that
