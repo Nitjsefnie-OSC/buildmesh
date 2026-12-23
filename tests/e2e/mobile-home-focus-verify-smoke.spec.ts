@@ -33,8 +33,17 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId('node-2')).toBeVisible();
 });
 
+async function paintedBox(target: Locator) {
+  await target.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().map(animation => animation.finished));
+  });
+  const { x, y, width, height } = (await target.boundingBox())!;
+  const [left, top] = [Math.round(x), Math.round(y)];
+  return { x: left, y: top, width: Math.round(x + width) - left, height: Math.round(y + height) - top };
+}
+
 async function matchesToken(page: Page, token: string, points: Point[]) {
-  const screenshot = (await page.screenshot({ scale: 'device' })).toString('base64');
+  const screenshot = (await page.screenshot({ scale: 'device', animations: 'disabled' })).toString('base64');
   return page.evaluate(async ({ screenshot, token, points }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${screenshot}`;
@@ -56,7 +65,7 @@ async function matchesToken(page: Page, token: string, points: Point[]) {
 
 async function expectWholeRing(page: Page, target: Locator, name: string) {
   await expect(target).toBeFocused();
-  const { x, y, width, height } = (await target.boundingBox())!;
+  const { x, y, width, height } = await paintedBox(target);
   const along = (start: number, length: number) =>
     Array.from({ length: Math.floor(length - 2 * CORNER) + 1 }, (_, step) => start + CORNER + step);
   const sides: Record<string, Point[]> = {
@@ -99,7 +108,7 @@ test('a failed agent shows its whole focus ring', async ({ page }) => {
 });
 
 test('a pressed end filter stays inside the rounded corners of the strip', async ({ page }) => {
-  const { x, y, width, height } = (await page.getByTestId('summary-strip').boundingBox())!;
+  const { x, y, width, height } = await paintedBox(page.getByTestId('summary-strip'));
   for (const [value, fromEdge] of [
     ['attention', (inset: number) => x + inset],
     ['all', (inset: number) => x + width - inset],
@@ -110,11 +119,14 @@ test('a pressed end filter stays inside the rounded corners of the strip', async
     const outside = [y + 1.5, y + height - 1.5].map(top => ({ x: fromEdge(1.5), y: top }));
     expect(await matchesToken(page, '--bg', outside), `the page shows at both corners beside "${value}"`)
       .toEqual([true, true]);
+    const fill = [{ x: fromEdge(40), y: y + height - 6 }];
+    expect(await matchesToken(page, '--surface-3', fill), `the fill of "${value}" is drawn`)
+      .toEqual([true]);
     const underline = [{ x: fromEdge(40), y: y + height - 2 }];
     expect(await matchesToken(page, '--accent', underline), `the underline of "${value}" is drawn`)
       .toEqual([true]);
-    const aboveUnderline = [{ x: fromEdge(4), y: y + height - 4 }];
-    expect(await matchesToken(page, '--surface-3', aboveUnderline), `the underline of "${value}" stays flat at the corner`)
-      .toEqual([true]);
+    const aboveUnderline = [3.5, 4, 4.5].map(inset => ({ x: fromEdge(inset), y: y + height - 4.5 }));
+    expect(await matchesToken(page, '--accent', aboveUnderline), `the underline of "${value}" stays flat at the corner`)
+      .toEqual([false, false, false]);
   }
 });
