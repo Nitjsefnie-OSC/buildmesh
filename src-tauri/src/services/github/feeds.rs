@@ -9,9 +9,7 @@ use super::wire::{
 };
 use crate::db;
 
-use crate::services::github::{
-    self, GitHubClient, GitHubError, GitHubPageCompleteness, PullRequestMergeState,
-};
+use crate::services::github::{self, GitHubClient, GitHubError, GitHubPageCompleteness};
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -470,33 +468,6 @@ pub(crate) fn get_pr_mergeability_blocking(
         mergeable,
         mergeable_state,
     })
-}
-
-pub(crate) struct PullRequestStateLookup {
-    mesh_id: i64,
-    target: Option<Result<(GitHubClient, String, String), String>>,
-}
-
-impl PullRequestStateLookup {
-    pub(crate) fn new(mesh_id: i64) -> Self {
-        Self {
-            mesh_id,
-            target: None,
-        }
-    }
-
-    pub(crate) fn get(&mut self, pr_number: i64) -> Result<PullRequestMergeState, String> {
-        let ready = self.target.get_or_insert_with(|| {
-            let mesh = db::get_mesh_by_id(self.mesh_id).map_err(|e| e.to_string())?;
-            let (owner, repo) = resolve_github_owner_repo(&mesh)?;
-            let client = GitHubClient::new().map_err(|e| e.to_string())?;
-            Ok((client, owner, repo))
-        });
-        let (client, owner, repo) = ready.as_ref().map_err(Clone::clone)?;
-        client
-            .pull_request_merge_state(owner, repo, pr_number)
-            .map_err(|e| e.to_string())
-    }
 }
 
 /// Sync core for [`get_prs_mergeability`](crate::commands::pr::get_prs_mergeability) — see [`get_repo_issues_blocking`](crate::services::github::feeds::get_repo_issues_blocking).

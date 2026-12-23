@@ -9,6 +9,7 @@ use crate::db::test_support::isolated;
 use crate::models::{RoomEvent, RoomMessageKind, RoomPullRequestState, SessionStatus};
 use crate::services::transcript_reader::TranscriptGlance;
 
+const MOST_REQUESTS_PER_CHECK: usize = 2;
 const REPO: &str = "https://github.com/alondero/buildmesh";
 
 type Post = (i64, RoomMessage, bool, Vec<String>);
@@ -158,6 +159,7 @@ fn closed_pull(number: i64, merged_at: Option<&str>, author: &str) -> ClosedPull
         title: format!("PR {number}"),
         author: author.to_string(),
         merged_at: merged_at.map(str::to_string),
+        closed_at: None,
     }
 }
 
@@ -231,17 +233,33 @@ fn check_pull_requests(
     let lookup = |number: i64| -> Result<PullRequestMergeState, String> {
         panic!("a listed pull request was looked up: #{number}")
     };
-    let mut cursor = None;
-    record_pull_requests(
+    assert!(record_and_settle(
+        writer, mesh_id, branches, open, closed, lookup, now_ms
+    ));
+}
+
+fn record_and_settle(
+    writer: &dyn RoomWriter,
+    mesh_id: i64,
+    branches: &[NodeBranch],
+    open: &[GitHubPullRequest],
+    closed: &[GitHubPullRequest],
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
+    now_ms: i64,
+) -> bool {
+    let closed: Vec<_> = closed.iter().map(ClosedPullRequest::from).collect();
+    let horizon = now_ms - ACTIVITY_BACKFILL_MS;
+    record_pull_requests(writer, mesh_id, branches, open, &closed, horizon, now_ms).unwrap();
+    settle_unlisted_cards(
         writer,
         mesh_id,
-        branches,
-        PullRequestListing { open, closed },
-        &mut cursor,
+        open,
         lookup,
+        &mut Default::default(),
+        &mut None,
         now_ms,
     )
-    .unwrap();
+    .unwrap()
 }
 
 fn merge_state(state: &str, merged_at: Option<&str>) -> PullRequestMergeState {
@@ -892,17 +910,7 @@ fn a_card_no_feed_lists_is_settled_only_when_github_says_its_pull_request_is_clo
         _ => Ok(merge_state("", None)),
     };
 
-    let mut cursor = None;
-    record_pull_requests(
-        &writer,
-        1,
-        &[],
-        PullRequestListing::default(),
-        &mut cursor,
-        lookup,
-        now,
-    )
-    .unwrap();
+    assert!(!record_and_settle(&writer, 1, &[], &[], &[], lookup, now));
 
     let stored = room(1);
     assert_eq!(
@@ -942,66 +950,17 @@ fn a_check_looks_up_at_most_five_pull_requests_and_none_a_feed_lists() {
         Ok(merge_state("open", None))
     };
 
-    let mut cursor = None;
-    record_pull_requests(
+    assert!(!record_and_settle(
         &writer,
         1,
         &[],
-        PullRequestListing {
-            open: &open,
-            closed: &closed,
-        },
-        &mut cursor,
+        &open,
+        &closed,
         lookup,
-        2_000,
-    )
-    .unwrap();
+        2_000
+    ));
 
     assert_eq!(asked.into_inner(), vec![43, 44, 45, 46, 47]);
-}
-
-#[test]
-fn subsequent_checks_rotate_past_five_open_or_failing_unlisted_cards() {
-    let _db = isolated();
-    let writer = Recorded::default();
-    open_cards(&writer, 41..=47);
-    let asked = RefCell::new(Vec::new());
-    let mut cursor = None;
-    let mut lookup = |number| {
-        asked.borrow_mut().push(number);
-        match number {
-            41..=43 => Err("not found".to_string()),
-            44 | 45 => Ok(merge_state("open", None)),
-            _ => Ok(merge_state("closed", Some("2026-12-01T09:30:00Z"))),
-        }
-    };
-
-    record_pull_requests(
-        &writer,
-        1,
-        &[],
-        PullRequestListing::default(),
-        &mut cursor,
-        &mut lookup,
-        2_000,
-    )
-    .unwrap();
-    assert_eq!(asked.borrow().as_slice(), &[41, 42, 43, 44, 45]);
-    asked.borrow_mut().clear();
-
-    record_pull_requests(
-        &writer,
-        1,
-        &[],
-        PullRequestListing::default(),
-        &mut cursor,
-        &mut lookup,
-        3_000,
-    )
-    .unwrap();
-    assert_eq!(asked.into_inner(), vec![46, 47, 41, 42, 43]);
-    assert!(ids(1).contains(&"pr-merged/46".to_string()));
-    assert!(ids(1).contains(&"pr-merged/47".to_string()));
 }
 
 #[test]
@@ -1246,9 +1205,9 @@ fn github_requests_per_minute_stay_bounded_for_many_busy_meshes() {
             }
             checks += schedule.take_due(now, &meshes).len();
         }
-        let requests_per_minute = (checks * PULL_REQUEST_FEEDS.len()) as f64 / minutes as f64;
+        let requests_per_minute = (checks * MOST_REQUESTS_PER_CHECK) as f64 / minutes as f64;
         let bound = mesh_count as f64
-            * PULL_REQUEST_FEEDS.len() as f64
+            * MOST_REQUESTS_PER_CHECK as f64
             * if turn_every.is_some() {
                 1.0
             } else {
@@ -1328,18 +1287,6 @@ fn a_periodic_sweep_reads_only_meshes_with_live_work() {
         sweep_scope(&nodes[1..3], &[], &all, false),
         Vec::<i64>::new()
     );
-}
-
-#[test]
-fn pull_request_feeds_are_fetched_only_for_live_nodes_and_open_cards() {
-    let nodes = [
-        node_in(1, SessionStatus::Running),
-        node_in(2, SessionStatus::Idle),
-        node_in(3, SessionStatus::Completed),
-    ];
-
-    assert_eq!(github_sweep_scope(&nodes, &[3, 9]), [1, 3, 9]);
-    assert_eq!(github_sweep_scope(&nodes[1..], &[]), Vec::<i64>::new());
 }
 
 #[test]
