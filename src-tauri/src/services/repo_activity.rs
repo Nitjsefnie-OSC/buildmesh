@@ -483,14 +483,16 @@ fn merge_branches(source: &dyn RepoSource, nodes: &[AgentNode]) -> Vec<NodeBranc
         .partition(|node| node.status == SessionStatus::Archived);
     let mut branches = Vec::new();
     for node in current.into_iter().chain(archived) {
+        let is_archived = node.status == SessionStatus::Archived;
         let created = worktree_segment(node);
-        if created.is_none() && node.status == SessionStatus::Archived {
+        if created.is_none() && is_archived {
             continue;
         }
         let Some(live) = source.local_branch(node) else {
             continue;
         };
-        for branch in [Some(live.name.as_str()), created].into_iter().flatten() {
+        let checked_out = (!is_archived).then_some(live.name.as_str());
+        for branch in [checked_out, created].into_iter().flatten() {
             if !branch.is_empty() && live.owner.is_some() {
                 branches.push(NodeBranch {
                     node: node.clone(),

@@ -454,9 +454,11 @@ The conversation shows what each node reports:
 - **Pull requests** appear as a card when a node opens one; the card becomes
   a merged card when it merges, with a link to GitHub. If the Channel never
   saw the pull request open, a merge from a local node's branch is still
-  credited to that node, as long as the node exists at the next check. Every
-  other merge in the repository is recorded under its GitHub author, and shows
-  when you choose **Whole repository**. Buildmesh checks a Mesh's pull
+  credited to that node, as long as the node exists at the next check. In that
+  case an archived node is credited only for the branch Buildmesh created for
+  its worktree, and only if that worktree is still there at the next check.
+  Every other merge in the repository is recorded under its GitHub author, and
+  shows when you choose **Whole repository**. Buildmesh checks a Mesh's pull
   requests shortly after one of its nodes finishes a turn, and every ten
   minutes otherwise. It reads the repository's recently closed pull requests,
   so merges from the last three days are recorded even if Buildmesh was closed
