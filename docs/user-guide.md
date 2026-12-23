@@ -427,10 +427,10 @@ the button shows only its name. The header shows the tool name, then its
 current scope. Host-wide tools apply across projects; Mesh and Agent tools
 follow your selection: choose another project in the sidebar to change what Mesh
 tools show, or focus another agent to change what Agent tools show. Files
-shows the working tree, while Agent Changes
-compares against HEAD or the selected repository's base merge point. Commands
-still open the exact requested view. The last Files subview is restored when
-you restart.
+shows the working tree, while Agent Changes compares against the point where the
+agent branched from the base named above its list, or against HEAD when that
+base cannot be found. Commands still open the exact requested view. The last
+Files subview is restored when you restart.
 
 **Agent Run Record** shows what the focused agent did during its run: the
 prompts it was given in order, the commands it ran (with test, build and lint
