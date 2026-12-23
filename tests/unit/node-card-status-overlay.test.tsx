@@ -175,28 +175,25 @@ describe('NodeCard status overlay', () => {
     const user = userEvent.setup();
     const message = 'provision_for_spawn: manual warm upgrade failed:\n0 [main] git (78996) *** fatal error - add_item';
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
-    useAgentNodeStore.setState({
-      nodesById: { 5: makeNode({ status: 'error' }) },
-      nodeErrors: { 5: message },
-    });
-    useToastStore.setState({ toasts: [] });
-    render(<NodeCard nodeId={5} draggable={false} />);
+    try {
+      useToastStore.setState({ toasts: [] });
+      renderCard(makeNode({ id: 5, status: 'error', cli_session_id: null }), { 5: message });
 
-    await user.click(screen.getByRole('button', { name: 'Copy error' }));
-    expect(writeText).toHaveBeenCalledWith(message);
-    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'success' });
+      await user.click(screen.getByRole('button', { name: 'Copy error' }));
+      expect(writeText).toHaveBeenCalledWith(message);
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'success' });
 
-    writeText.mockRejectedValueOnce(new Error('denied'));
-    await user.click(screen.getByRole('button', { name: 'Copy error' }));
-    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'error' });
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      await user.click(screen.getByRole('button', { name: 'Copy error' }));
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({ severity: 'error' });
+    } finally {
+      writeText.mockRestore();
+      useToastStore.setState({ toasts: [] });
+    }
   });
 
   it('offers no copy action without a captured error', () => {
-    useAgentNodeStore.setState({
-      nodesById: { 5: makeNode({ status: 'error' }) },
-      nodeErrors: {},
-    });
-    render(<NodeCard nodeId={5} draggable={false} />);
+    renderCard(makeNode({ id: 5, status: 'error', cli_session_id: null }));
     expect(screen.getByTestId('node-terminal-overlay')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copy error' })).toBeNull();
   });
