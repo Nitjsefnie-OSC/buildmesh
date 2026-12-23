@@ -15,6 +15,7 @@ use crate::models::{
     RoomPullRequestState, SessionStatus,
 };
 use crate::services::github::wire::GitHubPullRequest;
+use crate::services::github::PullRequestMergeState;
 use crate::services::mesh_room::{self, RoomError};
 use crate::services::node_glance::{self, NodeGlance};
 use crate::services::{relay, relay_rollup};
@@ -33,6 +34,7 @@ const GITHUB_SWEEP_INTERVAL: Duration = Duration::from_secs(600);
 const TRANSCRIPT_SETTLE_DELAY: Duration = Duration::from_secs(5);
 const CIRCUIT_RUN_SCAN_LIMIT: i64 = 100;
 const MAX_CATCH_UP: usize = 8;
+const MAX_CARD_LOOKUPS: usize = 5;
 const SUBSTANTIVE_CHARS: usize = 120;
 const FINDING_CHARS: usize = 40;
 
@@ -305,24 +307,35 @@ fn is_open_card(id: &str, number: i64) -> bool {
     !node.is_empty() && node.bytes().all(|byte| byte.is_ascii_digit()) && pr == number.to_string()
 }
 
+fn is_closed_card(id: &str, number: i64) -> bool {
+    id == format!("pr-closed/{number}")
+}
+
+fn is_replaced_by_merge(id: &str, number: i64) -> bool {
+    is_open_card(id, number) || is_closed_card(id, number)
+}
+
 pub(crate) fn open_pull_request_message(
     node: &AgentNode,
     pr: &OpenPullRequest,
     room: &[RoomMessage],
     now_ms: i64,
-) -> Option<RoomMessage> {
-    let settled = [
-        format!("pr-merged/{}", pr.number),
-        format!("pr-closed/{}", pr.number),
-    ];
-    if room.iter().any(|message| settled.contains(&message.id)) {
+) -> Option<(RoomMessage, Vec<String>)> {
+    let merged = format!("pr-merged/{}", pr.number);
+    if room.iter().any(|message| message.id == merged) {
         return None;
     }
+    let dropped: Vec<String> = room
+        .iter()
+        .filter(|message| is_closed_card(&message.id, pr.number))
+        .map(|message| message.id.clone())
+        .collect();
     let id = format!("pr/{}/{}", node.id, pr.number);
     let existing = room.iter().find(|message| message.id == id);
-    if existing
-        .and_then(|message| message.pr.as_ref())
-        .is_some_and(|known| known.draft == Some(pr.draft) && known.title == pr.title)
+    if dropped.is_empty()
+        && existing
+            .and_then(|message| message.pr.as_ref())
+            .is_some_and(|known| known.draft == Some(pr.draft) && known.title == pr.title)
     {
         return None;
     }
@@ -346,7 +359,7 @@ pub(crate) fn open_pull_request_message(
         state: RoomPullRequestState::Open,
         draft: Some(pr.draft),
     });
-    Some(message)
+    Some((message, dropped))
 }
 
 pub(crate) fn closed_pull_request_message(
@@ -354,10 +367,15 @@ pub(crate) fn closed_pull_request_message(
     room: &[RoomMessage],
     observed_at_ms: i64,
 ) -> Option<(RoomMessage, Vec<String>)> {
+    let merged = pr.merged_at.is_some();
+    let is_replaced = if merged {
+        is_replaced_by_merge
+    } else {
+        is_open_card
+    };
     let opened = room
         .iter()
-        .find(|message| message.node_id.is_some() && is_open_card(&message.id, pr.number));
-    let merged = pr.merged_at.is_some();
+        .find(|message| message.node_id.is_some() && is_replaced(&message.id, pr.number));
     if !merged && opened.is_none() {
         return None;
     }
@@ -369,7 +387,7 @@ pub(crate) fn closed_pull_request_message(
     let id = format!("pr-{}/{}", state.as_str(), pr.number);
     let dropped: Vec<String> = room
         .iter()
-        .filter(|message| is_open_card(&message.id, pr.number))
+        .filter(|message| is_replaced(&message.id, pr.number))
         .map(|message| message.id.clone())
         .collect();
     if dropped.is_empty() && room.iter().any(|message| message.id == id) {
@@ -529,11 +547,11 @@ pub(crate) fn post_open_pull_request(
     room: &mut Vec<RoomMessage>,
     now_ms: i64,
 ) -> Result<bool, RoomError> {
-    let Some(message) = open_pull_request_message(node, pr, room, now_ms) else {
+    let Some((message, dropped)) = open_pull_request_message(node, pr, room, now_ms) else {
         return Ok(false);
     };
-    writer.post(node.mesh_id, message.clone(), true, Vec::new())?;
-    room.retain(|known| known.id != message.id);
+    writer.post(node.mesh_id, message.clone(), true, dropped.clone())?;
+    room.retain(|known| known.id != message.id && !dropped.contains(&known.id));
     room.push(message);
     Ok(true)
 }
@@ -560,6 +578,7 @@ pub(crate) fn record_pull_requests(
     branches: &[NodeBranch],
     open: &[GitHubPullRequest],
     closed: &[GitHubPullRequest],
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
     now_ms: i64,
 ) -> Result<(), RoomError> {
     let horizon = now_ms - ACTIVITY_BACKFILL_MS;
@@ -572,6 +591,13 @@ pub(crate) fn record_pull_requests(
         else {
             continue;
         };
+        if closed.iter().any(|listed| listed.number == pr.number)
+            && room
+                .iter()
+                .any(|message| is_closed_card(&message.id, pr.number))
+        {
+            continue;
+        }
         let opened = OpenPullRequest {
             number: pr.number,
             url: pr.url.clone(),
@@ -582,7 +608,11 @@ pub(crate) fn record_pull_requests(
     }
     for pr in closed {
         if let Some(merged_at) = pr.merged_at.as_deref() {
-            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon) {
+            if ledger_timestamp_ms(merged_at).is_none_or(|at| at < horizon)
+                && !room
+                    .iter()
+                    .any(|message| is_replaced_by_merge(&message.id, pr.number))
+            {
                 continue;
             }
         }
@@ -594,6 +624,49 @@ pub(crate) fn record_pull_requests(
             merged_at: pr.merged_at.clone(),
         };
         post_closed_pull_request(writer, mesh_id, &summary, &mut room, now_ms)?;
+    }
+    settle_unlisted_cards(writer, mesh_id, open, &mut room, lookup, now_ms)
+}
+
+fn settle_unlisted_cards(
+    writer: &dyn RoomWriter,
+    mesh_id: i64,
+    open: &[GitHubPullRequest],
+    room: &mut Vec<RoomMessage>,
+    lookup: impl Fn(i64) -> Result<PullRequestMergeState, String>,
+    now_ms: i64,
+) -> Result<(), RoomError> {
+    let mut unlisted: Vec<RoomPullRequest> = Vec::new();
+    for message in room.iter().filter(|message| message.node_id.is_some()) {
+        let Some(pr) = &message.pr else {
+            continue;
+        };
+        if is_open_card(&message.id, pr.number)
+            && !open.iter().any(|listed| listed.number == pr.number)
+            && !unlisted.iter().any(|known| known.number == pr.number)
+        {
+            unlisted.push(pr.clone());
+        }
+    }
+    for pr in unlisted.into_iter().take(MAX_CARD_LOOKUPS) {
+        let found = match lookup(pr.number) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::debug!(mesh_id, pr_number = pr.number, %error, "Mesh Channel could not look up a pull request");
+                continue;
+            }
+        };
+        if found.state != "closed" {
+            continue;
+        }
+        let summary = ClosedPullRequest {
+            number: pr.number,
+            url: pr.url,
+            title: pr.title,
+            author: String::new(),
+            merged_at: found.merged_at,
+        };
+        post_closed_pull_request(writer, mesh_id, &summary, room, now_ms)?;
     }
     Ok(())
 }
@@ -1008,5 +1081,14 @@ fn check_mesh_pull_requests(writer: &dyn RoomWriter, mesh_id: i64) -> Result<(),
             })
         })
         .collect();
-    record_pull_requests(writer, mesh_id, &branches, &open, &closed, now_ms()).map_err(String::from)
+    record_pull_requests(
+        writer,
+        mesh_id,
+        &branches,
+        &open,
+        &closed,
+        |number| feeds::get_pr_merge_state_blocking(mesh_id, number),
+        now_ms(),
+    )
+    .map_err(String::from)
 }
