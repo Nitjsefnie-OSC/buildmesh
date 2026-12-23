@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { Suspense, useCallback, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useMeshStore } from '../../stores/meshStore';
 import { getMeshColor } from '../../lib/meshColors';
@@ -98,28 +98,6 @@ function ProbePanelContent() {
   // is no rail or always-visible button to reopen it; the palette, the
   // title-bar Usage action, and contextual entries own reopening.
   const activeDef = PROBE_TABS.find((t) => t.tab === probeTab) ?? PROBE_TABS[0];
-  const scopeLabel = context.mode === 'fixed' ? 'Host-wide' : context.subjectLabel;
-  const scopeTitle = [scopeLabel, context.detailLabel, context.mode === 'following' ? 'Following selection' : null]
-    .filter(Boolean).join(' · ');
-  const scopeRef = useRef<HTMLDetailsElement>(null);
-
-  useLayoutEffect(() => {
-    // Close stale details without replacing the focused summary.
-    if (scopeRef.current) scopeRef.current.open = false;
-  }, [scopeTitle]);
-
-  useEffect(() => {
-    const dismissOutside = (event: Event) => {
-      const details = scopeRef.current;
-      if (details?.open && event.target instanceof Node && !details.contains(event.target)) {
-        details.open = false;
-      }
-    };
-    document.addEventListener('pointerdown', dismissOutside, true);
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside, true);
-    };
-  }, []);
 
   const closeButton = (
       <button
@@ -206,72 +184,16 @@ function ProbePanelContent() {
 
         <div
           data-testid="probe-context-header"
-          className="flex min-w-0 items-center gap-2 border-b border-border-subtle px-3 py-1.5"
+          className="flex min-w-0 min-h-[36px] flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border-subtle px-3 py-1.5"
           style={meshColor ? { backgroundColor: `${meshColor.hex}14` } : undefined}
         >
-              <span
-                data-testid="probe-context-title"
-                title={activeDef.label}
-                className="shrink-0 text-label font-semibold text-text-primary"
-              >
-                {activeDef.label}
-              </span>
-              <details
-                ref={scopeRef}
-                className="group relative min-w-0 flex-1"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && event.currentTarget.open) {
-                    event.currentTarget.open = false;
-                    event.currentTarget.querySelector('summary')?.focus();
-                    event.preventDefault();
-                    event.stopPropagation();
-                  }
-                }}
-              >
-                <summary
-                  data-testid="probe-context-subject"
-                  className="flex items-center gap-1 min-w-0 min-h-[24px] cursor-pointer rounded-sm hover:bg-bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-cyan"
-                  title={scopeTitle}
-                  aria-label={scopeTitle}
-                >
-                  {meshColor && <span data-testid="probe-context-mesh-color" aria-hidden="true"
-                    className="w-[3px] self-stretch shrink-0 rounded-full" style={{ backgroundColor: meshColor.hex }} />}
-                  <span
-                    data-testid="probe-context-subject-name"
-                    className="truncate min-w-0 text-label font-medium text-text-primary"
-                  >
-                    {scopeLabel}
-                  </span>
-                  {/* Mixed-ownership qualifier: Project Files' working tree vs the
-                      repository root, an Agent lens' parent Mesh. One step below
-                      the subject it qualifies, and off `text-text-muted` — it is
-                      the load-bearing half of the disclosure for the two
-                      destinations whose subject moves under the user (#732). */}
-                  {context.detailLabel && (
-                    <span
-                      data-testid="probe-context-subject-detail"
-                      className="truncate min-w-0 text-meta text-text-secondary"
-                    >
-                      · {context.detailLabel}
-                    </span>
-                  )}
-                  <svg aria-hidden="true" className="w-3 h-3 shrink-0 text-text-secondary group-open:rotate-180" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="m4 6 4 4 4-4" />
-                  </svg>
-                </summary>
-                <div
-                  data-testid="probe-context-details"
-                  tabIndex={-1 /* Keep text clicks inside the blur boundary so the help stays open. */}
-                  className="absolute top-full left-0 right-0 z-20 max-h-[50vh] overflow-y-auto p-2 rounded-md border border-border-strong bg-bg-overlay text-meta text-text-secondary break-words shadow-sm"
-                >
-                  {context.mode === 'following'
-                    ? scopeTitle
-                    : 'Host-wide · Applies across all Meshes and Agent Nodes on this host.'}
-                </div>
-              </details>
+          <h2
+            data-testid="probe-context-title"
+            className="shrink-0 text-label font-semibold text-text-primary"
+          >
+            {activeDef.label}
+          </h2>
+          <ProbeScopeLabel context={context} meshHex={meshColor?.hex ?? null} />
         </div>
 
         {/* Body — the inner wrapper is keyed by destination so switching
@@ -297,6 +219,29 @@ function ProbePanelContent() {
           </div>
         </div>
       </section>
+    </div>
+  );
+}
+
+function ProbeScopeLabel({ context, meshHex }: { context: ProbeContext; meshHex: string | null }) {
+  const { lens, subject, subjectLabel, detailLabel } = context;
+  const kind = lens === 'mesh' ? 'Mesh' : 'Agent';
+  return (
+    <div data-testid="probe-context-subject" className="flex min-w-0 items-center gap-1.5">
+      {meshHex && <span data-testid="probe-context-mesh-color" aria-hidden="true"
+        className="w-[3px] self-stretch shrink-0 rounded-full" style={{ backgroundColor: meshHex }} />}
+      <p className="min-w-0 break-words text-meta">
+        <span data-testid="probe-context-subject-name" className="font-medium text-text-primary">
+          {lens === 'host' ? 'Host-wide'
+            : subject.name ? <><span className="sr-only">{kind}: </span>{subject.name}</>
+              : subject.id === null ? `No ${kind} selected` : subjectLabel}
+        </span>
+        {detailLabel && (
+          <span data-testid="probe-context-subject-detail" className="text-text-secondary">
+            {' · '}{detailLabel}
+          </span>
+        )}
+      </p>
     </div>
   );
 }

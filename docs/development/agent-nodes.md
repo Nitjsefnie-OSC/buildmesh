@@ -629,7 +629,7 @@ Buildmesh creates a dedicated worktree per agent node **itself**, via `git2` in 
 
 `services::temporary_mesh` creates and discards the folder behind a **Temporary
 Mesh** (`meshes.temporary`, schema v57); the decision is
-[ADR 0084](../adr/0084-temporary-mesh-owns-its-folder.md). Every mesh delete
+[ADR 0085](../adr/0085-temporary-mesh-owns-its-folder.md). Every mesh delete
 passes through `commands::mesh::delete_mesh_inner`, which calls `discard_files`
 first. That call does nothing for a regular mesh. For a temporary one it
 holds each node's `SpawnInFlightClaim`, kills its agent and Build/Run processes,

@@ -109,7 +109,7 @@ A project workspace scoped to a selected local folder. That folder may be a Git 
 _Avoid_: Project, repo, folder
 
 **Temporary Mesh**:
-A **Mesh** whose folder Buildmesh created and deletes on discard ([ADR 0084](docs/adr/0084-temporary-mesh-owns-its-folder.md)).
+A **Mesh** whose folder Buildmesh created and deletes on discard ([ADR 0085](docs/adr/0085-temporary-mesh-owns-its-folder.md)).
 
 **View Mode**:
 The Workspace canvas's five-valued scope switch (`single` | `mesh` | `chat` | `pinned` | `all`) — what the canvas renders, and how. `single` solos the active node; `chat` shows the selected Mesh's **Channel**; both are excluded from the "grid" variants, and the other three are grid modes. **Mesh Grid** is scoped to the sidebar-selected Mesh and never guesses one: with no Mesh selected it is an explicit empty state, and entering it asks for a Mesh rather than picking one. Mesh selection is sticky — re-clicking the selected Mesh keeps that scope, and returns to it from a cross-Mesh mode, instead of clearing the selection. **All Nodes** carries a one-way invariant: `viewMode === 'all'` requires `selectedMeshId === null`, and it is the only route out of Mesh scope. The reverse is not required — a null mesh selection is also valid in `pinned` and `single` modes.

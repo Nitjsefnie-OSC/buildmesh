@@ -241,14 +241,12 @@ describe('ProbePanel', () => {
   });
 
   it('shows the active lens and Mesh subject in the header', () => {
-    // Scope stays visible; the disclosure provides selection behavior on demand.
     useUIStore.setState({ probeOpen: true, probeTab: 'files' });
     render(<ProbePanel />);
 
     const header = screen.getByRole('region', { name: 'Probe panel' });
     expect(screen.getByTestId('probe-context-subject').textContent).toContain('Mesh: demo');
     expect(screen.queryByTestId('probe-context-mode')).toBeNull();
-    expect(screen.getByTestId('probe-context-subject').title).toContain('Following selection');
     expect(header.textContent).toContain('demo');
   });
 
@@ -272,7 +270,6 @@ describe('ProbePanel', () => {
       expect(screen.queryByTestId('probe-context-pin')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Pin context' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Unpin context' })).toBeNull();
-      expect(screen.getByTestId('probe-context-subject').title).toContain('Following selection');
       unmount();
     }
   });
@@ -297,7 +294,7 @@ describe('ProbePanel', () => {
     render(<ProbePanel />);
 
     expect(screen.getByText('No project selected')).toBeTruthy();
-    expect(screen.getByTestId('probe-context-subject').textContent).toBe('Mesh');
+    expect(screen.getByTestId('probe-context-subject').textContent).toBe('No Mesh selected');
     expect(screen.getByTestId('probe-context-empty').textContent).toContain('Mesh lens');
   });
 
@@ -409,34 +406,20 @@ describe('ProbePanel', () => {
     expect(screen.queryByText('This tab\'s content is coming soon.')).toBeNull();
   });
 
-  it('promotes the subject label to a legible weight (issue #2075)', () => {
-    // Disclosure replaced capture in #2073, so the header's subject line is
-    // now the guarantee that a destination's subject does not drift unnoticed
-    // while the user reads a diff or a file tree. The old treatment was a
-    // inherited from the row container — legible on its own, but the quietest
-    // thing in the header.
+  it('names the subject legibly, one step below the destination title', () => {
     useUIStore.setState({ probeOpen: true, probeTab: 'files' });
     render(<ProbePanel />);
 
-    const subjectRow = screen.getByTestId('probe-context-subject');
     const subjectName = screen.getByTestId('probe-context-subject-name');
-
-    expect(subjectName.textContent).toBe('Mesh: demo');
-    // The `text-label` role (#2739) — a functional label is drawn at the
-    // 13px interface size, never treated as microcopy.
-    expect(subjectName.className).toContain('text-label');
+    expect(subjectName.parentElement?.className).toContain('text-meta');
     expect(subjectName.className).toContain('font-medium');
     expect(subjectName.className).toContain('text-text-primary');
-    // The row must no longer carry the muted/secondary run the old treatment
-    // inherited — that inheritance is the specific regression this pins.
-    expect(subjectRow.className).not.toContain('text-text-secondary');
-    expect(subjectRow.className).not.toContain('text-text-muted');
+    expect(subjectName.textContent).toBe('Mesh: demo');
+    expect(within(subjectName).getByText('Mesh:').className).toBe('sr-only');
+    expect(screen.getByRole('heading', { name: 'Project Files' })).toBe(screen.getByTestId('probe-context-title'));
   });
 
   it('keeps the destination name heavier than the promoted subject (issue #2075)', () => {
-    // The subject grew to a `text-label font-medium` line. Without a heavier
-    // title the two header lines would render identically and the header
-    // would stop saying which one is the destination.
     useUIStore.setState({ probeOpen: true, probeTab: 'files' });
     render(<ProbePanel />);
 
@@ -458,10 +441,7 @@ describe('ProbePanel', () => {
     render(<ProbePanel />);
 
     const detail = screen.getByTestId('probe-context-subject-detail');
-    expect(detail.textContent).toBe('· Working tree: agent-1');
-    // The `text-meta` role (#2739): supporting metadata, one step below the
-    // label it qualifies.
-    expect(detail.className).toContain('text-meta');
+    expect(detail.textContent).toBe(' · Working tree: agent-1');
     expect(detail.className).toContain('text-text-secondary');
     expect(detail.className).not.toContain('text-text-muted');
   });
@@ -472,27 +452,26 @@ describe('ProbePanel', () => {
     render(<ProbePanel />);
 
     expect(screen.getByTestId('probe-context-subject-name').textContent).toBe('Mesh: demo');
-    expect(screen.getByTestId('probe-context-subject-detail').textContent).toBe('· Repository root');
+    expect(screen.getByTestId('probe-context-subject-detail').textContent).toBe(' · Repository root');
   });
 
   it('shows only destination and scope lines for every destination kind', () => {
     const cases = [
       // Mesh lens: names the Mesh, and only Project Files carries a detail.
-      { tab: 'files', subject: 'Mesh: demo', detail: '· Working tree: agent-1', mode: 'Following selection' },
-      { tab: 'properties', subject: 'Mesh: demo', detail: null, mode: 'Following selection' },
+      { tab: 'files', subject: 'Mesh: demo', detail: ' · Working tree: agent-1' },
+      { tab: 'properties', subject: 'Mesh: demo', detail: null },
       // Agent lens: names the focused node, with its parent Mesh as detail.
-      { tab: 'review', subject: 'Agent: agent-1', detail: '· Mesh: demo', mode: 'Following selection' },
+      { tab: 'review', subject: 'Agent: agent-1', detail: ' · Mesh: demo' },
       // Host lens: no selection, no Mesh name leaking in.
-      { tab: 'usage', subject: 'Host-wide', detail: null, mode: 'Host-wide' },
+      { tab: 'usage', subject: 'Host-wide', detail: null },
     ] as const;
 
-    for (const { tab, subject, detail, mode } of cases) {
+    for (const { tab, subject, detail } of cases) {
       useUIStore.setState({ probeOpen: true, probeTab: tab });
       const { unmount } = render(<ProbePanel />);
 
       expect(screen.getByTestId('probe-context-subject-name').textContent).toBe(subject);
       const scope = screen.getByTestId('probe-context-subject');
-      expect(scope.title).toContain(mode);
       expect(screen.queryByTestId('probe-context-mode')).toBeNull();
       const header = screen.getByTestId('probe-context-title').parentElement;
       expect(header?.children.length).toBe(2);
@@ -507,86 +486,29 @@ describe('ProbePanel', () => {
     }
   });
 
-  it('long-forms the whole disclosure in the tooltip, so a truncated label cannot hide it (issue #2075)', () => {
-    // The header is legible down to the dock's 240px floor, where the subject
-    // row truncates. Per probe-ui-checklist.md §2 a truncating label must carry
-    // a tooltip that spells the long form — including the mixed-ownership
-    // detail, which is the part a truncated tail would eat first.
-    useUIStore.setState({ probeOpen: true, probeTab: 'files' });
-    const { unmount } = render(<ProbePanel />);
-    expect(screen.getByTestId('probe-context-subject').getAttribute('title'))
-      .toBe('Mesh: demo · Working tree: agent-1 · Following selection');
-    unmount();
-
-    useUIStore.setState({ probeOpen: true, probeTab: 'usage' });
+  it.each(['files', 'review', 'usage'] as const)('presents the %s scope as a label, never as a control', tab => {
+    useUIStore.setState({ probeOpen: true, probeTab: tab });
     render(<ProbePanel />);
-    expect(screen.getByTestId('probe-context-subject').getAttribute('title')).toBe('Host-wide');
+    const header = screen.getByTestId('probe-context-header');
+    expect(header.querySelector('button, a, details, summary, select, svg, [role="button"], [tabindex]')).toBeNull();
+    expect(header.innerHTML).not.toMatch(/cursor-pointer|hover:/);
   });
 
-  it('exposes complete scope and mode through a keyboard-focusable native disclosure', () => {
+  it('wraps long scope names instead of truncating them', () => {
     useUIStore.setState({ probeOpen: true, probeTab: 'files' });
     render(<ProbePanel />);
-
-    const summary = screen.getByTestId('probe-context-subject');
-    expect(summary.tagName).toBe('SUMMARY');
-    expect(summary.getAttribute('aria-label')).toBe('Mesh: demo · Working tree: agent-1 · Following selection');
-    fireEvent.click(summary);
-    expect(summary.parentElement?.hasAttribute('open')).toBe(true);
-    expect(screen.getByTestId('probe-context-details').textContent).toBe(summary.getAttribute('aria-label'));
-
-    fireEvent.keyDown(summary, { key: 'Escape' });
-    expect(summary.parentElement?.hasAttribute('open')).toBe(false);
-    expect(document.activeElement).toBe(summary);
-    expect(useUIStore.getState().probeOpen).toBe(true);
+    expect(screen.getByTestId('probe-context-header').className).toContain('flex-wrap');
+    const scope = screen.getByTestId('probe-context-subject');
+    expect(scope.outerHTML).toContain('break-words');
+    expect(scope.outerHTML).not.toContain('truncate');
   });
 
-  it.each(['mouse', 'touch'])('dismisses scope details on an outside %s pointer-down', async (pointerType) => {
+  it('renames the working tree in place when focus moves to another node', async () => {
     useUIStore.setState({ probeOpen: true, probeTab: 'files' });
     render(<ProbePanel />);
     await screen.findByText('File Tree');
-    const summary = screen.getByTestId('probe-context-subject');
-    fireEvent.click(summary);
-    fireEvent.pointerDown(screen.getByTestId('probe-context-details'), { pointerType });
-    expect(summary.parentElement?.hasAttribute('open')).toBe(true);
-
-    fireEvent.pointerDown(screen.getByTestId('probe-context-title'), { pointerType });
-    expect(summary.parentElement?.hasAttribute('open')).toBe(false);
-    expect(useUIStore.getState().probeOpen).toBe(true);
-  });
-
-  it.each(['outside control', 'page body'])('dismisses scope details when focus moves to %s without stealing focus back', async (target) => {
-    useUIStore.setState({ probeOpen: true, probeTab: 'files' });
-    render(<ProbePanel />);
-    await screen.findByText('File Tree');
-    const summary = screen.getByTestId('probe-context-subject');
-    summary.focus();
-    fireEvent.click(summary);
-    const closeButton = screen.getByRole('button', { name: 'Close panel' });
-
-    act(() => target === 'outside control' ? closeButton.focus() : summary.blur());
-
-    expect(summary.parentElement?.hasAttribute('open')).toBe(false);
-    expect(document.activeElement).toBe(target === 'outside control' ? closeButton : document.body);
-    expect(useUIStore.getState().probeOpen).toBe(true);
-  });
-
-  it('closes stale scope details and preserves summary focus when the working tree changes', async () => {
-    useUIStore.setState({ probeOpen: true, probeTab: 'files' });
-    render(<ProbePanel />);
-    await screen.findByText('File Tree');
-    const originalSummary = screen.getByTestId('probe-context-subject');
-    originalSummary.focus();
-    fireEvent.click(originalSummary);
-    expect(originalSummary.parentElement?.hasAttribute('open')).toBe(true);
-
     act(() => seedAgentNodes([{ ...NODE, id: 8, name: 'agent-2' }], 8));
-
-    const summary = screen.getByTestId('probe-context-subject');
-    expect(summary).toBe(originalSummary);
-    expect(document.activeElement).toBe(summary);
-    expect(summary.parentElement?.hasAttribute('open')).toBe(false);
-    expect(summary.getAttribute('aria-label')).toBe('Mesh: demo · Working tree: agent-2 · Following selection');
-    expect(screen.getByTestId('probe-context-subject-detail').textContent).toContain('agent-2');
+    expect(screen.getByTestId('probe-context-subject').textContent).toBe('Mesh: demo · Working tree: agent-2');
   });
 
   it('reaches the unavailable-subject empty state through ordinary selection loss (issue #2075)', () => {
@@ -605,7 +527,7 @@ describe('ProbePanel', () => {
     expect(empty.textContent).toContain('No active agent node');
     expect(empty.textContent).toContain('Agent lens');
     expect(empty.textContent).toContain('focus an agent terminal');
-    expect(screen.getByTestId('probe-context-subject-name').textContent).toBe('Agent');
+    expect(screen.getByTestId('probe-context-subject-name').textContent).toBe('No Agent selected');
   });
 });
 

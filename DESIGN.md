@@ -216,13 +216,17 @@ Probe headers have two rows. The first is the tool rail: the most recent
 destinations opened this session that fit its width, as icon tabs (named by
 tooltip and accessible name, never by text that can truncate), the All tools
 menu and the close button. The
-second names the destination and, beside it, its current scope. Show Host-wide
-once for Host probes; show the selected Mesh or Agent identity
-and relevant working-tree detail for selection-scoped probes. Disclose
-selection-following behavior and full names in the expandable scope line,
-available by pointer, touch and keyboard. See
-[ADR-0052](docs/adr/0052-probe-scope-progressive-disclosure.md) for the proposed
-disclosure decision.
+second is the destination as a heading (`text-label`, semibold), then its
+scope one step down (`text-meta`): Host-wide, or the Mesh or Agent name with
+any working-tree detail. The name carries no `Mesh:` prefix on screen; the
+Mesh colour bar and the heading say what it is. Scope is a label: no chevron,
+hover fill or focus stop, because a chevron beside a name promises a picker
+and the subject follows the workspace selection. It sits beside the heading
+when it fits and wraps below in full when it does not. See
+[ADR-0084](docs/adr/0084-probe-scope-is-a-label.md).
+
+A chevron means the control opens choices or reveals content worth the click.
+Never put one on a control whose panel repeats its own label.
 
 ## Colour
 
@@ -1130,7 +1134,7 @@ specificity and import order; custom properties don't.
   same five surfaces, with their `-strong` text steps asserted to pass where
   the graphic accents fail in the light theme (issue #2781).
   The same suite measures the Probe header's Mesh wash over the app backing
-  surface and its subject hover fill, reading the text tokens and wash alpha
+  surface, reading the text tokens and wash alpha
   from the component source (issue #2791).
   The mobile mirror is
   checked by `tests/unit/mobile-tokens-contrast.test.ts` for AA on mobile

@@ -1,4 +1,4 @@
-# 84. A Temporary Mesh owns its folder, and only discard deletes it
+# 85. A Temporary Mesh owns its folder, and only discard deletes it
 
 Status: accepted (2026-12-23)
 
