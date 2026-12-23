@@ -409,10 +409,10 @@ dump of the selected dialogue and exact model prompt.
 On app restart, the frontend calls the `auto_resume_agent_nodes` command (`src/lib/tauri.ts` exposes it as `autoResumeAgentNodes`) which iterates all `Suspended` agent nodes with a `cli_session_id` and calls `spawn_agent_inner` with `SessionIdMode::Resume`. Whether a harness participates is `AgentProvider::auto_resume_on_startup()` (true for Anthropic, Codex, Cursor, OpenCode, Kimi, and others that opt in). A harness that returns false is left `Suspended` (`decide_startup_resume` → `SkipAdapterDeclines`) so the user can Resume / Regenerate from the UI.
 
 ## Early-Exit Detection
-The PTY reader thread records `spawned_at`. If the reader exits within 3 seconds, the agent node is marked `Error` and a `resume-failed` event is emitted. This catches failed `--resume` attempts where the agent CLI exits because the session has expired.
+The PTY reader thread records `spawned_at`. If the reader exits within 3 seconds, the agent node is marked `Error`, and both `agent-lifecycle` (which clients render status from) and `resume-failed` (the toast) are emitted. The message blames an expired session only when the launch was a `--resume`. This catches failed `--resume` attempts where the agent CLI exits because the session has expired.
 
 ## Expired Session Recovery & Start Fresh (issue #1306)
-When a node transitions to `Error` status after an expired or invalid session ID fails to resume, `session_lifecycle::on_resume_failed` marks the status as `Error` but intentionally leaves `cli_session_id` intact (since `on_resume_failed` is a status-only writer, preserving the ID for transient-failure retries).
+When a node transitions to `Error` status after an expired or invalid session ID fails to resume, `session_lifecycle::on_resume_failed` marks the status as `Error` but intentionally leaves `cli_session_id` intact (since `on_resume_failed` never writes the session id, preserving the ID for transient-failure retries).
 
 To break unrecoverable restart loops where an expired session ID would otherwise be retried indefinitely:
 - **Retry Resume (`↻` inline button):** Re-attempts spawning via `spawnAgent(node.id, node.provider)` with the existing `cli_session_id` (`SpawnIntent::Resume`) for transient failures (e.g. network blips or race conditions).

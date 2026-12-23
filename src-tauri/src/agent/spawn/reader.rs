@@ -158,6 +158,14 @@ pub(super) fn should_count_resume_failure(
         && super::resume_guard::is_unusable_resume(resume_attempt, elapsed_since_process_creation)
 }
 
+pub(super) fn early_exit_reason(resume_attempt: bool) -> &'static str {
+    if resume_attempt {
+        "Agent exited immediately after resuming. Its session may have expired."
+    } else {
+        "Agent exited immediately after it started. Its terminal output may say why."
+    }
+}
+
 /// Apply the status verdict for an exit through SessionLifecycle (issue #132),
 /// the single writer for `agent_nodes.status`. Shared by the plain and the
 /// identity-dropping paths so clearing an unusable session id (issue #2137)
@@ -170,6 +178,7 @@ fn apply_status_verdict(
     session_id: i64,
     action: PostExitAction,
     elapsed: std::time::Duration,
+    resume_attempt: bool,
     cleared_session_id: Option<&str>,
 ) {
     match action {
@@ -186,24 +195,18 @@ fn apply_status_verdict(
         }
         PostExitAction::MarkErrorResumeFailed => {
             tracing::warn!(
-                "Node {} reader exited after {:?} — likely resume failure",
+                "Node {} reader exited after {:?} (resume attempt: {})",
                 session_id,
-                elapsed
+                elapsed,
+                resume_attempt
             );
             // The `unless_in(Error, Archived)` guard (#654) lives inside
             // `on_resume_failed`, and `resume-failed` is emitted from exactly
             // one place (the lifecycle sink).
-            //
-            // This path writes no `agent-lifecycle` event, so a client that was
-            // told the id is gone does not learn it here. It does not loop
-            // either: `Error` is not the `idle` the frontend's auto-spawn keys
-            // on. A later explicit Retry Resume that still holds the stale id
-            // falls back to a fresh launch in `spawn_with_intent` instead of
-            // erroring.
             let _ = session_lifecycle::on_resume_failed(
                 sink,
                 session_id,
-                "Agent exited immediately after spawn — session may have expired",
+                early_exit_reason(resume_attempt),
             );
         }
     }
@@ -657,13 +660,20 @@ pub(super) fn start_reader(
                     );
                 }
                 let sink = session_lifecycle::AppSessionLifecycleSink { app: &app_clone };
-                apply_status_verdict(&sink, session_id, action, elapsed, cleared.as_deref());
+                apply_status_verdict(
+                    &sink,
+                    session_id,
+                    action,
+                    elapsed,
+                    resume_attempt,
+                    cleared.as_deref(),
+                );
             }
             EpilogueOutcome::MarkIdle
             | EpilogueOutcome::MarkSuspended
             | EpilogueOutcome::MarkErrorResumeFailed => {
                 let sink = session_lifecycle::AppSessionLifecycleSink { app: &app_clone };
-                apply_status_verdict(&sink, session_id, action, elapsed, None);
+                apply_status_verdict(&sink, session_id, action, elapsed, resume_attempt, None);
             }
         }
 
