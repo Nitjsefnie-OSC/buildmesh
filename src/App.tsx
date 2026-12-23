@@ -544,7 +544,7 @@ function App() {
                   className="block w-full text-left cursor-pointer rounded-md hover:bg-bg-card-hover focus-visible:outline-2 focus-visible:outline-accent-cyan"
                   onOpen={() => dismissToast(toast.id)}>
                   <span className="block text-micro font-bold uppercase text-status-warning">{toast.provider}</span>
-                  <span className="block text-micro text-text-secondary break-words">{toast.message}</span>
+                  <span className="line-clamp-6 text-micro text-text-secondary break-words">{toast.message}</span>
                   <span className="block text-micro text-accent-cyan mt-2 min-h-6">Open agent →</span>
                 </AgentInputLink> : <>
                 <div

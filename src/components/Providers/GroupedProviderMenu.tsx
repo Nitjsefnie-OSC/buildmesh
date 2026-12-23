@@ -91,10 +91,8 @@ export function GroupedProviderMenu({
   const editing = useRef(false);
   const configurationsEnabled = mode !== 'resume';
   const logins = useHarnessLogins(mode === 'spawn');
-  // The login submenu replaces the configuration submenu on the native Codex
-  // row; a single login keeps the menu exactly as it was.
-  const choosesLogin = (option: SpawnOption) => logins.length > 1 && !option.is_proxied
-    && logins.some((login) => login.harness_id === option.harness_id);
+  const choosesLogin = (option: SpawnOption) => !option.is_proxied
+    && logins.filter((login) => login.harness_id === option.harness_id).length > 1;
   const configurable = (option: SpawnOption) => choosesLogin(option) || Boolean(configurationsEnabled && (
     providers.some((row) => row.configuration && row.harness_id === option.harness_id)
     || (option.capabilities && (option.capabilities.supports_model_override

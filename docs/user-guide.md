@@ -36,6 +36,7 @@ programs for you.
 - [Reuse prompts when spawning agents](#reuse-prompts-when-spawning-agents)
 - [Launch Configurations](#launch-configurations)
 - [Use more than one Codex login](#use-more-than-one-codex-login)
+- [Use more than one MiniMax Code login](#use-more-than-one-minimax-code-login)
 - [Settings that matter](#settings-that-matter)
 - [Get help and report a problem](#get-help-and-report-a-problem)
 - [See how many more agents your machine can run](#see-how-many-more-agents-your-machine-can-run)
@@ -451,10 +452,14 @@ The conversation shows what each node reports:
   See [Images and files in chat](#images-and-files-in-chat).
 - **Pull requests** appear as a card when a node opens one; the card becomes
   a merged card when it merges, with a link to GitHub. Buildmesh checks a
-  Mesh's pull requests shortly after one of its nodes finishes a turn and
-  every ten minutes otherwise, and it reads the repository's recently closed
+  Mesh's pull requests shortly after one of its nodes finishes a turn, and
+  every ten minutes while a node is working or waiting for an answer or the
+  chat shows an open pull request. It reads the repository's recently closed
   pull requests, so merges from the last three days appear even if Buildmesh
-  was closed when they happened.
+  was closed when they happened. A card already in the chat is updated however
+  long ago its pull request was merged or closed. When a pull request is
+  re-opened, its card shows as open again at the next check, if a node is
+  still on its branch.
 - **Questions** appear as amber cards. When the agent listed its answers,
   choose one to draft it as a reply to that node, then press **Send**;
   otherwise use **Reply** or **Open terminal**. Text in a drafted answer that
@@ -1970,6 +1975,41 @@ To remove a login, choose **Remove**. Configurations pinned to it fall back to
 the login picked in the spawn menu. Its folder stays on disk, so adding a login
 with the same name later reuses its sign-in; delete the folder yourself to
 discard it.
+
+## Use more than one MiniMax Code login
+
+If you have more than one MiniMax account, you can sign MiniMax Code in to each
+one and run agents on both at the same time.
+
+1. Open **Settings → Launch Configurations → MiniMax Code logins**, type a name
+   (for example `Work`) and choose **Add login**. Buildmesh creates a separate
+   MiniMax folder for it under `~/.minimax-accounts/` and copies your global
+   `AGENTS.md` into it once. It does not copy `config.yaml` or `mcp.json`, because
+   those can hold your other account's API keys. Set up custom providers and MCP
+   servers again in the new login if you need them.
+2. Choose **Sign in**. Your browser opens on whichever MiniMax account it is
+   already signed in to, so switch accounts there first, or open the link shown
+   under the login in a private window. MiniMax Code decides whether to use the
+   Global or the China site.
+
+With more than one login, hovering **MiniMax Code** in a spawn menu shows a login
+submenu. Choosing a login, pinning one in a Launch Configuration, resuming and
+removing work as they do for [Codex logins](#use-more-than-one-codex-login).
+
+To use another account alongside the ones you have, add another login; the
+existing logins stay signed in. **Switch account** is for replacing the account in
+one login. It signs that login out first, so agents running on it lose access
+until you finish signing in, and Buildmesh asks before it continues. Agents on
+your other logins are not affected.
+
+MiniMax Code does not record an email or plan, so a login shows only its name and
+whether it is signed in. A login that uses only an API key shows as not signed
+in. The **Usage** tab does not show a meter per MiniMax login.
+
+Logins apply to native launches. A Mesh opened from a WSL path keeps the WSL
+MiniMax login, and a launch that asks for another login there is refused. When an
+additional login is used, Buildmesh removes inherited `MINIMAX_API_KEY`,
+`MINIMAX_CN_API_KEY` and `MAVIS_ACCESS_TOKEN` variables from the process.
 
 ## Settings that matter
 

@@ -15,12 +15,13 @@
  *    The keyboard-activation describe block at the bottom pins the fix.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ArchivedNodesScreen, {
   sortAgentNodes,
 } from "../../src/mobile/screens/ArchivedNodesScreen";
 import type { Mesh, ArchivedAgentNode } from "../../src/mobile/api";
+import { nestedInteractive } from "./helpers/nestedInteractive";
 
 const mesh: Mesh = {
   id: 1,
@@ -325,10 +326,50 @@ describe("ArchivedNodesScreen", () => {
     expect(screen.queryByTestId("harness-abc-003")).toBeNull();
   });
 
+  it("puts no control inside another in an expanded card", async () => {
+    mockDiscoverNodes(ARCHIVE);
+    render(
+      <ArchivedNodesScreen
+        mesh={mesh}
+        visitId={1}
+        onBack={noop}
+        onResumed={noop}
+      />,
+    );
+    const card = await screen.findByTestId("node-abc-001");
+    await userEvent.click(card);
+    expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
+
+    expect(nestedInteractive(card)).toEqual([]);
+  });
+
+  it("toggles once per mouse click, on the trigger or elsewhere on the card", async () => {
+    mockDiscoverNodes([{ ...ARCHIVE[0], first_message: null }]);
+    render(
+      <ArchivedNodesScreen
+        mesh={mesh}
+        visitId={1}
+        onBack={noop}
+        onResumed={noop}
+      />,
+    );
+    const trigger = await screen.findByRole("button", { name: "(no first message)" });
+
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.click(screen.getByTestId("node-abc-001"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(screen.getByTestId("archive-branch-abc-001"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
   // Issue #1259 — mirrors the IssuesScreen tests above.
   describe("keyboard activation (issue #1259)", () => {
-    async function loadAndGetCard() {
-      mockDiscoverNodes(ARCHIVE);
+    async function tabToTrigger() {
+      const fetchMock = mockDiscoverNodes(ARCHIVE);
       render(
         <ArchivedNodesScreen
           mesh={mesh}
@@ -337,61 +378,45 @@ describe("ArchivedNodesScreen", () => {
           onResumed={noop}
         />,
       );
-      return await screen.findByTestId("node-abc-001");
+      const trigger = await screen.findByRole("button", {
+        name: "Investigate flaky test in agent spawn path",
+      });
+      await userEvent.click(screen.getByTestId("discovered-nodes-filter"));
+      await userEvent.tab();
+      expect(document.activeElement).toBe(trigger);
+      return { trigger, fetchMock };
     }
 
-    it("expands the card when Enter is pressed", async () => {
-      const card = await loadAndGetCard();
+    it.each([
+      ["Enter", "{Enter}"],
+      ["Space", " "],
+    ])("expands and collapses the card with %s", async (_name, key) => {
+      const { trigger } = await tabToTrigger();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByTestId("node-resume-abc-001")).toBeNull();
 
-      fireEvent.keyDown(card, { key: "Enter" });
-
-      expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
-    });
-
-    it("expands the card when Space is pressed", async () => {
-      const card = await loadAndGetCard();
-      expect(screen.queryByTestId("node-resume-abc-001")).toBeNull();
-
-      fireEvent.keyDown(card, { key: " " });
-
-      expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
-    });
-
-    it("toggles the card closed when Enter is pressed a second time", async () => {
-      const card = await loadAndGetCard();
-
-      fireEvent.keyDown(card, { key: "Enter" });
+      await userEvent.keyboard(key);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
 
-      fireEvent.keyDown(card, { key: "Enter" });
+      await userEvent.keyboard(key);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByTestId("node-resume-abc-001")).toBeNull();
     });
 
-    it("ignores keys other than Enter and Space", async () => {
-      const card = await loadAndGetCard();
+    it("reaches Resume by Tab, and using it keeps the card open", async () => {
+      const { trigger, fetchMock } = await tabToTrigger();
+      await userEvent.keyboard("{Enter}");
 
-      fireEvent.keyDown(card, { key: "a" });
-      expect(screen.queryByTestId("node-resume-abc-001")).toBeNull();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(screen.getByTestId("node-resume-abc-001"));
+      await userEvent.keyboard(" ");
 
-      fireEvent.keyDown(card, { key: "ArrowDown" });
-      expect(screen.queryByTestId("node-resume-abc-001")).toBeNull();
-    });
-
-    it("does not collapse the card when Space bubbles up from the nested Resume button", async () => {
-      // Regression: a naive onKeyDown on the role="button" wrapper would
-      // collapse the card on a keydown bubbled from the inner Resume
-      // button (collapsing the card on top of an import-and-resume
-      // activation). The fix ignores keydowns whose target is not the
-      // card itself.
-      const card = await loadAndGetCard();
-      fireEvent.keyDown(card, { key: "Enter" });
-      expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
-
-      const resumeBtn = screen.getByTestId("node-resume-abc-001");
-      fireEvent.keyDown(resumeBtn, { key: " " });
-
-      // Card must still be open — Space should NOT have collapsed it.
+      const resumes = fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes("/api/meshes/1/agent-nodes/import-and-resume"),
+      );
+      expect(resumes).toHaveLength(1);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByTestId("node-resume-abc-001")).toBeTruthy();
     });
   });
