@@ -581,7 +581,7 @@ then refresh the Issues or Pull Requests tab. A linked worktree has its own path
 and needs its own entry if it reports the same error.
 
 An unreadable repository reports a load error. A readable repository with no
-GitHub origin still shows an empty feed.
+GitHub origin shows **No GitHub remote**.
 
 ## A phone cannot connect
 

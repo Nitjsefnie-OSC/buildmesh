@@ -82,6 +82,7 @@ export default async function ({ page }) {
     else if (path === '/api/meshes/3/issues') body = {
       items: [issue],
       completeness: { returned: 1, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: 1 },
+      remote_state: 'github',
     };
     else if (path === '/api/meshes/3/issue-labels') body = { labels: [], autopilot_triggers: {} };
     else if (path === '/api/circuit-runs') body = [];

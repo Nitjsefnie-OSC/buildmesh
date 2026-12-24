@@ -162,7 +162,7 @@ for (const probeWidth of [240, 420]) {
     }));
     await page.addInitScript(width => localStorage.setItem('buildmesh.probe-panel-width', String(width)), probeWidth);
     await boot(page, 2, { width: 1280, height: 600 }, { get_repo_pulls: {
-      items, next_cursor: null,
+      items, next_cursor: null, remote_state: 'github',
       completeness: { returned: 12, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: null },
     } });
     await page.locator('#mesh-item-name-1').click();

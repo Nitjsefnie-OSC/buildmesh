@@ -425,14 +425,17 @@ describe('GitPullRequestsTab', () => {
     expect(screen.queryByRole('button', { name: 'Load older pull requests' })).toBeNull();
   });
 
-  it('says the mesh has no GitHub remote instead of claiming it has no PRs', async () => {
+  it.each(['missing', 'non_github'])('says the mesh has no GitHub remote when the feed says %s, before the URL lookup answers', async (remote_state) => {
     mockBackend({ open: [] });
     const backend = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_github_url_for_mesh' ? Promise.resolve(null) : backend(cmd, args));
-    render(<GitPullRequestsTab />);
+    vi.mocked(invoke).mockImplementation((cmd, args) => {
+      if (cmd === 'get_github_url_for_mesh') return new Promise(() => {});
+      return cmd === 'get_repo_pulls' ? Promise.resolve({ ...feed([]), remote_state }) : backend(cmd, args);
+    });
+    const { container } = render(<GitPullRequestsTab />);
 
-    expect(await screen.findByText('No GitHub remote')).toBeTruthy();
+    await waitFor(() => expect(container.textContent).toContain('No GitHub remote'));
+    expect(screen.getByText('Pull requests need a repository whose origin remote is on GitHub.')).toBeTruthy();
     expect(screen.queryByText('No open pull requests')).toBeNull();
   });
 
@@ -1894,35 +1897,12 @@ describe('GitPullRequestsTab', () => {
     expect(openUrlMock).toHaveBeenCalledWith('https://github.com/acme/demo/pulls');
   });
 
-  it('renders an inert label (no link, no link-style cursor) when the mesh has no GitHub origin', async () => {
-    // Mirrors the same test in git-issues-tab.test.tsx. A null URL
-    // collapses SafeLink to a <span> with the link-styling tokens
-    // stripped — see the "Empty-URL span is INERT" note in SafeLink's
-    // file header. Pin the empty-URL shape here so a future
-    // regression that re-applies the cyan/hover classes to the
-    // fallback is caught at the seam named in the user's "links
-    // aren't links" bug report.
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'get_repo_pulls') return Promise.resolve(feed(OPEN_PRS));
-      if (cmd === 'list_providers') return Promise.resolve(PROVIDERS);
-      if (cmd === 'get_default_provider') return Promise.resolve('anthropic');
-      if (cmd === 'get_github_url_for_mesh') return Promise.resolve(null);
-      return Promise.resolve({});
-    });
+  it('leaves out "View on GitHub" when the mesh has no GitHub origin', async () => {
+    mockBackend();
     render(<GitPullRequestsTab />);
 
     await screen.findByText('Add widget');
-    const fallback = await screen.findByText(/View on GitHub/);
-    expect(fallback.tagName).toBe('SPAN');
-    expect(fallback.getAttribute('href')).toBeNull();
-    expect(fallback.getAttribute('aria-label')).toBeNull();
-    // User-reported "links aren't links" pin — visually inert.
-    expect(fallback.className).not.toMatch(/text-accent-cyan/);
-    expect(fallback.className).not.toMatch(/cursor-pointer/);
-    expect(fallback.className).toMatch(/cursor-default/);
-    // The Open/Closed toggle must keep working — pin it so a future
-    // refactor that breaks the header row when githubUrl is null
-    // doesn't pass vacuously.
+    expect(screen.queryByText(/View on GitHub/)).toBeNull();
     expect(screen.getByRole('radio', { name: 'Open' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Closed' })).toBeTruthy();
   });

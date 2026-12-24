@@ -278,11 +278,13 @@ export function buildDefaultFixtures() {
     get_repo_issues: {
       items: [],
       completeness: { returned: 0, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: 0 },
+      remote_state: 'github',
     } satisfies GitHubIssueFeed,
     get_repo_labels: [] as string[],
     get_repo_pulls: {
       items: [],
       completeness: { returned: 0, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: 0 },
+      remote_state: 'github',
       next_cursor: null,
     } satisfies GitHubPullRequestFeed,
     get_git_prune_info: [] satisfies GitRepoPruneInfo[],

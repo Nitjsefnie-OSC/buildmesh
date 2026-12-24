@@ -11,6 +11,7 @@ const feed: GitHubIssueFeed = {
     { number: 43, title: 'Prerequisite', body: '', url: '', state: 'open', labels: [], author: '', blocked_by: [] },
   ],
   completeness: { returned: 2, pages_fetched: 1, complete: false, incomplete_reason: 'safety_cap', reported_total: 120 },
+  remote_state: 'github',
 };
 let writes: { path: string; body: unknown }[];
 let save: () => Promise<Response>;

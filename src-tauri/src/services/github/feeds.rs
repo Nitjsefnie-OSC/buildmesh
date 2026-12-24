@@ -1,11 +1,12 @@
 //! GitHub issue/PR feeds and batched mergeability queries using the shared GitHubClient.
 
 use super::pagination::GitHubIncompleteReason;
+use super::pr_workflow::open_pr_remote_state;
 use super::repository::*;
 use super::sync::{combine_live_and_cache, refresh_decision, ProbeRead, RefreshDecision};
 use super::wire::{
     GitHubIssue, GitHubIssueFeed, GitHubOpenCounts, GitHubPullRequest, GitHubPullRequestFeed,
-    PrFileEntry, PrFileFeed, PrMergeability, PrMergeabilityEntry,
+    OpenPrRemoteState, PrFileEntry, PrFileFeed, PrMergeability, PrMergeabilityEntry,
 };
 use crate::db;
 
@@ -13,10 +14,7 @@ use crate::services::github::{self, GitHubClient, GitHubError, GitHubPageComplet
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-/// A feed we never had to read: the mesh has no GitHub remote, so there is
-/// nothing that *could* be incomplete. Reported complete so the panel keeps
-/// its existing "no issues" empty state rather than showing a truncation
-/// warning about a read that never happened.
+
 pub(crate) fn empty_feed_completeness() -> GitHubPageCompleteness {
     GitHubPageCompleteness {
         returned: 0,
@@ -24,6 +22,15 @@ pub(crate) fn empty_feed_completeness() -> GitHubPageCompleteness {
         complete: true,
         incomplete_reason: None,
         reported_total: None,
+    }
+}
+
+fn empty_pulls_feed(remote_state: OpenPrRemoteState) -> GitHubPullRequestFeed {
+    GitHubPullRequestFeed {
+        items: Vec::new(),
+        completeness: empty_feed_completeness(),
+        remote_state,
+        next_cursor: None,
     }
 }
 
@@ -60,18 +67,29 @@ pub(crate) fn get_repo_issues_filtered_blocking(
 ) -> Result<GitHubIssueFeed, String> {
     let mesh = db::get_mesh_by_id(mesh_id).map_err(|e| e.to_string())?;
 
-    let Some((owner, repo)) = resolve_owner_repo(&mesh.path)? else {
+    let info = repo_info(&mesh.path)?;
+    let Some((owner, repo)) = &info.owner_repo else {
         return Ok(GitHubIssueFeed {
             items: Vec::new(),
             completeness: empty_feed_completeness(),
+            remote_state: open_pr_remote_state(&info),
         });
     };
 
     let client = GitHubClient::new().map_err(|e| e.to_string())?;
+    read_issues_feed(&client, owner, repo, open)
+}
+
+fn read_issues_feed(
+    client: &GitHubClient,
+    owner: &str,
+    repo: &str,
+    open: Option<bool>,
+) -> Result<GitHubIssueFeed, String> {
     let page = if open == Some(true) {
-        client.list_issues_only_paged(&owner, &repo)
+        client.list_issues_only_paged(owner, repo)
     } else {
-        client.list_issues_filtered_paged(&owner, &repo, open)
+        client.list_issues_filtered_paged(owner, repo, open)
     }
     .map_err(|e| e.to_string())?;
 
@@ -109,6 +127,7 @@ pub(crate) fn get_repo_issues_filtered_blocking(
     Ok(GitHubIssueFeed {
         items,
         completeness: page.completeness,
+        remote_state: OpenPrRemoteState::Github,
     })
 }
 
@@ -131,17 +150,24 @@ pub(crate) fn get_repo_pulls_blocking(
 
     let mesh = db::get_mesh_by_id(mesh_id).map_err(|e| e.to_string())?;
 
-    let Some((owner, repo)) = resolve_owner_repo(&mesh.path)? else {
-        return Ok(GitHubPullRequestFeed {
-            items: Vec::new(),
-            completeness: empty_feed_completeness(),
-            next_cursor: None,
-        });
+    let info = repo_info(&mesh.path)?;
+    let Some((owner, repo)) = &info.owner_repo else {
+        return Ok(empty_pulls_feed(open_pr_remote_state(&info)));
     };
 
     let client = GitHubClient::new().map_err(|e| e.to_string())?;
+    read_pulls_page(&client, owner, repo, state, cursor.as_deref())
+}
+
+fn read_pulls_page(
+    client: &GitHubClient,
+    owner: &str,
+    repo: &str,
+    state: &str,
+    cursor: Option<&str>,
+) -> Result<GitHubPullRequestFeed, String> {
     let page = client
-        .list_pr_summaries_page(&owner, &repo, state, cursor.as_deref())
+        .list_pr_summaries_page(owner, repo, state, cursor)
         .map_err(|e| e.to_string())?;
 
     let items = page.items.into_iter().map(map_pull_summary).collect();
@@ -149,6 +175,7 @@ pub(crate) fn get_repo_pulls_blocking(
     Ok(GitHubPullRequestFeed {
         items,
         completeness: page.completeness,
+        remote_state: OpenPrRemoteState::Github,
         next_cursor: page.next_cursor,
     })
 }
@@ -360,6 +387,7 @@ pub(crate) fn cached_walk_all_pr_pages(
         Ok(GitHubPullRequestFeed {
             items,
             completeness,
+            remote_state: OpenPrRemoteState::Github,
             next_cursor: None,
         })
     })?;
@@ -388,16 +416,13 @@ pub(crate) fn get_all_repo_pulls_blocking(
 
     let mesh = db::get_mesh_by_id(mesh_id).map_err(|e| e.to_string())?;
 
-    let Some((owner, repo)) = resolve_owner_repo(&mesh.path)? else {
-        return Ok(GitHubPullRequestFeed {
-            items: Vec::new(),
-            completeness: empty_feed_completeness(),
-            next_cursor: None,
-        });
+    let info = repo_info(&mesh.path)?;
+    let Some((owner, repo)) = &info.owner_repo else {
+        return Ok(empty_pulls_feed(open_pr_remote_state(&info)));
     };
 
     let client = GitHubClient::new().map_err(|e| e.to_string())?;
-    cached_walk_all_pr_pages(shared_pulls_cache(), &client, &owner, &repo, state)
+    cached_walk_all_pr_pages(shared_pulls_cache(), &client, owner, repo, state)
 }
 
 /// Concatenate the whole cursor chain of [`GitHubClient::list_pr_summaries_page`],

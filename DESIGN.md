@@ -1370,7 +1370,8 @@ Titled `CenterNote` copy is shared across the list states:
 | No meshes | `No meshes yet` | `Add a repository in the desktop app and its meshes appear here.` |
 | Need you, calm | `Nothing needs you right now` | `New requests and problems appear here as they arrive.` |
 | Search/filter no match | `No agents match` | `Try another search or filter.` |
-| Issues none | `No open issues` | `This mesh has no open GitHub issues, or no GitHub remote.` |
+| Issues none | `No open issues` | Browser: `This mesh has no open GitHub issues.` Android, and the browser with an older desktop: `This mesh has no open GitHub issues, or no GitHub remote.` |
+| Issues without a GitHub remote (browser) | `No GitHub remote` | `Issues need a repository whose origin remote is on GitHub.` |
 | Issue filter no match | `No matches` | `Try another filter.` |
 | Changes clean | `No changes` | `The working tree is clean.` |
 | Archive none | `No discoverable nodes` | `This mesh has no archived nodes.` |

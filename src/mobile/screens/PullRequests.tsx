@@ -3,6 +3,7 @@ import { gitBranch, isAuthError, listPulls, prMergeability, spawnFromPull, squas
 import type { Mesh } from '../api';
 import type { GitHubPullRequest } from '../../types/generated/GitHubPullRequest';
 import type { GitHubPullRequestFeed } from '../../types/generated/GitHubPullRequestFeed';
+import { NO_GITHUB_REMOTE_LABEL, NO_GITHUB_REMOTE_PULLS_HINT, hasNoGitHubRemote } from '../../lib/githubRemote';
 import { useVisibilityPolling } from '../useVisibilityPolling';
 import { AppBar, Sheet } from '../ui';
 import { SpawnSplitButton } from '../components/SpawnSplitButton';
@@ -232,7 +233,7 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
     {notice && <p role="status">{notice}</p>}
     {!feed && !error && !notice && <p>Loading pull requests…</p>}
     {feed && !feed.completeness.complete && <p className="health-note">Showing first {feed.completeness.returned}{feed.completeness.reported_total !== null ? ` of ${feed.completeness.reported_total}` : ''} pull requests. Results are incomplete ({feed.completeness.incomplete_reason}). {nodeId !== undefined && 'This node’s PR may be missing from this list.'}</p>}
-    {feed && prs.length === 0 && <p>{nodeId === undefined ? (focusNumber !== undefined && allPrs.length > 0 ? `PR #${focusNumber} is not in the ${stateFilter} results.` : `No ${stateFilter} pull requests in the returned results.`) : !branch ? 'The node has no current branch.' : `No open pull request found for ${branch} in the returned results.`}</p>}
+    {hasNoGitHubRemote(feed?.remote_state) ? <p>{NO_GITHUB_REMOTE_LABEL}. {NO_GITHUB_REMOTE_PULLS_HINT}</p> : feed && prs.length === 0 && <p>{nodeId === undefined ? (focusNumber !== undefined && allPrs.length > 0 ? `PR #${focusNumber} is not in the ${stateFilter} results.` : `No ${stateFilter} pull requests in the returned results.`) : !branch ? 'The node has no current branch.' : `No open pull request found for ${branch} in the returned results.`}</p>}
     {prs.map(pr => <article className="pull-request-card" key={pr.number}>
       <a href={pr.url} target="_blank" rel="noreferrer">PR #{pr.number}: {pr.title}</a>
       <p>{pr.head_ref} · {pr.state}{pr.state === 'open' ? ` · ${mergeLabel(pr)}` : ''}</p>

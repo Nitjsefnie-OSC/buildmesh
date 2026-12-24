@@ -33,6 +33,7 @@ export default async function ({ page, invoke }) {
         response = {
           items,
           completeness: { returned: items.length, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: null },
+          remote_state: 'github',
         };
       }
       else if (command === 'get_repo_labels') { labelReads += 1; response = labels; }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::services::github::tests::{fake_graphql_server, fake_node};
+use crate::services::github::tests::{fake_graphql_server, fake_node, fake_server, Scripted};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,6 +25,7 @@ fn fake_feed(number: i64) -> GitHubPullRequestFeed {
             review_decision: None,
         }],
         completeness: empty_feed_completeness(),
+        remote_state: OpenPrRemoteState::Github,
         next_cursor: None,
     }
 }
@@ -222,6 +223,45 @@ fn cached_walk_caches_within_ttl_against_the_fake_server() {
         "the second /pulls within the TTL must not walk upstream again"
     );
     handle.join().expect("server");
+}
+
+#[test]
+fn cached_walk_marks_an_empty_github_list_as_github() {
+    let (base, _, handle) = fake_graphql_server(vec![(serde_json::json!([]), false, None)]);
+    let client = GitHubClient::for_test(&base, "fake-token").expect("client");
+
+    let feed = cached_walk_all_pr_pages(&PullsCache::new(), &client, "acme", "demo", "open")
+        .expect("walk");
+
+    handle.join().expect("server");
+    assert!(feed.items.is_empty());
+    let wire = serde_json::to_value(&feed).expect("feed serialises");
+    assert_eq!(wire["remote_state"], "github");
+}
+
+#[test]
+fn an_empty_github_issue_list_is_marked_github() {
+    let empty = r#"{"total_count":0,"incomplete_results":false,"items":[]}"#;
+    let (base, _, handle) = fake_server(vec![Scripted::Status(200, empty)]);
+    let client = GitHubClient::for_test(&base, "fake-token").expect("client");
+
+    let feed = read_issues_feed(&client, "acme", "demo", Some(true)).expect("issues");
+
+    handle.join().expect("server");
+    assert!(feed.items.is_empty());
+    assert_eq!(feed.remote_state, OpenPrRemoteState::Github);
+}
+
+#[test]
+fn an_empty_github_pull_page_is_marked_github() {
+    let (base, _, handle) = fake_graphql_server(vec![(serde_json::json!([]), false, None)]);
+    let client = GitHubClient::for_test(&base, "fake-token").expect("client");
+
+    let feed = read_pulls_page(&client, "acme", "demo", "open", None).expect("page");
+
+    handle.join().expect("server");
+    assert!(feed.items.is_empty());
+    assert_eq!(feed.remote_state, OpenPrRemoteState::Github);
 }
 
 #[test]

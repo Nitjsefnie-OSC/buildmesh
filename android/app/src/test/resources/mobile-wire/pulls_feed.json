@@ -25,5 +25,6 @@
       "url": "https://github.com/octo/r/pull/42"
     }
   ],
-  "next_cursor": null
+  "next_cursor": null,
+  "remote_state": "github"
 }

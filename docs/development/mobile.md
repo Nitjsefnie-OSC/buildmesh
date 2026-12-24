@@ -666,6 +666,9 @@ labels, author and blockers found in the loaded open feed; tapping a card
 expands a bounded body preview and its GitHub link. Blockers outside the loaded
 feed cannot be resolved. Feed completeness stays visible even when a filter
 matches nothing, so a partial read does not imply that the repository is empty.
+When the feed's `remote_state` is `missing` or `non_github`, the browser client's
+issue and pull request lists say "No GitHub remote". A desktop too old to send
+`remote_state` leaves the phone with its earlier text.
 
 **Edit tags** lists repository labels and changes one label per acknowledged
 request, preserving collaborators' other labels. Enabled issue-triggered

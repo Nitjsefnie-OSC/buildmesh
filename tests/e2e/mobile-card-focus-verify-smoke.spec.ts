@@ -15,6 +15,7 @@ const responses: Record<string, unknown> = {
       state: 'open', labels: ['bug'], blocked_by: [], author: 'octo',
     }],
     completeness: { returned: 1, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: null },
+    remote_state: 'github',
   },
   '/api/meshes/3/agent-nodes/discover': [{
     session_id: 'abc-001', first_message: FIRST_MESSAGE, branch: 'main', cwd: '/repo', timestamp: createdAt,

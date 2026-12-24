@@ -7,5 +7,6 @@
     "returned": 0
   },
   "items": [],
-  "next_cursor": null
+  "next_cursor": null,
+  "remote_state": "github"
 }
