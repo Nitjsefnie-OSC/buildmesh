@@ -261,6 +261,17 @@ Changed files open the in-app diff from either list. Unchanged files in the
 File Tree open in your configured editor. If a diff cannot load, an error
 appears and the file is not presented as successfully reviewed.
 
+In the lists of changed files, `?` marks a file git does not track yet; once
+you stage it, the mark is `A`. A binary file or a symlink says `binary` or
+`symlink` where other files show their line counts, and the diff of a symlink
+shows the path it points to. **Stage File** and **Revert File** above a diff act
+on that file, and a message confirms when it is done. Revert puts the file back
+as it is in the last commit, or deletes a file that commit does not have. If
+`git diff HEAD` shows the file as renamed, Stage also stages the removal of the
+old file, and Revert deletes the new file and brings the old one back. If Revert
+cannot bring the old file back, for example because something else now sits at
+the old path, it stops with an error and keeps the new file.
+
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
 arrow keys reach the rest.
@@ -422,10 +433,10 @@ the button shows only its name. The header shows the tool name, then its
 current scope. Host-wide tools apply across projects; Mesh and Agent tools
 follow your selection: choose another project in the sidebar to change what Mesh
 tools show, or focus another agent to change what Agent tools show. Files
-shows the working tree, while Agent Changes
-compares against HEAD or the selected repository's base merge point. Commands
-still open the exact requested view. The last Files subview is restored when
-you restart.
+shows the working tree, while Agent Changes compares against the point where the
+agent branched from the base named above its list, or against HEAD when that
+base cannot be found. Commands still open the exact requested view. The last
+Files subview is restored when you restart.
 
 **Agent Run Record** shows what the focused agent did during its run: the
 prompts it was given in order, the commands it ran (with test, build and lint
@@ -2136,8 +2147,10 @@ or the command palette (search for "machine", "cpu" or "memory").
   measured at the 95th percentile of the machine's use, spare memory at the
   lowest available memory, and 10% of each is kept in reserve. A typical agent
   is the average of your agents' own busiest moments, and an agent counts its
-  builds, test runs and dev servers. The line under it says whether CPU or
-  memory runs out first.
+  builds, test runs and dev servers. A typical agent is never counted as less
+  than 0.05 cores and 64 MiB, and the count stops at 99. The line under the
+  answer says whether CPU or memory runs out first. The note after it is a
+  reminder: an agent that works harder than yours did needs more.
 - **CPU and Memory bars** split what is in use now: each Mesh in its own
   colour, Buildmesh itself, the WSL virtual machine (hatched, Windows only),
   and other apps. The empty part is free. CPU is counted in cores, so
@@ -2657,7 +2670,8 @@ Tapping an agent opens its detail screen, with current status, a **Right now**
 summary of what it is doing ([see what an agent is doing](#see-what-an-agent-is-doing)), base reference,
 **Review changes**, **Open terminal**, **Start review…**, and a reply field
 that stays at the bottom of the screen. Replies send text
-and Enter to an idle or waiting agent; delivery confirmation means the text
+and Enter to an agent whose status is **Ready**, **Idle** or **Needs attention**,
+or that asks for an answer or permission; delivery confirmation means the text
 reached the terminal, not that the agent completed the request. Inspect the
 agent's actual request before answering it. Longer replies belong in the
 terminal. Changes still supports file diffs and pull request creation. The

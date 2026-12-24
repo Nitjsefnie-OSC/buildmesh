@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { AgentNode, DiffHunk, DiffResult, diffFile, isAuthError } from "../api";
+import { AgentNode, DiffHunk, DiffResult, FileDiff, diffFile, isAuthError } from "../api";
 import { AppBar, CenterNote, PulseDots } from "../ui";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
 import { formatDiffBytes } from "../../components/Diff/diffFormat";
 import { nodeIdentity } from "../../lib/nodeIdentity";
+import { fileKindWord } from "../../lib/status";
 import { textSize } from "../textSize";
 
 type Props = {
@@ -27,6 +28,8 @@ export default function DiffScreen({
   const [includeLarge, setIncludeLarge] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const identity = nodeIdentity(node);
+  const files: (FileDiff | undefined)[] = diff?.files.length ? diff.files : [undefined];
+  const kind = fileKindWord(files[files.length - 1] ?? {});
 
   useAsyncEffect((signal) => {
     diffFile(node.id, filePath, includeLarge)
@@ -55,6 +58,7 @@ export default function DiffScreen({
             {identity.isWorktree && (
               <span data-testid="diff-screen-branch"> · branch: {identity.worktreeSlug}</span>
             )}
+            {kind && <span data-testid="diff-screen-kind"> · {kind}</span>}
           </>
         }
         title={
@@ -107,29 +111,29 @@ export default function DiffScreen({
             <PulseDots />
           </div>
         )}
-        {diff && (
+        {diff && files.map((file) => (
           <DiffBody
-            diff={diff}
+            key={file?.status ?? "none"}
+            file={file}
             onLoadLarge={() => setIncludeLarge(true)}
           />
-        )}
+        ))}
       </div>
     </div>
   );
 }
 
 function DiffBody({
-  diff,
+  file,
   onLoadLarge,
 }: {
-  diff: DiffResult;
+  file: FileDiff | undefined;
   onLoadLarge: () => void;
 }) {
-  const file = diff.files[0];
   if (file?.large) {
     return (
       <div style={{ padding: 16, fontSize: textSize(13), color: "var(--text)" }}>
-        <CenterNote testId="diff-large">{explainHunklessDiff(diff)}</CenterNote>
+        <CenterNote testId="diff-large">{explainHunklessDiff(file)}</CenterNote>
         <button
           type="button"
           data-testid="diff-load-large"
@@ -151,7 +155,7 @@ function DiffBody({
   }
   if (file === undefined || file.hunks.length === 0) {
     return (
-      <CenterNote testId="diff-empty">{explainHunklessDiff(diff)}</CenterNote>
+      <CenterNote testId="diff-empty">{explainHunklessDiff(file)}</CenterNote>
     );
   }
   return (
@@ -189,8 +193,7 @@ function DiffBody({
  * never "HEAD" — the copy says "since this branch started" so the wording
  * cannot drift away from what `diff_node_file_against_base` actually diffs.
  */
-function explainHunklessDiff(diff: DiffResult): string {
-  const file = diff.files[0];
+function explainHunklessDiff(file: FileDiff | undefined): string {
   if (file === undefined) {
     return "No changes to this file since the branch point.";
   }

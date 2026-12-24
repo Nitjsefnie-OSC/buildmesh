@@ -1,6 +1,7 @@
 package dev.buildmesh.remote
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Headers
 
 internal val REVIEW_GROUP_ORDER = listOf("source", "tests", "generated", "lockfile", "snapshot")
@@ -20,7 +21,28 @@ internal data class ReviewFile(
     val deletions: Int,
     val reviewGroup: String,
     val reviewReason: String,
+    val binary: Boolean = false,
+    val symlink: Boolean = false,
 )
+
+internal fun fileKindWord(binary: Boolean, symlink: Boolean): String? = when {
+    symlink -> "symlink"
+    binary -> "binary"
+    else -> null
+}
+
+internal fun changeDetail(file: ReviewFile): String =
+    "${file.status} · ${fileKindWord(file.binary, file.symlink) ?: "+${file.additions} −${file.deletions}"}"
+
+internal data class DiffView(val hunks: List<Pair<JsonObject, List<JsonObject>>>, val word: String?)
+
+internal fun parseDiffView(body: JsonElement): DiffView {
+    val files = body.obj().arrayAt("files")
+    return DiffView(
+        hunks = files.flatMap { it.arrayAt("hunks") }.map { it to it.arrayAt("lines") },
+        word = files.lastOrNull()?.let { fileKindWord(it.flag("binary"), it.flag("symlink")) },
+    )
+}
 
 internal data class ChangeSetReview(
     val readingFiles: Int,
@@ -70,6 +92,8 @@ internal fun parseChangesWindow(body: JsonElement, headers: Headers): ChangesWin
             deletions = entry.number("deletions").toInt(),
             reviewGroup = group,
             reviewReason = entry.text("review_reason").ifEmpty { REVIEW_GROUP_META.getValue(group).second },
+            binary = entry.flag("binary"),
+            symlink = entry.flag("symlink"),
         )
     }
     val reportedTotal = headers["X-Buildmesh-Changed-Files-Total"]?.toIntOrNull()?.takeIf { it > 0 }

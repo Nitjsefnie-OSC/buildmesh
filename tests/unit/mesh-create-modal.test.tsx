@@ -829,6 +829,14 @@ describe('a failed repository creation (issue #2794)', () => {
 });
 
 describe('explaining the mesh before asking for a repository (issue #2988)', () => {
+  const WORKTREES_ON_NOTE =
+    'Each agent gets its own checkout of this repository. In the project folder, Buildmesh adds .claude/settings.local.json and, by default, a .worktrees folder for the checkouts.';
+
+  function worktreeNote() {
+    const note = screen.getByLabelText('Isolated worktrees').getAttribute('aria-describedby');
+    return note ? document.getElementById(note)?.textContent : null;
+  }
+
   beforeEach(() => {
     resetMeshStore();
     resetCloneActivity();
@@ -910,6 +918,9 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     const toggle = screen.getByLabelText('Isolated worktrees') as HTMLInputElement;
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(false);
+    expect(worktreeNote()).toBe(
+      'This folder has no Git repository to cut worktrees from, so agents will work directly in it. Buildmesh also adds .claude/settings.local.json to it.'
+    );
   });
 
   it('enables isolated worktrees for a repository and defaults them on', async () => {
@@ -922,6 +933,22 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
       expect((screen.getByLabelText('Isolated worktrees') as HTMLInputElement).disabled).toBe(false)
     );
     expect((screen.getByLabelText('Isolated worktrees') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('says what Buildmesh adds to the project folder with isolated worktrees on and off', async () => {
+    routeInvoke({ pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }) });
+    render(<MeshCreateModal onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
+    await screen.findByText('/repos/app');
+    const toggle = screen.getByLabelText('Isolated worktrees') as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(true));
+
+    expect(worktreeNote()).toBe(WORKTREES_ON_NOTE);
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(worktreeNote()).toBe(
+      'Agents work directly in the project folder. Buildmesh also adds .claude/settings.local.json to it.'
+    );
   });
 
   it('writes only the settings that differ from what creation decided', async () => {
@@ -1219,6 +1246,7 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     const toggle = screen.getByLabelText('Isolated worktrees') as HTMLInputElement;
     expect(toggle.disabled).toBe(false);
     expect(toggle.checked).toBe(true);
+    expect(worktreeNote()).toBe(WORKTREES_ON_NOTE);
     const offer = screen.getByLabelText('Open a portability pull request now');
     expect(offer).toBeTruthy();
     const note = offer.getAttribute('aria-describedby');

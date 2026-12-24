@@ -60,6 +60,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { formatError } from '../../lib/errorUtils';
+import { attentionCountLabel } from '../../lib/notifications';
 import { subscribeCircuitRunUpdates } from '../../lib/streams/circuitRunStream';
 import { queueWaitText } from '../Circuits/CircuitEvidenceHistory';
 import { CircuitRunCapacity } from './CircuitRunCapacity';
@@ -551,7 +552,7 @@ export function CircuitsProbeTab() {
    */
   const statusText = useMemo(() => {
     const parts = [
-      activityStats.attentionCount > 0 ? `${activityStats.attentionCount} need attention` : null,
+      activityStats.attentionCount > 0 ? attentionCountLabel(activityStats.attentionCount) : null,
       activityStats.activeCount > 0 ? `${activityStats.activeCount} active` : null,
       activityStats.queuedCount > 0 ? `${activityStats.queuedCount} queued` : null,
     ].filter((part): part is string => part !== null);
@@ -559,7 +560,7 @@ export function CircuitsProbeTab() {
     if (rows.length === 0) return 'No circuits configured';
     const outstanding = resource.state.data === null ? null : resource.state.data.outstanding;
     if (outstanding === null) return 'Attention state unknown';
-    if (outstanding > 0) return `${outstanding} need attention`;
+    if (outstanding > 0) return attentionCountLabel(outstanding);
     return `${rows.length} circuit${rows.length === 1 ? '' : 's'} idle`;
   }, [activityStats, rows.length, resource.state.data]);
   // "Open Manage" is a dead end once the user is on Manage, so the empty

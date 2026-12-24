@@ -206,9 +206,10 @@ export async function loadUsage({ force }: ProbeLoadContext) {
  * the two differ.
  */
 export function usageCountLabel(meters: ProviderMeters[]): string {
-  const providers = new Set(meters.map(meter => meter.provider)).size;
+  const tracked = meters.filter(meter => meter.usageTracked);
+  const providers = new Set(tracked.map(meter => meter.provider)).size;
   const label = `${providers} provider${providers === 1 ? '' : 's'} tracked`;
-  return meters.length > providers ? `${label} (${meters.length} meters)` : label;
+  return tracked.length > providers ? `${label} (${tracked.length} meters)` : label;
 }
 
 export function UsageTab() {

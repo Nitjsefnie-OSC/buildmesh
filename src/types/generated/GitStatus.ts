@@ -12,4 +12,4 @@ export type GitStatus = { path: string,
  * Path relative to the queried project folder; None for changes outside
  * it. Git actions always use the repository-relative `path` instead.
  */
-project_path?: string | null, status: string, additions: number, deletions: number, review_group?: ReviewGroup | null, review_reason?: string | null, };
+project_path?: string | null, status: string, additions: number, deletions: number, binary?: boolean, symlink?: boolean, review_group?: ReviewGroup | null, review_reason?: string | null, };

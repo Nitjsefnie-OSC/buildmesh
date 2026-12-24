@@ -133,6 +133,22 @@ drop the freshness stamp rather than waiting out the window — which is
 why they keep working unchanged against the stretched permanent-negative
 window.
 
+### Write-path invalidation for Stage and Revert
+
+**Stage File** and **Revert File** in the diff overlay change what git says
+about a file, and staging in a linked worktree sends no `GIT_CHANGED`: the index
+of such a worktree lies outside the folder the watcher observes. After either
+one succeeds, the overlay calls `invalidateWorktreeChanges(gitPath)`
+(`src/hooks/invalidateWorktreeChanges.ts`). It drops the cached working-tree
+status, the Node Change Set of every node on that path, the repository summary
+and the health of every Mesh whose root is that path, and refetches those that
+are on screen.
+`notifyByPath` also reaches the overlay's own subscription, once per client, so
+the overlay folds those calls into one reload of the open diff. Branch status
+and the open PR do not depend on the index or on uncommitted edits. The overlap
+report compares the files on disk, which staging does not touch; a revert
+reaches it through the watcher.
+
 ## Active keys are pinned
 
 A key is **active** from its first keyed `subscribe` until its last one
@@ -454,23 +470,22 @@ walk then touches only the deltas inside the window:
   A header that says "212 files changed" is true of the whole changeset
   even when 1,000 rows are listed.
 
-Two details the wire shape does not carry on its own. The `summary`
-field follows the policy of the read that produced it: the working-tree
-status folds the statuses git reports (`git::state::summarize`), while the
-change set folds the change kinds with the one change-set counting policy
-(`git::state::summarize_statuses`, where an untracked file counts as
-added). A consumer that needs one policy must know which read it called.
+Two details the wire shape does not carry on its own. The `summary` field
+follows one counting policy, whichever read produced it
+(`git::state::summarize_statuses`): the row of a file that is only in the
+working tree says `untracked`, and the summary counts that file as added.
 And the doc comments on the affected Rust items are the base's own wording,
 restored verbatim because ADR 0061's ratchet forbids new comment text in a
 changed file: they describe the read, not the window. The window's contract
 is this section and ADR 0063.
 
-The wire shape is `ChangedFileList` (`files`, `total`, `summary`). The mobile
-route `/api/agents/{id}/git/status` keeps its **array** body — the React
-Native and Kotlin clients parse `it.objects()` and read a numeric
-`additions` — and reports the truncation in the
-`X-Buildmesh-Changed-Files-Total` and
-`X-Buildmesh-Changed-Files-Truncated` headers instead.
+The wire shape is `ChangedFileList` (`files`, `total`, `summary`). A file row
+carries `binary: true` or `symlink: true` when git says so, and leaves the
+field out otherwise. The mobile route `/api/agents/{id}/git/status` keeps its
+**array** body — the React Native and Kotlin clients parse `it.objects()` and
+read a numeric `additions` — and reports the truncation in the
+`X-Buildmesh-Changed-Files-Total` and `X-Buildmesh-Changed-Files-Truncated`
+headers instead.
 
 The React Native client reads those headers. `gitStatus` in
 `src/mobile/api.ts` returns a window (`files`, `total`, `truncated`, `review`),

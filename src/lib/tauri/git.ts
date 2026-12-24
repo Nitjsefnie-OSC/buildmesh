@@ -175,7 +175,7 @@ export const stageFile = (repoPath: string, filePath: string) =>
   _invoke<void>('stage_file', { repoPath, filePath });
 
 export const revertFile = (repoPath: string, filePath: string) =>
-  _invoke<void>('revert_file', { repoPath, filePath });
+  _invoke<string | null>('revert_file', { repoPath, filePath });
 
 export const getDefaultBranch = (path: string) =>
   _invoke<string>('get_default_branch', { path });

@@ -43,14 +43,14 @@ it('opens the Host Probe from the bell and only shows recovery after explicit Re
   }));
   expect(screen.queryByRole('dialog')).toBeNull();
   const bell = screen.getByRole('button', { name: 'Open Notifications' });
-  expect(bell.title).toContain('1 need attention');
+  expect(bell.title).toContain('1 needs attention');
   fireEvent.click(bell);
   expect(await screen.findByTestId('notifications-tab')).toBeTruthy();
   expect(screen.getByText('Host-wide')).toBeTruthy();
   await waitFor(() => expect(useToastStore.getState().cleanupLoading).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
   expect(screen.getByRole('button', { name: 'Resolve worktree blocked' })).toBeTruthy();
-  expect(bell.title).toContain('1 need attention');
+  expect(bell.title).toContain('1 needs attention');
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Resolve worktree blocked' }));
   const dialog = await screen.findByRole('dialog');
@@ -113,14 +113,21 @@ it('names each dismiss control with its agent and Mesh and clears only the selec
   const bell = screen.getByRole('button', { name: 'Open Notifications' });
   fireEvent.click(bell);
   const attention = await screen.findByRole('region', { name: 'Needs attention' });
+  const toolbar = document.querySelector('.notification-toolbar > span')!;
+  expect(bell.title).toBe('Notifications · 2 need attention · 2 unread');
+  expect(bell.getAttribute('aria-description')).toBe('2 unread; 2 need attention');
+  expect(bell.querySelector('.sr-only')?.textContent).toBe('2 unread; 2 need attention');
+  expect(toolbar.textContent).toBe('2 unread · 2 need attention');
   const dismissBuildmesh = within(attention).getByRole('button', { name: /^Dismiss notification from reviewer in buildmesh:/ });
   expect(within(attention).getByRole('button', { name: /^Dismiss notification from reviewer in playground:/ })).toBeTruthy();
   fireEvent.click(dismissBuildmesh);
   expect(within(attention).queryByRole('button', { name: /^Dismiss notification from reviewer in buildmesh:/ })).toBeNull();
   expect(within(attention).getByRole('button', { name: /^Dismiss notification from reviewer in playground:/ })).toBeTruthy();
   expect(useToastStore.getState().notifications.filter(needsAttention).map(n => n.action?.kind === 'agent-input' && n.action.nodeId)).toEqual([20]);
-  expect(bell.title).toContain('1 need attention');
-  expect(bell.title).toContain('1 unread');
+  expect(bell.title).toBe('Notifications · 1 needs attention · 1 unread');
+  expect(bell.getAttribute('aria-description')).toBe('1 unread; 1 needs attention');
+  expect(bell.querySelector('.sr-only')?.textContent).toBe('1 unread; 1 needs attention');
+  expect(toolbar.textContent).toBe('1 unread · 1 needs attention');
 });
 
 it.each([
@@ -167,7 +174,7 @@ describe('sync failures in Needs attention', () => {
   it('names the mesh and its reason, and counts it as needing attention', async () => {
     addToast('Git sync', 'mesh-a: Fetch failed', 'error', SYNC_ACTION);
     render(<><NotificationButton /><ProbePanel /></>);
-    expect(screen.getByRole('button', { name: 'Open Notifications' }).title).toContain('1 need attention');
+    expect(screen.getByRole('button', { name: 'Open Notifications' }).title).toContain('1 needs attention');
     fireEvent.click(screen.getByRole('button', { name: 'Open Notifications' }));
     const card = await screen.findByTestId('sync-attention-/repos/mesh-a');
     expect(within(card).getByText('mesh-a')).toBeTruthy();

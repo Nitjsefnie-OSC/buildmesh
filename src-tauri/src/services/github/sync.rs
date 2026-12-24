@@ -667,37 +667,16 @@ fn parse_gh_hosts_yaml(content: &str) -> Option<String> {
 }
 
 /// Parse owner/repo from a GitHub remote URL.
-/// Handles both HTTPS (https://github.com/owner/repo) and SSH (git@github.com:owner/repo) formats.
 pub fn parse_owner_repo(url: &str) -> Option<(String, String)> {
     let rest = url
         .strip_prefix("https://github.com/")
-        .or_else(|| url.strip_prefix("git@github.com:"))?;
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))?;
 
     let parts: Vec<&str> = rest.split('/').collect();
     if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
         let repo = parts[1].trim_end_matches(".git");
         Some((parts[0].to_string(), repo.to_string()))
-    } else {
-        None
-    }
-}
-
-/// `owner/repo` from any github.com remote form the clone flow accepts, adding
-/// the `ssh://git@github.com/owner/repo` shape on top of what
-/// [`parse_owner_repo`] understands. Kept private to the clone flow: that
-/// helper's callers read existing `origin` remotes, which are either HTTPS or
-/// scp-style SSH, so widening its contract would change their behaviour too.
-fn parse_github_owner_repo(input: &str) -> Option<(String, String)> {
-    if let Some(pair) = parse_owner_repo(input) {
-        return Some(pair);
-    }
-    let rest = input.strip_prefix("ssh://git@github.com/")?;
-    let parts: Vec<&str> = rest.split('/').collect();
-    if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
-        Some((
-            parts[0].to_string(),
-            parts[1].trim_end_matches(".git").to_string(),
-        ))
     } else {
         None
     }
@@ -729,7 +708,7 @@ pub fn parse_clone_input(input: &str) -> Option<CloneTarget> {
         return None;
     }
 
-    if let Some((owner, repo)) = parse_github_owner_repo(trimmed) {
+    if let Some((owner, repo)) = parse_owner_repo(trimmed) {
         if !is_valid_repo_name(&repo) {
             return None;
         }
@@ -1004,17 +983,6 @@ mod tests {
         assert_eq!(parse_owner_repo("https://gitlab.com/foo/bar"), None);
     }
 
-    /// `parse_owner_repo` reads existing `origin` remotes (HTTPS or scp-style
-    /// SSH). The clone flow's `ssh://` support lives in its own parser, so this
-    /// shared helper's contract stays exactly as its other callers expect.
-    #[test]
-    fn test_parse_owner_repo_ignores_ssh_url_form() {
-        assert_eq!(
-            parse_owner_repo("ssh://git@github.com/alondero/buildmesh.git"),
-            None
-        );
-    }
-
     #[test]
     fn parse_clone_input_https_normalises_to_clone_url() {
         let target = parse_clone_input("https://github.com/alondero/buildmesh").unwrap();
@@ -1196,3 +1164,7 @@ mod token_cache_tests;
 #[cfg(test)]
 #[path = "sync_policy_tests.rs"]
 mod policy_tests;
+
+#[cfg(test)]
+#[path = "sync_origin_tests.rs"]
+mod origin_tests;

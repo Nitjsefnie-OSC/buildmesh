@@ -2098,3 +2098,273 @@ fn a_line_ending_in_a_plain_newline_serializes_without_the_ending_keys() {
         r#"{"line_type":"context","content":"a","old_num":1,"new_num":1}"#
     );
 }
+
+fn cards(result: Result<DiffResult, crate::diff::DiffError>) -> Vec<String> {
+    let files = match result {
+        Ok(result) => result.files,
+        Err(error) => return vec![format!("error: {error}")],
+    };
+    files
+        .iter()
+        .map(|file| {
+            let json = serde_json::to_value(file).unwrap();
+            let mut card = file.status.clone();
+            for flag in ["binary", "symlink", "large"] {
+                if json.get(flag) == Some(&serde_json::Value::Bool(true)) {
+                    card = format!("{card} {flag}");
+                }
+            }
+            for line in file.hunks.iter().flat_map(|hunk| &hunk.lines) {
+                let sign = match line.line_type.as_str() {
+                    "add" => '+',
+                    "remove" => '-',
+                    _ => ' ',
+                };
+                let end = if line.no_eol == Some(true) {
+                    "<no eol>"
+                } else {
+                    ""
+                };
+                card = format!("{card} {sign}{}{end}", line.content);
+            }
+            card
+        })
+        .collect()
+}
+
+fn write_files(root: &std::path::Path, files: &[(&str, &[u8])]) {
+    for &(path, content) in files {
+        std::fs::write(root.join(path), content).unwrap();
+    }
+}
+
+fn assert_cards_in_both_views(root: &std::path::Path, expected: &[(&str, &[&str])]) {
+    let root = root.to_str().unwrap();
+    for &(path, expected) in expected {
+        assert_eq!(
+            cards(file_against_head(root, path, false)),
+            expected,
+            "{path} against HEAD"
+        );
+        assert_eq!(
+            cards(diff_against_base(root, "HEAD", Some(path), None)),
+            expected,
+            "{path} against the base"
+        );
+    }
+}
+
+#[test]
+fn one_file_shows_the_same_card_against_head_and_against_the_base() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    write_files(
+        &tmp,
+        &[
+            ("a[b].txt", b"one\n"),
+            ("ab.txt", b"one\n"),
+            ("cached.txt", b"one\n"),
+            ("changed.png", b"\x89PNG\0before\xff"),
+            ("edited.txt", b"one\n"),
+            ("gone.png", b"\x89PNG\0gone\xff"),
+            ("gone.txt", b"one\n"),
+            ("latin.txt", b"caf\xe9\nold\n"),
+        ],
+    );
+    commit_all(&repo, "before");
+    for path in ["gone.png", "gone.txt"] {
+        std::fs::remove_file(tmp.join(path)).unwrap();
+    }
+    write_files(
+        &tmp,
+        &[
+            ("a[b].txt", b"two\n"),
+            ("ab.txt", b"two\n"),
+            ("changed.png", b"\x89PNG\0after\xff"),
+            ("edited.txt", b"two\n"),
+            ("latin.txt", b"caf\xe9\nnew\n"),
+            ("loose.txt", b"new\n"),
+            ("new.png", b"\x89PNG\0new\xff"),
+            ("staged.txt", b"new\n"),
+        ],
+    );
+    init_repo_with_commit(&tmp.join("nested"), &[("inside.txt", "one\n")]);
+    {
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("staged.txt")).unwrap();
+        index
+            .remove_path(std::path::Path::new("cached.txt"))
+            .unwrap();
+        index.write().unwrap();
+    }
+
+    assert_cards_in_both_views(
+        &tmp,
+        &[
+            ("a[b].txt", &["modified -one +two"]),
+            ("cached.txt", &["deleted -one"]),
+            ("changed.png", &["modified binary"]),
+            ("edited.txt", &["modified -one +two"]),
+            ("gone.png", &["deleted binary"]),
+            ("gone.txt", &["deleted -one"]),
+            ("latin.txt", &["modified  caf\u{fffd} -old +new"]),
+            ("loose.txt", &["untracked +new"]),
+            ("nested/", &["untracked"]),
+            ("new.png", &["untracked binary"]),
+            ("staged.txt", &["added +new"]),
+        ],
+    );
+}
+
+#[test]
+fn a_file_without_a_change_has_no_card_against_head() {
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+
+    for path in ["base.txt", "missing.txt"] {
+        assert!(
+            cards(file_against_head(tmp.to_str().unwrap(), path, false)).is_empty(),
+            "{path} has nothing to show"
+        );
+    }
+}
+
+#[test]
+fn a_file_in_a_repository_without_commits_is_untracked_against_head() {
+    let tmp = DiffFixture::new();
+    git2::Repository::init(&*tmp).unwrap();
+    std::fs::write(tmp.join("first.txt"), "one\n").unwrap();
+
+    assert_eq!(
+        cards(file_against_head(tmp.to_str().unwrap(), "first.txt", false)),
+        ["untracked +one"]
+    );
+}
+
+#[test]
+fn a_large_file_against_head_keeps_its_status_and_loads_on_demand() {
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+    let body = "x\n".repeat(MAX_DIFF_COMBINED_LINES + 1);
+    std::fs::write(tmp.join("many.txt"), body).unwrap();
+    let root = tmp.to_str().unwrap();
+
+    assert_eq!(
+        cards(file_against_head(root, "many.txt", false)),
+        ["untracked large"]
+    );
+    let loaded = file_against_head(root, "many.txt", true).unwrap();
+    assert!(!loaded.files[0].large);
+    assert_eq!(loaded.files[0].additions, MAX_DIFF_COMBINED_LINES + 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_shows_its_target_path_and_never_the_file_behind_it() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    std::fs::create_dir(tmp.join("directory")).unwrap();
+    std::fs::write(tmp.join("directory/inside.txt"), "one\n").unwrap();
+    std::fs::write(tmp.join("from_binary.png"), b"\x89PNG\0before\xff").unwrap();
+    std::fs::write(tmp.join("from_text.txt"), "one\n").unwrap();
+    for link in ["dropped", "retargeted", "to_file"] {
+        symlink("base.txt", tmp.join(link)).unwrap();
+    }
+    commit_all(&repo, "links");
+    for path in [
+        "dropped",
+        "from_binary.png",
+        "from_text.txt",
+        "retargeted",
+        "to_file",
+    ] {
+        std::fs::remove_file(tmp.join(path)).unwrap();
+    }
+    std::fs::write(tmp.join("to_file"), "now\n").unwrap();
+    std::fs::File::create(tmp.join("big.bin"))
+        .unwrap()
+        .set_len(MAX_DIFF_COMBINED_BYTES as u64 + 1)
+        .unwrap();
+    for (link, target) in [
+        ("big_link", "big.bin"),
+        ("dangling", "/nowhere/at/all"),
+        ("directory_link", "directory"),
+        ("from_binary.png", "base.txt"),
+        ("from_text.txt", "base.txt"),
+        ("readable", "base.txt"),
+        ("retargeted", "directory/inside.txt"),
+        ("staged_link", "base.txt"),
+    ] {
+        symlink(target, tmp.join(link)).unwrap();
+    }
+    {
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("staged_link")).unwrap();
+        index.write().unwrap();
+    }
+
+    assert_cards_in_both_views(
+        &tmp,
+        &[
+            ("big_link", &["untracked symlink +big.bin<no eol>"]),
+            ("dangling", &["untracked symlink +/nowhere/at/all<no eol>"]),
+            ("directory_link", &["untracked symlink +directory<no eol>"]),
+            ("dropped", &["deleted symlink -base.txt<no eol>"]),
+            (
+                "from_binary.png",
+                &["deleted binary", "added symlink +base.txt<no eol>"],
+            ),
+            (
+                "from_text.txt",
+                &["deleted -one", "added symlink +base.txt<no eol>"],
+            ),
+            ("readable", &["untracked symlink +base.txt<no eol>"]),
+            (
+                "retargeted",
+                &["modified symlink -base.txt<no eol> +directory/inside.txt<no eol>"],
+            ),
+            ("staged_link", &["added symlink +base.txt<no eol>"]),
+            (
+                "to_file",
+                &["deleted symlink -base.txt<no eol>", "added +now"],
+            ),
+        ],
+    );
+
+    let root = tmp.to_str().unwrap();
+    let full = diff_against_base(root, "HEAD", None, None).unwrap();
+    let counts = diff_counts_against_base(root, "HEAD", None).unwrap();
+    assert_eq!(
+        (counts.additions, counts.deletions),
+        full.files.iter().fold((0, 0), |total, file| (
+            total.0 + file.additions,
+            total.1 + file.deletions
+        ))
+    );
+    assert_eq!((counts.additions, counts.deletions), (9, 4));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_checked_out_as_a_plain_file_is_still_a_symlink() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    std::os::unix::fs::symlink("base.txt", tmp.join("link")).unwrap();
+    commit_all(&repo, "link");
+    repo.config()
+        .unwrap()
+        .set_bool("core.symlinks", false)
+        .unwrap();
+    std::fs::remove_file(tmp.join("link")).unwrap();
+    std::fs::write(tmp.join("link"), "other.txt").unwrap();
+
+    assert_cards_in_both_views(
+        &tmp,
+        &[(
+            "link",
+            &["modified symlink -base.txt<no eol> +other.txt<no eol>"],
+        )],
+    );
+}

@@ -251,11 +251,11 @@ function ProbeTabBody({ tab }: { tab: ProbeTab }) {
   const context = useProbeContext();
   const definition: ProbeTabDefinition = PROBE_TAB_DEFINITIONS[tab];
   const { Component } = definition;
-  if (!context.hasRequiredContext && !definition.allowsMissingContext) return <ProbeContextEmptyState context={context} />;
+  if (!context.hasRequiredContext && !definition.allowsMissingContext) return <ProbeContextEmptyState context={context} tab={tab} />;
   return <Component />;
 }
 
-function ProbeContextEmptyState({ context }: { context: ProbeContext }) {
+function ProbeContextEmptyState({ context, tab }: { context: ProbeContext; tab: ProbeTab }) {
   const meshes = useMeshStore(state => state.meshes);
   // Issue #2073 — losing the subject through ordinary selection loss lands
   // here with the destination's recovery instruction. There is no pin to
@@ -265,7 +265,9 @@ function ProbeContextEmptyState({ context }: { context: ProbeContext }) {
       <EmptyState
         icon={<SearchIcon className="w-5 h-5" />}
         label="No active agent node"
-        hint="Agent lens: focus an agent terminal to review the changes it has made."
+        hint={tab === 'runRecord'
+          ? 'Agent lens: focus an agent terminal to see what it did during its run.'
+          : 'Agent lens: focus an agent terminal to review the changes it has made.'}
         fill
         testId="probe-context-empty"
       />

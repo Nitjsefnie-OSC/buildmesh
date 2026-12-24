@@ -36,6 +36,7 @@ pub struct DiffEntry {
     pub old_content: String,
     /// libgit2's own binary verdict for either side of the delta.
     pub binary: bool,
+    pub symlink: bool,
 }
 
 /// A resolved diff: the entries plus the working-tree root they are relative
@@ -126,7 +127,9 @@ pub(crate) fn build_diff<'r>(
     let base_tree = baseline_tree(repo, baseline);
     let mut opts = super::status_stats::diff_options();
     if let Some(path) = only {
-        opts.pathspec(path).map_err(GitQueryError::Read)?;
+        opts.pathspec(path)
+            .map_err(GitQueryError::Read)?
+            .disable_pathspec_match(true);
     }
     let mut diff = repo
         .diff_tree_to_workdir_with_index(base_tree.as_ref(), Some(&mut opts))
@@ -151,8 +154,15 @@ pub(crate) fn delta_status_str(status: git2::Delta) -> &'static str {
     }
 }
 
-/// The content of a blob in a tree, as text. Empty when the path is not in
-/// the tree or its content is not representable as text.
+pub(crate) fn delta_is_symlink(delta: &git2::DiffDelta<'_>) -> bool {
+    let side = if delta.status() == git2::Delta::Deleted {
+        delta.old_file()
+    } else {
+        delta.new_file()
+    };
+    side.mode() == git2::FileMode::Link
+}
+
 pub(crate) fn tree_blob_string(repo: &Repository, tree: Option<&Tree<'_>>, path: &str) -> String {
     let Some(tree) = tree else {
         return String::new();
@@ -165,42 +175,7 @@ pub(crate) fn tree_blob_string(repo: &Repository, tree: Option<&Tree<'_>>, path:
         Ok(blob) => blob,
         Err(_) => return String::new(),
     };
-    match std::str::from_utf8(blob.content()) {
-        Ok(text) => text.to_string(),
-        Err(_) => String::new(),
-    }
-}
-
-/// A file's committed content, and the working-tree root it is relative to.
-pub struct HeadFile {
-    /// The working-tree root of the repository.
-    pub root: PathBuf,
-    /// The file's content at `HEAD`, or `None` when HEAD has no such file —
-    /// an unborn HEAD, a path that was never committed, or a path that is not
-    /// a blob.
-    pub content: Option<String>,
-}
-
-/// The committed content of one file, read from `HEAD`.
-///
-/// The per-file diff view needs two sides: what `HEAD` has, and what the
-/// working tree has. This is the `HEAD` side.
-pub fn head_file_at(host_path: &str, path: &str) -> Result<HeadFile, GitQueryError> {
-    let repo = super::primitives::open_at(host_path).map_err(GitQueryError::Open)?;
-    let root = repo
-        .workdir()
-        .ok_or(GitQueryError::NoWorkingDirectory)?
-        .to_path_buf();
-    let content = repo
-        .head()
-        .ok()
-        .and_then(|head| head.peel_to_commit().ok())
-        .and_then(|commit| commit.tree().ok())
-        .and_then(|tree| tree.get_path(std::path::Path::new(path)).ok())
-        .and_then(|entry| entry.to_object(&repo).ok())
-        .and_then(|object| object.as_blob().map(|blob| blob.content().to_vec()))
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    Ok(HeadFile { root, content })
+    String::from_utf8_lossy(blob.content()).into_owned()
 }
 
 /// Resolve a baseline into the changed files it describes.
@@ -252,6 +227,7 @@ pub fn diff_plan(
             status: status.to_string(),
             old_content,
             binary: delta.new_file().is_binary() || delta.old_file().is_binary(),
+            symlink: delta_is_symlink(&delta),
         });
     }
     Ok(DiffPlan { root, entries })

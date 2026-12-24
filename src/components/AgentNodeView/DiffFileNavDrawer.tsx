@@ -1,29 +1,7 @@
-/**
- * DiffFileNavDrawer — the collapsible Quick File Navigation Drawer for
- * issue #1374 (item 3 of the acceptance criteria).
- *
- * Sits inside the center diff overlay's body as a left-edge side panel
- * that lists every changed file in the active changeset — base diffs
- * pull from `node_changed_files`, head diffs pull from `get_git_status`.
- * Each row carries the M/A/D badge (`fileDiffStatusMeta` is the shared
- * vocabulary) and the +/- line counts, and clicking a row jumps the
- * overlay's body to that file via the `onSelectFile` callback.
- *
- * The drawer is closed by default so the diff gets the full center
- * workspace on first paint; users who want to hop between files
- * without returning to the Probe's right-hand panel toggle it on.
- *
- * Fetch lifecycle is one-shot on mount + when `fetchFiles` changes
- * (i.e. when the user switches between a base and a head diff, or
- * between two nodes). It does NOT auto-refresh on `git-changed` —
- * the overlay's existing background-refresh path covers the diff
- * body, and the file list rarely changes shape while reviewing.
- * Re-open the drawer to refresh.
- */
 import { useEffect, useState } from 'react';
 import { formatError } from '../../lib/errorUtils';
 import type { ChangedFileList as ChangedFileListData, GitStatus } from '../../lib/tauri';
-import { fileDiffStatusMeta } from '../../lib/status';
+import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
 import { ChangedFileList } from '../shared/ChangedFileList';
 import { splitPath } from '../Diff/diffFormat';
@@ -150,6 +128,7 @@ function DrawerRow({
   onSelect: () => void;
 }) {
   const meta = fileDiffStatusMeta(file.status);
+  const kind = fileKindWord(file);
   const { dir, name } = splitPath(file.path);
   return (
     <button
@@ -175,10 +154,11 @@ function DrawerRow({
         {dir && <span className="text-text-muted">{dir}</span>}
         <span className="text-text-primary">{name}</span>
       </span>
-      {file.additions > 0 && (
+      {kind && <span className="text-text-muted flex-shrink-0">{kind}</span>}
+      {!kind && file.additions > 0 && (
         <span className="text-accent-green flex-shrink-0">+{file.additions}</span>
       )}
-      {file.deletions > 0 && (
+      {!kind && file.deletions > 0 && (
         <span className="text-accent-red flex-shrink-0">-{file.deletions}</span>
       )}
     </button>

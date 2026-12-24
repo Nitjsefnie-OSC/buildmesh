@@ -19,10 +19,31 @@ function fixture(): MachineLoad {
   return structuredClone(buildDefaultFixtures().get_machine_load);
 }
 
+const ASSUMPTION =
+  'Assumes a new agent peaks about as high as your average agent did in this window; a busier one needs more.';
+const FLOOR = 'Each agent is counted as at least 0.05 cores and 64 MiB.';
+const CAP = 'The count stops at 99.';
+
+function withEstimate(limitedBy: 'cpu' | 'memory', cores: number, memory: number, more: number): MachineLoad {
+  const load = fixture();
+  load.headroom = {
+    ...load.headroom,
+    limited_by: limitedBy,
+    typical_agent_cpu_cores: cores,
+    typical_agent_memory_bytes: memory,
+    additional_agents: more,
+  };
+  return load;
+}
+
 const identity = (meshId: number) => ({ name: `mesh-${meshId}`, color: `#00000${meshId}` });
 
 describe('machine load presentation rules', () => {
   it('formats cores and decimal memory the way a task manager reads', () => {
+    expect(formatCores(0)).toBe('0.0 cores');
+    expect(formatCores(0.01)).toBe('<0.1 cores');
+    expect(formatCores(0.049)).toBe('<0.1 cores');
+    expect(formatCores(0.05)).toBe('0.1 cores');
     expect(formatCores(0.42)).toBe('0.4 cores');
     expect(formatCores(1)).toBe('1.0 core');
     expect(formatCores(12.6)).toBe('13 cores');
@@ -38,6 +59,7 @@ describe('machine load presentation rules', () => {
     expect(copy.headline).toBe('Room for about 3 more agents');
     expect(copy.detail).toMatch(/^Memory runs out first · /);
     expect(copy.explain).toMatch(/after a 10% reserve/);
+    expect(copy.assumption).toBe(ASSUMPTION);
     expect(copy.status).toBe('Busy');
     expect(copy.tone).toBe('warning');
   });
@@ -46,8 +68,21 @@ describe('machine load presentation rules', () => {
     const load = fixture();
     load.headroom = { ...load.headroom, additional_agents: 0, verdict: 'saturated' };
     expect(headroomCopy(load)).toMatchObject({ headline: 'No room for another agent', tone: 'critical' });
+    load.headroom = { ...load.headroom, additional_agents: 1, verdict: 'busy' };
+    expect(headroomCopy(load).headline).toBe('Room for about 1 more agent');
     load.headroom = { ...load.headroom, additional_agents: 99, verdict: 'comfortable' };
     expect(headroomCopy(load).headline).toBe('Room for about 99+ more agents');
+  });
+
+  it.each([
+    ['idle agents and a capped count', withEstimate('cpu', 0, 0, 99), `${ASSUMPTION} ${FLOOR} ${CAP}`],
+    ['a capped count of agents above the floor', withEstimate('cpu', 2.2, 3.2 * GB, 99), `${ASSUMPTION} ${CAP}`],
+    ['memory running out first below its floor', withEstimate('memory', 2.2, 67108863, 3), `${ASSUMPTION} ${FLOOR}`],
+    ['CPU running out first exactly at its floor', withEstimate('cpu', 0.05, 0, 98), ASSUMPTION],
+    ['memory running out first exactly at its floor', withEstimate('memory', 0, 67108864, 3), ASSUMPTION],
+    ['memory running out first above its floor with idle CPU', withEstimate('memory', 0, 3.2 * GB, 3), ASSUMPTION],
+  ])('names the floor and the cap only where they set the answer: %s', (_case, load, note) => {
+    expect(headroomCopy(load).assumption).toBe(note);
   });
 
   it('falls back to spare capacity when no agent ran in the window', () => {
@@ -64,6 +99,7 @@ describe('machine load presentation rules', () => {
     const copy = headroomCopy(load);
     expect(copy.headline).toBe('6.0 cores and 12 GB spare');
     expect(copy.detail).toMatch(/No agents ran in this window/);
+    expect(copy.assumption).toBeNull();
   });
 
   it('labels an early estimate while the window is still filling', () => {
@@ -136,6 +172,7 @@ describe('MachineLoadTab', () => {
     mockBackend();
     render(<MachineLoadTab />);
     expect(await screen.findByText(/Room for about \d+ more agent/)).toBeTruthy();
+    expect(screen.getByTestId('machine-load-headroom').textContent).toContain(ASSUMPTION);
     expect(screen.getByTestId('machine-load-bar-cpu').textContent).toMatch(/\/ 16 cores/);
     const mesh = screen.getByTestId('machine-load-mesh-2').querySelector('button')!;
     expect(mesh.getAttribute('aria-expanded')).toBe('false');
@@ -143,6 +180,37 @@ describe('MachineLoadTab', () => {
     expect(mesh.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(mesh.getAttribute('aria-controls')!)?.contains(screen.getByTestId('machine-load-agent-3'))).toBe(true);
     expect(screen.getByTestId('machine-load-agent-3').textContent).toContain('in WSL VM');
+  });
+
+  it('shows the floor and the cap under the estimate for idle agents', async () => {
+    mockBackend(withEstimate('cpu', 0, 0, 99));
+    render(<MachineLoadTab />);
+    const headroom = await screen.findByTestId('machine-load-headroom');
+    expect(headroom.textContent).toContain('Room for about 99+ more agents');
+    expect(headroom.textContent).toContain(`${ASSUMPTION} ${FLOOR} ${CAP}`);
+  });
+
+  it.each([
+    [0, 'CPU0.0 / 16 cores'],
+    [0.01, 'CPU<0.1 / 16 cores'],
+    [12.34, 'CPU12.3 / 16 cores'],
+  ])('shows a whole-machine load of %f cores as "%s"', async (now, text) => {
+    const load = fixture();
+    load.machine.cpu_cores.now = now;
+    mockBackend(load);
+    render(<MachineLoadTab />);
+    expect((await screen.findByTestId('machine-load-bar-cpu')).textContent).toBe(text);
+  });
+
+  it('shows no per-agent assumption when no agent ran in the window', async () => {
+    const load = fixture();
+    load.headroom = {
+      ...load.headroom, additional_agents: null, limited_by: null,
+      typical_agent_cpu_cores: null, typical_agent_memory_bytes: null,
+    };
+    mockBackend(load);
+    render(<MachineLoadTab />);
+    expect((await screen.findByTestId('machine-load-headroom')).textContent).not.toContain('Assumes');
   });
 
   it('reads the chosen window and polls only while the window is visible', async () => {

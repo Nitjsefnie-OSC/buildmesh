@@ -31,6 +31,12 @@ const FILES: GitStatus[] = [
   { path: 'README.md', status: 'added', additions: 7, deletions: 0 },
 ];
 
+const KIND_FILES: GitStatus[] = [
+  { path: 'loose.md', status: 'untracked', additions: 3, deletions: 0 },
+  { path: 'logo.png', status: 'untracked', additions: 0, deletions: 0, binary: true },
+  { path: 'latest', status: 'added', additions: 1, deletions: 0, symlink: true },
+];
+
 const DIFF: DiffResult = { files: [{ path: 'src/app.ts', hunks: [] }] };
 
 /** Route invoke() by command name so each test controls the backend response. */
@@ -67,6 +73,17 @@ describe('ChangedFilesSection', () => {
     expect(screen.getByText('-4')).toBeTruthy();
     expect(screen.getByText('README.md')).toBeTruthy();
     expect(invoke).toHaveBeenCalledWith('get_git_status', { path: '/repo' });
+  });
+
+  it('labels untracked, binary and symlink files', async () => {
+    mockBackend({ status: KIND_FILES });
+    render(
+      <ChangedFilesSection rootPath="/repo" selectedFile={null} onChangedFileSelect={() => {}} />
+    );
+
+    await screen.findByText('loose.md');
+    const rows = KIND_FILES.map((file) => screen.getByTitle(file.path).textContent);
+    expect(rows).toEqual(['?loose.md+3-0', '?logo.pngbinary', 'Alatestsymlink']);
   });
 
   it('shows "No changes" when the repo is clean', async () => {

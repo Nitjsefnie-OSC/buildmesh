@@ -20,14 +20,7 @@ interface FormatOptions {
    * extra tier for the 30s-60s range and floor-floors everything
    * else the same way. */
   granularity?: RelativeAgeGranularity;
-  /** Seconds below which the helper prints "just now" instead of
-   * a numeric label. Default 30. The chosen floor so the label
-   * doesn't churn in the first half-minute even at second
-   * granularity. */
-  justNowBelowSeconds?: number;
 }
-
-const DEFAULT_JUST_NOW_BELOW = 30;
 
 /**
  * Parse a SQLite `datetime('now')` timestamp into a `Date`.
@@ -76,7 +69,7 @@ export function formatRelativeAge(
   options: FormatOptions = {},
 ): string {
   const granularity = options.granularity ?? 'minute';
-  const justNowBelow = options.justNowBelowSeconds ?? DEFAULT_JUST_NOW_BELOW;
+  const justNowBelow = granularity === 'minute' ? 60 : 30;
   const seconds = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 1000));
   if (seconds < justNowBelow) return 'just now';
   if (granularity === 'second' && seconds < 60) return `${seconds}s ago`;

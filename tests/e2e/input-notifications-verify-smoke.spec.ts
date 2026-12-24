@@ -44,14 +44,14 @@ test('dismissed toasts remain actionable in notification history after reload', 
     .getByRole('button', { name: 'Dismiss notification' }).click();
   await page.reload();
   const bell = page.getByRole('button', { name: 'Open Notifications' });
-  await expect(bell).toHaveAttribute('aria-description', '1 unread; 1 need attention');
+  await expect(bell).toHaveAttribute('aria-description', '1 unread; 1 needs attention');
   await bell.click();
   const attention = page.getByRole('region', { name: 'Needs attention' });
   const open = attention.getByRole('button', { name: /diff-panel-refactor.*needs your input.*Open agent/ });
   await open.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-node-card-id="2"] .xterm')).toBeVisible();
-  await expect(bell).toHaveAttribute('aria-description', '0 unread; 1 need attention');
+  await expect(bell).toHaveAttribute('aria-description', '0 unread; 1 needs attention');
 });
 
 test('a missing agent reports an inline error without navigating elsewhere', async ({ page }) => {

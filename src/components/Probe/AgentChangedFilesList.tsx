@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatError } from '../../lib/errorUtils';
-import { fileDiffStatusMeta } from '../../lib/status';
+import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri';
 import { sendToAgent } from '../../lib/tauri/agent';
 import {
@@ -249,12 +249,13 @@ function ChangedFileRow({
   onOpenFile: (path: string) => void;
 }) {
   const meta = fileDiffStatusMeta(file.status);
+  const kind = fileKindWord(file);
 
   return (
     <button
       type="button"
       onClick={() => onOpenFile(file.path)}
-      aria-label={`Open ${file.path} (${meta.label}, +${file.additions}, -${file.deletions}) in the center diff overlay`}
+      aria-label={`Open ${file.path} (${meta.label}, ${kind ?? `+${file.additions}, -${file.deletions}`}) in the center diff overlay`}
       title={file.path}
       className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle hover:bg-bg-card transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${
         selectedFile === file.path ? 'bg-bg-overlay' : ''
@@ -265,10 +266,11 @@ function ChangedFileRow({
       </span>
       <span className="flex-1 min-w-0 truncate text-text-primary">{file.path}</span>
       <span className="flex items-center gap-1.5 shrink-0">
-        {file.additions > 0 && (
+        {kind && <span className="text-text-muted">{kind}</span>}
+        {!kind && file.additions > 0 && (
           <span className="text-accent-green">+{file.additions}</span>
         )}
-        {file.deletions > 0 && (
+        {!kind && file.deletions > 0 && (
           <span className="text-accent-red">-{file.deletions}</span>
         )}
       </span>

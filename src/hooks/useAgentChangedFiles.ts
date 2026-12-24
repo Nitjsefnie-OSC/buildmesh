@@ -5,7 +5,7 @@ import { type ChangedFileList, type GitStatus } from '../lib/tauri';
 import type { ChangeSetReview } from '../types/generated/ChangeSetReview';
 import { usePathInvalidatedQuery } from './usePathInvalidatedQuery';
 
-const agentChangedFilesClient = createDualKeyCache<number, ChangedFileList>({
+export const agentChangedFilesClient = createDualKeyCache<number, ChangedFileList>({
   fetcher: nodeId => PROBE_TAB_DEFINITIONS.review.load({ meshId: null, nodeId }, new AbortController().signal),
   name: 'agentChangedFiles',
   minRefetchIntervalMs: 2_000,

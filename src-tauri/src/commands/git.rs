@@ -52,6 +52,12 @@ pub struct GitStatus {
     pub additions: usize,
     #[ts(as = "i32")]
     pub deletions: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub binary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub symlink: Option<bool>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub review_group: Option<ReviewGroup>,
@@ -207,6 +213,8 @@ pub(crate) fn get_git_status_blocking(path: String) -> Result<ChangedFileList, S
             status: entry.status,
             additions: entry.additions,
             deletions: entry.deletions,
+            binary: entry.binary.then_some(true),
+            symlink: entry.symlink.then_some(true),
             review_group: None,
             review_reason: None,
         })
@@ -1232,16 +1240,12 @@ pub(crate) fn stage_file_blocking(repo_path: &str, file_path: &str) -> Result<()
 ///   deleted outright, and its index entry (if any) is dropped — reverting
 ///   a file that never existed in HEAD means removing it.
 ///
-/// Renames are the caller's two-step: revert the NEW path (deletes it),
-/// then revert the OLD path (restores it). This command is deliberately
-/// single-path so each step is independently observable and testable.
-///
 /// Path traversal is rejected with the same rule as [`stage_file_blocking`].
 ///
 /// Thin async wrapper; see [`get_git_branch_status`] for the offload
 /// rationale.
 #[command]
-pub async fn revert_file(repo_path: String, file_path: String) -> Result<(), String> {
+pub async fn revert_file(repo_path: String, file_path: String) -> Result<Option<String>, String> {
     crate::commands::run_blocking("revert_file", move || {
         revert_file_blocking(&repo_path, &file_path)
     })
@@ -1249,7 +1253,10 @@ pub async fn revert_file(repo_path: String, file_path: String) -> Result<(), Str
 }
 
 /// Sync core for [`revert_file`].
-pub(crate) fn revert_file_blocking(repo_path: &str, file_path: &str) -> Result<(), String> {
+pub(crate) fn revert_file_blocking(
+    repo_path: &str,
+    file_path: &str,
+) -> Result<Option<String>, String> {
     reject_traversal(file_path)?;
     index::revert_path(repo_path, file_path)
 }

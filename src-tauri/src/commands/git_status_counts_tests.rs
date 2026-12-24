@@ -119,7 +119,7 @@ fn small_deltas_keep_exact_native_counts() {
         [
             ("append.txt", "modified", 1, 0),
             ("delete.txt", "deleted", 0, 2),
-            ("new.txt", "added", 2, 0),
+            ("new.txt", "untracked", 2, 0),
             ("truncate.txt", "modified", 0, 2)
         ]
     );

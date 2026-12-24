@@ -412,7 +412,10 @@ the text-safe violet step: `text-accent-violet-strong` on desktop and its mirror
 in the native client. The browser phone client draws every letter in its strong
 step over the matching `--*-dim` wash, and untracked in `--text-faint` on
 `--surface-3`. The status letter differs by shape as well as colour;
-the wash is not the meaning carrier.
+the wash is not the meaning carrier. A binary file or a symlink adds the word
+"binary" or "symlink" from `fileKindWord` in the same file: muted text in a list
+row or a diff header, in place of any line counts, and part of the letter's
+tooltip in the File Tree.
 
 **Signal health** (`signal_health` on the node) is a separate layer from status:
 `ok` (an observation was accepted), `degraded` (a callback arrived but could not
@@ -1323,7 +1326,7 @@ action button on either client.
   and Circuit run and pull request panels follow. The reply composer is pinned
   under the scrolling page with one accent-filled Send button; when the agent
   is busy or the screen is not accepting a reply, the composer stays visible
-  and disabled with the copy "Available when idle or waiting".
+  and disabled with the copy "Available when Ready or Idle".
 - **Buttons.** One accent-filled primary per region: the screen's main action,
   plus Send in a pinned reply composer. It rests at `--accent-rest` and presses
   deeper, as the desktop's does. Secondary buttons (`btn-ghost` / tonal

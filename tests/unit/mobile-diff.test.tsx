@@ -123,7 +123,19 @@ describe("DiffScreen", () => {
     expect(screen.getByTestId("diff-body").textContent).toContain("const b = 2;");
   });
 
+  it("asks for a nested repository under the path the list gives it", async () => {
+    stubDiff({ files: [fileDiff({ path: "nested/", status: "untracked" })] });
+
+    render(<DiffScreen node={node} filePath="nested/" onBack={() => {}} />);
+
+    await waitFor(() => expect(screen.getByTestId("diff-empty")).toBeTruthy());
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      `/api/agents/${node.id}/diff?path=nested%2F`,
+    ]);
+  });
+
   it("shows the empty note when the file matches HEAD", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     stubDiff({ files: [] });
 
     render(<DiffScreen node={node} filePath="src/a.ts" onBack={() => {}} />);
@@ -131,6 +143,8 @@ describe("DiffScreen", () => {
     await waitFor(() => {
       expect(screen.getByTestId("diff-empty")).toBeTruthy();
     });
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 });
 
@@ -144,6 +158,39 @@ describe("DiffScreen — hunk-less diffs are not all 'no changes' (issue #2024 r
     });
     expect(note).toMatch(/binary/i);
     expect(note).not.toMatch(/matches HEAD/i);
+  });
+
+  it("names a binary file and a symlink beside the path", async () => {
+    for (const [word, file] of [
+      ["binary", fileDiff({ status: "deleted", binary: true })],
+      ["symlink", { ...twoHunks.files[0], symlink: true }],
+    ] as const) {
+      stubDiff({ files: [file] });
+      const { unmount } = render(<DiffScreen node={node} filePath="src/a.ts" onBack={() => {}} />);
+      await waitFor(() => {
+        expect(screen.queryByTestId("diff-screen-kind")?.textContent).toBe(` · ${word}`);
+      });
+      unmount();
+    }
+    stubDiff(twoHunks);
+    render(<DiffScreen node={node} filePath="src/a.ts" onBack={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("diff-body")).toBeTruthy());
+    expect(screen.queryByTestId("diff-screen-kind")).toBeNull();
+  });
+
+  it("shows both halves of a file replaced by a symlink", async () => {
+    stubDiff({
+      files: [
+        fileDiff({ status: "deleted", binary: true }),
+        { ...twoHunks.files[0], status: "added", symlink: true },
+      ],
+    });
+    render(<DiffScreen node={node} filePath="src/a.ts" onBack={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("diff-empty").textContent).toMatch(/binary/i);
+    });
+    expect(screen.queryByTestId("diff-body")?.textContent ?? "").toContain("const b = 2;");
+    expect(screen.queryByTestId("diff-screen-kind")?.textContent).toBe(" · symlink");
   });
 
   it("announces a rename whose contents are unchanged", async () => {

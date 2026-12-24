@@ -409,6 +409,11 @@ export function fileDiffStatusMeta(status: string): FileDiffStatusMeta {
   );
 }
 
+export function fileKindWord(file: { binary?: boolean; symlink?: boolean }): 'binary' | 'symlink' | null {
+  if (file.symlink) return 'symlink';
+  return file.binary ? 'binary' : null;
+}
+
 export function needsAgentAttention(status: AgentNode['status']): boolean {
   return ['error', 'lost', 'awaiting_input', 'suspended'].includes(status);
 }

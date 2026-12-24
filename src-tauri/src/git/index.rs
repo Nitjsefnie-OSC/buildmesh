@@ -12,11 +12,24 @@
 
 use std::path::{Path, PathBuf};
 
+use super::diff::{build_diff, RenameDetection};
+use super::state::Baseline;
 use crate::env::to_host_path;
 
 #[cfg(test)]
 #[path = "index_tests.rs"]
 mod tests;
+
+fn on_disk(path: &Path) -> Option<std::fs::Metadata> {
+    std::fs::symlink_metadata(path).ok()
+}
+
+fn is_in_head(repo: &git2::Repository, path: &Path) -> bool {
+    repo.head()
+        .ok()
+        .and_then(|head| head.peel_to_tree().ok())
+        .is_some_and(|tree| tree.get_path(path).is_ok())
+}
 
 /// Stage one file (by repo-relative path) into the index.
 ///
@@ -41,21 +54,92 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     assert_inside_repo(root, rel)?;
 
     let mut index = repo.index().map_err(|e| e.to_string())?;
-    if abs.exists() {
+    if on_disk(&abs).is_some() {
+        if !is_in_head(&repo, rel) {
+            if let Some(old_path) = renamed_from(&repo, rel)? {
+                index.remove_path(&old_path).map_err(|e| {
+                    format!("failed to stage deletion of {}: {}", old_path.display(), e)
+                })?;
+            }
+        }
         index
             .add_path(rel)
             .map_err(|e| format!("failed to stage {}: {}", file_path, e))?;
     } else {
-        // Missing on disk = deleted (or rename source). Remove from the
-        // index so the deletion is staged; `remove_path` is a no-op-safe
-        // Err when the path isn't in the index, which we surface as-is.
+        let entries = index.len();
         index
             .remove_path(rel)
             .map_err(|e| format!("failed to stage deletion of {}: {}", file_path, e))?;
+        if index.len() == entries && !is_in_head(&repo, rel) {
+            return Err(format!("failed to stage {}: no such file", file_path));
+        }
     }
     index
         .write()
         .map_err(|e| format!("failed to write index: {}", e))?;
+    Ok(())
+}
+
+fn renamed_from(repo: &git2::Repository, path: &Path) -> Result<Option<PathBuf>, String> {
+    let (diff, _) = build_diff(
+        repo,
+        &Baseline::WorkingTree,
+        None,
+        RenameDetection::Collapse,
+    )
+    .map_err(|e| e.to_string())?;
+    let old_path = diff
+        .deltas()
+        .find(|delta| {
+            delta.status() == git2::Delta::Renamed && delta.new_file().path() == Some(path)
+        })
+        .and_then(|delta| delta.old_file().path().map(Path::to_path_buf));
+    Ok(old_path)
+}
+
+fn in_the_way_of<'p>(root: &Path, path: &'p Path) -> Option<&'p Path> {
+    path.ancestors().find(|place| {
+        on_disk(&root.join(place)).is_some_and(|found| *place == path || !found.is_dir())
+    })
+}
+
+fn check_out_from_head(
+    repo: &git2::Repository,
+    path: &Path,
+    opts: &mut git2::build::CheckoutBuilder<'_>,
+) -> Result<(), String> {
+    let obj = repo
+        .revparse_single("HEAD^{tree}")
+        .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
+    let no_common_prefix = "";
+    opts.disable_pathspec_match(true)
+        .path(path)
+        .and_then(|opts| opts.path(no_common_prefix))
+        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
+    repo.checkout_tree(&obj, Some(opts))
+        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))
+}
+
+fn restore_missing(repo: &git2::Repository, root: &Path, path: &Path) -> Result<(), String> {
+    if let Some(blocker) = in_the_way_of(root, path) {
+        return Err(format!(
+            "cannot restore {}: {} is in the way",
+            path.display(),
+            blocker.display()
+        ));
+    }
+    repo.index()
+        .and_then(|mut index| index.write())
+        .map_err(|e| format!("failed to write index: {}", e))?;
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.recreate_missing(true).refresh(false);
+    check_out_from_head(repo, path, &mut opts)?;
+    if on_disk(&root.join(path)).is_none() {
+        return Err(format!(
+            "failed to restore {}: git did not write the file",
+            path.display()
+        ));
+    }
     Ok(())
 }
 
@@ -68,11 +152,7 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
 /// - The file is NOT in HEAD (added / untracked / rename target): it is
 ///   deleted outright, and its index entry (if any) is dropped — reverting
 ///   a file that never existed in HEAD means removing it.
-///
-/// Renames are the caller's two-step: revert the NEW path (deletes it),
-/// then revert the OLD path (restores it). This is deliberately
-/// single-path so each step is independently observable and testable.
-pub fn revert_path(repo_path: &str, file_path: &str) -> Result<(), String> {
+pub fn revert_path(repo_path: &str, file_path: &str) -> Result<Option<String>, String> {
     let host = to_host_path(repo_path);
     let repo = super::primitives::open_at(&host)
         .map_err(|e| format!("failed to open repo at {}: {}", host, e))?;
@@ -83,44 +163,44 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     let abs = root.join(rel);
     assert_inside_repo(root, rel)?;
 
-    // Is the path tracked in HEAD? (Unborn HEAD → nothing is tracked.)
-    let in_head = repo
-        .head()
-        .ok()
-        .and_then(|h| h.peel_to_commit().ok())
-        .and_then(|c| c.tree().ok())
-        .map(|tree| tree.get_path(rel).is_ok())
-        .unwrap_or(false);
+    let file = on_disk(&abs);
 
-    if in_head {
+    if is_in_head(&repo, rel) {
+        if file.is_some_and(|file| file.file_type().is_symlink()) {
+            std::fs::remove_file(&abs)
+                .map_err(|e| format!("failed to replace {}: {}", file_path, e))?;
+        }
         // `git checkout HEAD -- <path>`: check the HEAD blob out over the
         // worktree. `force` overwrites local edits — that's the whole point
         // of Revert, and the button is explicitly labelled destructive.
         // `update_index` defaults to true, so the index entry is refreshed
         // in the same pass and `git status` reads clean afterwards.
-        let obj = repo
-            .revparse_single("HEAD^{tree}")
-            .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
         let mut opts = git2::build::CheckoutBuilder::new();
-        opts.force()
-            .path(rel)
-            .map_err(|e| format!("failed to revert {}: {}", file_path, e))?;
-        repo.checkout_tree(&obj, Some(&mut opts))
-            .map_err(|e| format!("failed to revert {}: {}", file_path, e))?;
-        Ok(())
+        opts.force();
+        check_out_from_head(&repo, rel, &mut opts)?;
+        Ok(None)
     } else {
+        let old_path = renamed_from(&repo, rel)?;
+        if let Some(old_path) = &old_path {
+            restore_missing(&repo, root, old_path)?;
+        }
         // Not in HEAD → added/untracked/rename-target. Reverting = remove.
-        if abs.exists() {
+        // Drop any staged entry too (a previously `git add`ed new file).
+        let mut index = repo.index().map_err(|e| e.to_string())?;
+        let entries = index.len();
+        index
+            .remove_path(rel)
+            .map_err(|e| format!("failed to unstage {}: {}", file_path, e))?;
+        if index.len() != entries {
+            index
+                .write()
+                .map_err(|e| format!("failed to write index: {}", e))?;
+        }
+        if file.is_some() {
             std::fs::remove_file(&abs)
                 .map_err(|e| format!("failed to delete {}: {}", file_path, e))?;
         }
-        // Drop any staged entry too (a previously `git add`ed new file).
-        if let Ok(mut index) = repo.index() {
-            if index.remove_path(rel).is_ok() {
-                let _ = index.write();
-            }
-        }
-        Ok(())
+        Ok(old_path.map(|path| path.to_string_lossy().into_owned()))
     }
 }
 

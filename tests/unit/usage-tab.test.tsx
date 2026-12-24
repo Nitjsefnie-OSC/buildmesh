@@ -138,6 +138,13 @@ describe('UsageTab (issue #601 ProbePanel usage tab)', () => {
     expect(screen.getByText('1 provider tracked')).toBeTruthy();
   });
 
+  it('does not count a provider whose row says its usage is not tracked', async () => {
+    mockBackend({ meters: [{ provider: 'minimax', usageTracked: false, usage: null }] });
+    render(<UsageTab />);
+    expect(await screen.findByText('Usage not tracked')).toBeTruthy();
+    expect(screen.getByText(/providers? tracked/).textContent).toBe('0 providers tracked');
+  });
+
   it('forces a refresh when the Refresh button is clicked', async () => {
     const calls = mockBackend();
     const user = userEvent.setup();

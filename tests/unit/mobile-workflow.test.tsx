@@ -10,6 +10,7 @@ import CaptureIdea from "../../src/mobile/screens/CaptureIdea";
 import NodeOverview from "../../src/mobile/screens/NodeOverview";
 import NodeList from "../../src/mobile/screens/NodeList";
 import type { AgentNode, Mesh, Provider } from "../../src/mobile/api";
+import { STATUS_CONFIG } from "../../src/lib/status";
 import startPending from '../../android/app/src/test/resources/mobile-wire/create_node_outcome_start_pending.json';
 import startFailed from '../../android/app/src/test/resources/mobile-wire/create_node_outcome_start_failed.json';
 import { pullRequestFeed } from './helpers/pullRequestFeed';
@@ -404,10 +405,84 @@ describe("mobile work details", () => {
       />,
     );
     const blocked = screen.getByLabelText("Reply or give direction") as HTMLTextAreaElement;
-    expect(blocked.placeholder).toBe("Available when idle or waiting");
+    expect(blocked.placeholder).toBe("Available when Ready or Idle");
     expect(blocked.disabled).toBe(true);
     expect(document.getElementById("agent-reply-hint")?.textContent).toBe(
-      "Replies become available when the agent is idle or waiting for input.",
+      "Replies become available when the status is Ready, Idle or Needs attention.",
+    );
+  });
+
+  const showReplyBox = (shown: AgentNode) => {
+    const fetcher = vi.fn((url: string) =>
+      Promise.resolve(response(url === "/api/nodes" ? [shown] : url.includes('/pulls') ? emptyPulls : [])),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const view = render(
+      <NodeOverview
+        node={shown}
+        visitId={1}
+        onBack={vi.fn()}
+        onTerminal={vi.fn()}
+        onChanges={vi.fn()}
+        onAuthFailed={vi.fn()}
+      />,
+    );
+    const box = screen.getByLabelText("Reply or give direction") as HTMLTextAreaElement;
+    return { ...view, box, fetcher };
+  };
+
+  it("sends a reply to a Ready agent", async () => {
+    const { box, fetcher } = showReplyBox({ ...node, status: "ready" });
+    expect(document.querySelector(".appbar-sub")?.textContent?.trim()).toBe("Ready");
+    expect(box.disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "Run the tests" } });
+    fireEvent.click(screen.getByText("Send reply"));
+    expect(await screen.findByText("Reply delivered to the terminal.")).toBeTruthy();
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/nodes/7/input",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ seq: "Run the tests\r" }) }),
+    );
+  });
+
+  it("names every status whose reply box is enabled in the hint, and only such ones in the placeholder", () => {
+    const enabled: string[] = [];
+    for (const status of Object.keys(STATUS_CONFIG) as AgentNode["status"][]) {
+      const { box, unmount } = showReplyBox({ ...node, status });
+      if (!box.disabled) enabled.push(STATUS_CONFIG[status].label);
+      unmount();
+    }
+    const { box } = showReplyBox({ ...node, status: "running" });
+    const named = (text: string, prefix: string) => {
+      expect(text.startsWith(prefix)).toBe(true);
+      return text.slice(prefix.length).replace(/\.$/, "").split(/, | or /).sort();
+    };
+    expect(enabled.sort()).toEqual(["Idle", "Needs attention", "Ready"]);
+    expect(named(box.placeholder, "Available when ")).toEqual(["Idle", "Ready"]);
+    expect(
+      named(document.getElementById("agent-reply-hint")?.textContent ?? "", "Replies become available when the status is "),
+    ).toEqual(enabled);
+  });
+
+  it.each([
+    ["Running", { status: "running" }],
+    ["Waiting for background work", { status: "running", lifecycle: {
+      session_id: 7, status: "running", kind: "background_running", message: null,
+      semantic_turn: null, signal_health: "ok", timestamp: "2026-09-29T12:00:00Z",
+    } }],
+    ["Starting…", { status: "pending" }],
+    ["Starting…", { status: "spawning" }],
+    ["Suspended", { status: "suspended" }],
+    ["Error", { status: "error" }],
+    ["Lost", { status: "lost" }],
+    ["PR opened", { status: "completed" }],
+    ["Archived", { status: "archived" }],
+  ])("says when replies are available while the status is %s", (word, patch) => {
+    const { box } = showReplyBox({ ...node, ...patch } as AgentNode);
+    expect(document.querySelector(".appbar-sub")?.textContent?.trim()).toBe(word);
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toBe("Available when Ready or Idle");
+    expect(document.getElementById("agent-reply-hint")?.textContent).toBe(
+      "Replies become available when the status is Ready, Idle or Needs attention.",
     );
   });
 
