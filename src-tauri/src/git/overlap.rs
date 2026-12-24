@@ -173,7 +173,7 @@ pub fn compute_report(
                 continue;
             }
         };
-        for path in &window.paths {
+        for path in window.paths.iter().collect::<BTreeSet<_>>() {
             files_to_nodes
                 .entry(path.clone())
                 .or_default()
