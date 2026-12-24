@@ -104,8 +104,10 @@ fn check_out_from_head(
     let obj = repo
         .revparse_single("HEAD^{tree}")
         .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
+    let no_common_prefix = "";
     opts.disable_pathspec_match(true)
         .path(path)
+        .and_then(|opts| opts.path(no_common_prefix))
         .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
     repo.checkout_tree(&obj, Some(opts))
         .map_err(|e| format!("failed to revert {}: {}", path.display(), e))
