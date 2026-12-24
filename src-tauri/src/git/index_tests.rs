@@ -3,7 +3,7 @@
 // repo's rust-test-layout gate requires it.
 
 use super::*;
-use crate::env::test_helpers::{init_repo_with_commit, TestDir};
+use crate::env::test_helpers::{commit_file, init_repo_with_commit, repo_is_dirty, TestDir};
 use git2::Repository;
 use std::fs;
 use std::path::Path;
@@ -132,4 +132,329 @@ fn stage_path_refuses_a_path_that_escapes_the_repository() {
         error.contains("escapes repository"),
         "the error must name the escape, got {error}"
     );
+}
+
+#[test]
+fn stage_path_reports_a_file_git_does_not_know() {
+    let (_dir, path) = repo_with_commit();
+
+    assert!(stage_path(&path, "missing.txt").is_err());
+}
+
+#[test]
+fn stage_path_accepts_a_deletion_that_is_already_staged() {
+    let (dir, path) = repo_with_commit();
+    fs::remove_file(dir.path().join("f.txt")).expect("remove");
+
+    stage_path(&path, "f.txt").expect("stage deletion");
+    stage_path(&path, "f.txt").expect("stage it again");
+}
+
+#[test]
+fn revert_path_leaves_other_files_that_match_the_name_as_a_pattern() {
+    let dir = TestDir::new("git_index_pattern");
+    init_repo_with_commit(dir.path(), &[("a[b].txt", "one\n"), ("ab.txt", "one\n")]);
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::write(dir.path().join("a[b].txt"), "two\n").expect("write");
+    fs::write(dir.path().join("ab.txt"), "two\n").expect("write");
+
+    revert_path(&path, "a[b].txt").expect("revert");
+
+    let content = |name: &str| fs::read_to_string(dir.path().join(name)).expect("read");
+    assert_eq!(content("a[b].txt"), "one\n");
+    assert_eq!(content("ab.txt"), "two\n");
+}
+
+#[test]
+fn revert_path_reports_a_staged_file_it_could_not_unstage() {
+    let (dir, path) = repo_with_commit();
+    fs::write(dir.path().join("loose.txt"), "x\n").expect("write");
+    fs::write(dir.path().join("new.txt"), "x\n").expect("write");
+    stage_path(&path, "new.txt").expect("stage");
+    fs::write(dir.path().join(".git/index.lock"), "").expect("lock");
+
+    assert!(revert_path(&path, "new.txt").is_err());
+    assert!(
+        dir.path().join("new.txt").exists(),
+        "a failed revert must leave the file in place"
+    );
+    revert_path(&path, "loose.txt").expect("an untracked file needs no index write");
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_and_revert_act_on_a_dangling_symlink_itself() {
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = repo_with_commit();
+    let indexed = |name: &str| {
+        let repo = Repository::open(dir.path()).expect("reopen repo");
+        let entry = repo
+            .index()
+            .expect("index")
+            .get_path(Path::new(name), 0)
+            .map(|entry| (entry.mode, entry.id));
+        entry.map(|(mode, id)| {
+            let target = repo.find_blob(id).expect("blob").content().to_vec();
+            (mode, String::from_utf8(target).expect("utf-8"))
+        })
+    };
+    let on_disk = |name: &str| fs::symlink_metadata(dir.path().join(name)).is_ok();
+
+    symlink("nowhere", dir.path().join("untracked")).expect("link");
+    revert_path(&path, "untracked").expect("revert");
+    assert!(!on_disk("untracked"), "an untracked link must be removed");
+
+    symlink("nowhere", dir.path().join("new")).expect("link");
+    stage_path(&path, "new").expect("stage");
+    assert_eq!(indexed("new"), Some((0o120000, "nowhere".to_string())));
+    revert_path(&path, "new").expect("revert");
+    assert!(!on_disk("new"), "a staged link must be removed");
+    assert_eq!(indexed("new"), None);
+
+    fs::remove_file(dir.path().join("f.txt")).expect("remove");
+    symlink("nowhere", dir.path().join("f.txt")).expect("link");
+    stage_path(&path, "f.txt").expect("stage");
+    assert_eq!(indexed("f.txt"), Some((0o120000, "nowhere".to_string())));
+    revert_path(&path, "f.txt").expect("revert");
+    assert!(
+        !fs::symlink_metadata(dir.path().join("f.txt"))
+            .expect("restored file")
+            .file_type()
+            .is_symlink(),
+        "the committed file must replace the link"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("f.txt")).expect("read"),
+        "one\n"
+    );
+    assert_eq!(indexed("f.txt"), Some((0o100644, "one\n".to_string())));
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_and_revert_refuse_a_symlink_that_leaves_the_repository() {
+    let (dir, path) = repo_with_commit();
+    let outside = TestDir::new("git_index_outside");
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("link");
+
+    for result in [
+        stage_path(&path, "link"),
+        revert_path(&path, "link").map(drop),
+    ] {
+        assert!(result
+            .expect_err("must refuse")
+            .contains("escapes repository"));
+    }
+    assert!(fs::symlink_metadata(dir.path().join("link")).is_ok());
+}
+
+const TEN_LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+
+fn repo_with_renamed_file(stage_the_old_side: bool) -> (TestDir, String) {
+    let dir = TestDir::new("git_index_rename");
+    init_repo_with_commit(
+        dir.path(),
+        &[("f.txt", "one\n"), ("src/old.txt", TEN_LINES)],
+    );
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::rename(dir.path().join("src/old.txt"), dir.path().join("new.txt")).expect("rename");
+    fs::remove_dir(dir.path().join("src")).expect("remove the empty folder");
+    if stage_the_old_side {
+        stage_path(&path, "src/old.txt").expect("stage the old side");
+    }
+    stage_path(&path, "new.txt").expect("stage the new side");
+    (dir, path)
+}
+
+fn text(root: &Path, name: &str) -> Option<String> {
+    fs::read(root.join(name))
+        .ok()
+        .map(|bytes| String::from_utf8(bytes).expect("utf-8"))
+}
+
+fn index_entries(root: &Path) -> Vec<(String, git2::Oid)> {
+    let index = Repository::open(root)
+        .expect("reopen repo")
+        .index()
+        .expect("index");
+    index
+        .iter()
+        .map(|entry| (String::from_utf8(entry.path).expect("utf-8"), entry.id))
+        .collect()
+}
+
+fn assert_rename_undone(root: &Path) {
+    assert_eq!(text(root, "src/old.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(text(root, "new.txt"), None);
+    assert!(!repo_is_dirty(root), "git status must be clean");
+}
+
+#[test]
+fn revert_path_brings_the_old_file_back_for_a_staged_rename() {
+    let (dir, path) = repo_with_renamed_file(true);
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_rename_undone(dir.path());
+}
+
+#[test]
+fn revert_path_drops_later_edits_of_a_renamed_file() {
+    let (dir, path) = repo_with_renamed_file(true);
+    fs::write(dir.path().join("new.txt"), format!("{TEN_LINES}later\n")).expect("edit");
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_rename_undone(dir.path());
+}
+
+#[test]
+fn revert_path_brings_the_old_file_back_when_only_the_new_side_is_staged() {
+    let (dir, path) = repo_with_renamed_file(false);
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_rename_undone(dir.path());
+}
+
+#[test]
+fn revert_path_brings_back_the_head_name_of_a_file_renamed_twice() {
+    let dir = TestDir::new("git_index_renamed_twice");
+    init_repo_with_commit(dir.path(), &[("base.txt", TEN_LINES)]);
+    let path = dir.path().to_string_lossy().into_owned();
+    let rename_and_stage = |from: &str, to: &str| {
+        fs::rename(dir.path().join(from), dir.path().join(to)).expect("rename");
+        stage_path(&path, from).expect("stage the old side");
+        stage_path(&path, to).expect("stage the new side");
+    };
+    rename_and_stage("base.txt", "head.txt");
+    let repo = Repository::open(dir.path()).expect("reopen repo");
+    commit_file(&repo, dir.path(), "note.txt", "x\n");
+    rename_and_stage("head.txt", "new.txt");
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_eq!(text(dir.path(), "head.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(text(dir.path(), "base.txt"), None);
+    assert_eq!(text(dir.path(), "new.txt"), None);
+    assert!(!repo_is_dirty(dir.path()), "git status must be clean");
+}
+
+#[test]
+fn revert_path_changes_nothing_when_a_file_or_folder_is_in_the_way_of_the_old_file() {
+    for in_the_way in ["src/old.txt", "src", "src/old.txt/inside.txt"] {
+        let (dir, path) = repo_with_renamed_file(true);
+        let place = dir.path().join(in_the_way);
+        fs::create_dir_all(place.parent().expect("parent")).expect("mkdir");
+        fs::write(&place, "mine\n").expect("write");
+        let before = index_entries(dir.path());
+
+        let result = revert_path(&path, "new.txt");
+
+        assert!(result.is_err(), "{in_the_way} must stop the revert");
+        assert_eq!(text(dir.path(), in_the_way).as_deref(), Some("mine\n"));
+        assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
+        assert_eq!(index_entries(dir.path()), before);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn revert_path_keeps_a_symlink_that_stands_for_the_folder_of_the_old_file() {
+    let (dir, path) = repo_with_renamed_file(true);
+    fs::create_dir(dir.path().join("other")).expect("mkdir");
+    std::os::unix::fs::symlink("other", dir.path().join("src")).expect("link");
+
+    let result = revert_path(&path, "new.txt");
+
+    assert!(result.is_err(), "the link must stop the revert");
+    assert!(fs::symlink_metadata(dir.path().join("src"))
+        .expect("the link")
+        .file_type()
+        .is_symlink());
+    assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
+}
+
+#[cfg(unix)]
+#[test]
+fn revert_path_keeps_the_new_file_when_the_old_name_holds_a_backslash() {
+    let dir = TestDir::new("git_index_backslash");
+    init_repo_with_commit(dir.path(), &[("a\\b.txt", TEN_LINES)]);
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::rename(dir.path().join("a\\b.txt"), dir.path().join("new.txt")).expect("rename");
+    stage_path(&path, "a\\b.txt").expect("stage the old side");
+    stage_path(&path, "new.txt").expect("stage the new side");
+    let before = index_entries(dir.path());
+
+    let result = revert_path(&path, "new.txt");
+
+    assert!(result.is_err(), "the old file is not back");
+    assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(index_entries(dir.path()), before);
+}
+
+#[test]
+fn revert_path_of_a_rename_can_be_repeated_after_the_index_was_locked() {
+    let (dir, path) = repo_with_renamed_file(true);
+    let lock = dir.path().join(".git/index.lock");
+    fs::write(&lock, "").expect("lock");
+
+    assert!(revert_path(&path, "new.txt").is_err());
+    assert_eq!(text(dir.path(), "src/old.txt"), None);
+    assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
+
+    fs::remove_file(&lock).expect("unlock");
+    revert_path(&path, "new.txt").expect("revert");
+    assert_rename_undone(dir.path());
+}
+
+#[test]
+fn revert_path_of_a_rename_works_while_another_file_is_in_conflict() {
+    let (dir, path) = repo_with_renamed_file(true);
+    let repo = Repository::open(dir.path()).expect("reopen repo");
+    let mut index = repo.index().expect("index");
+    let mut ours = index.get_path(Path::new("f.txt"), 0).expect("entry");
+    index.remove_path(Path::new("f.txt")).expect("remove");
+    ours.flags = 2 << 12;
+    index.add(&ours).expect("add the conflicted side");
+    index.write().expect("write index");
+    assert!(index.has_conflicts());
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_eq!(text(dir.path(), "src/old.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(text(dir.path(), "new.txt"), None);
+    let index = Repository::open(dir.path())
+        .expect("reopen repo")
+        .index()
+        .expect("index");
+    assert!(index.has_conflicts(), "the other file stays in conflict");
+}
+
+#[test]
+fn revert_path_of_a_new_file_brings_no_deleted_file_back() {
+    let (dir, path) = repo_with_commit();
+    fs::remove_file(dir.path().join("f.txt")).expect("remove");
+    fs::write(dir.path().join("new.txt"), "unrelated\n").expect("write");
+    stage_path(&path, "new.txt").expect("stage");
+
+    revert_path(&path, "new.txt").expect("revert");
+
+    assert_eq!(text(dir.path(), "new.txt"), None);
+    assert_eq!(text(dir.path(), "f.txt"), None);
+}
+
+#[test]
+fn revert_path_names_the_file_it_brought_back() {
+    let (dir, path) = repo_with_renamed_file(true);
+    fs::write(dir.path().join("f.txt"), "two\n").expect("write");
+    fs::write(dir.path().join("loose.txt"), "x\n").expect("write");
+
+    assert_eq!(revert_path(&path, "loose.txt"), Ok(None));
+    assert_eq!(
+        revert_path(&path, "new.txt"),
+        Ok(Some("src/old.txt".to_string()))
+    );
+    assert_eq!(revert_path(&path, "f.txt"), Ok(None));
 }

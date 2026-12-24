@@ -143,60 +143,16 @@ pub fn file_against_head(
     file_path: &str,
     include_large: bool,
 ) -> Result<DiffResult, DiffError> {
-    let head = crate::git::diff::head_file_at(repo_path, file_path)
-        .map_err(|e| DiffError::Git(e.to_string()))?;
-
-    let old_content = head.content.as_deref().unwrap_or("");
-    let new_bytes = engine::metadata_len(head.root.join(file_path));
-    if !include_large && old_content.len() + new_bytes > engine::MAX_DIFF_COMBINED_BYTES {
-        return Ok(DiffResult {
-            files: vec![FileDiff {
-                path: file_path.to_string(),
-                large: true,
-                old_bytes: old_content.len(),
-                new_bytes,
-                ..Default::default()
-            }],
-        });
-    }
-
-    let current_content = std::fs::read_to_string(head.root.join(file_path)).unwrap_or_default();
-
-    if !include_large
-        && engine::count_lines(old_content.as_bytes())
-            + engine::count_lines(current_content.as_bytes())
-            > engine::MAX_DIFF_COMBINED_LINES
-    {
-        return Ok(DiffResult {
-            files: vec![FileDiff {
-                path: file_path.to_string(),
-                large: true,
-                old_bytes: old_content.len(),
-                new_bytes: current_content.len(),
-                ..Default::default()
-            }],
-        });
-    }
-    let lines = engine::compute_file_diff(old_content, &current_content);
-    let additions = lines.iter().filter(|l| l.line_type == "add").count();
-    let deletions = lines.iter().filter(|l| l.line_type == "remove").count();
-    let groups = engine::group_into_hunks(&lines, engine::CONTEXT_LINES);
-    let hunks = groups
-        .iter()
-        .map(|group| engine::build_hunk(group, file_path))
-        .collect();
-
-    Ok(DiffResult {
-        files: vec![FileDiff {
-            path: file_path.to_string(),
-            hunks,
-            additions,
-            deletions,
-            old_bytes: old_content.len(),
-            new_bytes: current_content.len(),
-            ..Default::default()
-        }],
-    })
+    engine::diff_against_base_impl(
+        repo_path,
+        crate::git::state::Baseline::WorkingTree,
+        Some(file_path),
+        None,
+        engine::HunkHighlight::LinesOnly,
+        engine::MAX_DIFF_COMBINED_BYTES,
+        engine::MAX_DIFF_COMBINED_LINES,
+        include_large,
+    )
 }
 
 /// Every file an Agent Node changed since it branched — committed *and*

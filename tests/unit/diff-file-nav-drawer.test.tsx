@@ -36,6 +36,27 @@ describe('DiffFileNavDrawer (#2929)', () => {
     expect(rows[1].textContent).toContain('+7');
   });
 
+  it('labels untracked, binary and symlink files', async () => {
+    const files: GitStatus[] = [
+      { path: 'loose.md', status: 'untracked', additions: 3, deletions: 0 },
+      { path: 'logo.png', status: 'untracked', additions: 0, deletions: 0, binary: true },
+      { path: 'latest', status: 'modified', additions: 1, deletions: 1, symlink: true },
+    ];
+    render(
+      <DiffFileNavDrawer
+        fetchFiles={vi.fn().mockResolvedValue(changedFileList(files))}
+        currentFilePath=""
+        onSelectFile={() => {}}
+        refreshKey={0}
+      />,
+    );
+
+    const rows = await screen.findAllByTestId('diff-file-nav-row');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '?loose.md+3', '?logo.pngbinary', 'Mlatestsymlink',
+    ]);
+  });
+
   it('calls back with the clicked path', async () => {
     const onSelectFile = vi.fn();
     const files: GitStatus[] = [

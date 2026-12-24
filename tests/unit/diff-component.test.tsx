@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Diff, FileDiffCard } from '../../src/components/Diff/Diff';
 import type { FileDiff } from '../../src/lib/tauri';
@@ -56,6 +56,40 @@ describe('Diff component', () => {
   it('shows a placeholder for binary files instead of bytes', () => {
     render(<FileDiffCard file={file({ path: 'logo.png', status: 'added', binary: true })} />);
     expect(screen.getByText('Binary file not shown')).toBeTruthy();
+  });
+
+  it('names a symlink in the header and shows its target path as the line', () => {
+    render(
+      <FileDiffCard
+        file={file({ path: 'latest', status: 'modified', additions: 1, deletions: 1, symlink: true, hunks: [textHunk('releases/v2')] })}
+      />
+    );
+    const header = screen.getByTitle('Modified').closest('button');
+    expect(header?.textContent).toContain('latestsymlink');
+    expect(header?.textContent).not.toMatch(/[+-]1/);
+    expect(screen.getByText('releases/v2')).toBeTruthy();
+  });
+
+  it.each(['modified', 'added', 'untracked', 'deleted'])('names a %s binary file in the header', (status) => {
+    render(<FileDiffCard file={file({ path: 'logo.png', status, binary: true })} />);
+    expect(screen.getByRole('button', { name: /logo\.png/ }).textContent).toContain('logo.pngbinary');
+    expect(screen.getByText('Binary file not shown')).toBeTruthy();
+  });
+
+  it('keeps both halves of a file replaced by a symlink apart', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <Diff
+        files={[
+          file({ path: 'latest', status: 'deleted' }),
+          file({ path: 'latest', status: 'added', symlink: true, hunks: [textHunk('releases/v2')] }),
+        ]}
+      />
+    );
+    expect(screen.getByTitle('Deleted')).toBeTruthy();
+    expect(screen.getByTitle('Added')).toBeTruthy();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it('collapses and expands a file body', () => {

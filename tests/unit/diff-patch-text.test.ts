@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, lstatSync, readlinkSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildDiffClipboardText } from '../../src/components/Diff/diffPatchText';
@@ -86,6 +86,40 @@ describe('buildDiffClipboardText', () => {
     root = applyTo({ 'old.txt': 'a\nb\n' },
       file('moved.txt', 'renamed', [hunk(1, 1, [' a', '-b', '+c'])], 'old.txt'));
     expect(readFileSync(join(root, 'moved.txt'), 'utf8')).toBe('a\nc\n');
+  });
+
+  it.skipIf(process.platform === 'win32')('produces patches git applies to symlinks', () => {
+    const link = (status: string, rows: string[]) => ({
+      ...file('latest', status, [hunk(1, 1, rows.map((row) => `${row}${NO_EOL}`))]),
+      symlink: true,
+    });
+    const apply = (cwd: string, files: FileDiff[]) =>
+      execFileSync('git', ['apply', '-'], {
+        cwd, input: buildDiffClipboardText('latest', files), stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    const target = (cwd: string) =>
+      lstatSync(join(cwd, 'latest')).isSymbolicLink() ? readlinkSync(join(cwd, 'latest')) : 'not a symlink';
+
+    for (const status of ['untracked', 'added']) {
+      const root = applyTo({}, link(status, ['+releases/v1']));
+      expect(target(root)).toBe('releases/v1');
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    dir = mkdtempSync(join(tmpdir(), 'bm-patch-'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    symlinkSync('releases/v1', join(dir, 'latest'));
+    apply(dir, [link('modified', ['-releases/v1', '+releases/v2'])]);
+    expect(target(dir)).toBe('releases/v2');
+
+    expect(buildDiffClipboardText('latest', [link('deleted', ['-releases/v2'])]))
+      .toContain('deleted file mode 120000\n');
+    apply(dir, [link('deleted', ['-releases/v2'])]);
+    expect(lstatSync(join(dir, 'latest'), { throwIfNoEntry: false })).toBeUndefined();
+
+    writeFileSync(join(dir, 'latest'), 'text\n');
+    apply(dir, [file('latest', 'deleted', [hunk(1, 0, ['-text'])]), link('added', ['+releases/v3'])]);
+    expect(target(dir)).toBe('releases/v3');
   });
 
   it.skipIf(process.platform === 'win32')('quotes names git would otherwise misread', () => {

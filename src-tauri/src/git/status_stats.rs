@@ -42,8 +42,30 @@ pub(crate) mod status_metrics {
     }
 }
 
-/// The line counts for one delta: `(additions, deletions)`.
-///
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DeltaCounts {
+    pub additions: usize,
+    pub deletions: usize,
+    pub binary: bool,
+    pub symlink: bool,
+}
+
+impl DeltaCounts {
+    const BINARY: Self = Self {
+        binary: true,
+        ..Self::text(0, 0)
+    };
+
+    const fn text(additions: usize, deletions: usize) -> Self {
+        Self {
+            additions,
+            deletions,
+            binary: false,
+            symlink: false,
+        }
+    }
+}
+
 /// This is the **single** implementation behind every changed-file view in
 /// Buildmesh (issue #2526). The Changed Files Section and the Node Change Set
 /// used to compute the same fact with two implementations, so the two views
@@ -53,28 +75,35 @@ pub(crate) mod status_metrics {
 /// delta without retaining the patch lines. Everything else falls back to
 /// libgit2's own patch implementation, which also decides binary detection and
 /// honours the repository's attributes.
-pub(crate) fn delta_counts(repo: &Repository, diff: &git2::Diff<'_>, idx: usize) -> (usize, usize) {
+pub(crate) fn delta_counts(repo: &Repository, diff: &git2::Diff<'_>, idx: usize) -> DeltaCounts {
     let Some(delta) = diff.get_delta(idx) else {
-        return (0, 0);
+        return DeltaCounts::default();
     };
+    let symlink = super::diff::delta_is_symlink(&delta);
     if let Some(counts) = simple_counts(repo, &delta) {
-        return counts;
+        return DeltaCounts { symlink, ..counts };
     }
     #[cfg(test)]
     // allow-test-in-production: the counter's writer, called from the one patch fallback it counts.
     status_metrics::patch();
-    // Binary files / errors yield no patch — leave them at (0, 0).
-    match git2::Patch::from_diff(diff, idx) {
-        Ok(Some(patch)) => patch
-            .line_stats()
-            .map(|(_context, additions, deletions)| (additions, deletions))
-            .unwrap_or((0, 0)),
-        _ => (0, 0),
+    let Ok(Some(patch)) = git2::Patch::from_diff(diff, idx) else {
+        return DeltaCounts {
+            symlink,
+            ..Default::default()
+        };
+    };
+    let (_context, additions, deletions) = patch.line_stats().unwrap_or_default();
+    DeltaCounts {
+        additions,
+        deletions,
+        binary: patch.delta().flags().is_binary(),
+        symlink,
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeltaEntry {
+    pub index: usize,
     /// The change kind: `added`, `deleted`, `renamed`, `untracked` or
     /// `modified`.
     pub status: &'static str,
@@ -104,6 +133,7 @@ pub(crate) fn delta_entries(diff: &git2::Diff<'_>) -> Vec<DeltaEntry> {
             None
         };
         entries.push(DeltaEntry {
+            index: idx,
             status,
             path: rel,
             old_path,
@@ -112,48 +142,26 @@ pub(crate) fn delta_entries(diff: &git2::Diff<'_>) -> Vec<DeltaEntry> {
     entries
 }
 
-/// The line counts of a walked diff, keyed by **both** the old and the new
-/// path of each delta.
-///
-/// Keying on both sides is what lets a deleted file (whose delta carries the
-/// path on its old side) and an added file (new side) both be found by a
-/// lookup on the path the caller knows.
 pub(crate) fn counts_for_paths(
     repo: &Repository,
     diff: &git2::Diff<'_>,
     paths: &HashSet<String>,
-) -> HashMap<String, (usize, usize)> {
+) -> HashMap<String, DeltaCounts> {
     #[cfg(test)]
     // allow-test-in-production: the counter's writer, called from the one delta walk it counts.
     status_metrics::diff();
-    let mut stats: HashMap<String, (usize, usize)> = HashMap::new();
-    for idx in 0..diff.deltas().len() {
-        let Some(delta) = diff.get_delta(idx) else {
-            continue;
-        };
-        let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
-            continue;
-        };
-        let rel = path.to_string_lossy().into_owned();
-        if !paths.contains(&rel) {
+    let mut stats: HashMap<String, DeltaCounts> = HashMap::new();
+    for entry in delta_entries(diff) {
+        if !paths.contains(&entry.path) {
             continue;
         }
-        let status = super::diff::delta_status_str(delta.status());
-        let old_path = if status == "renamed" {
-            delta
-                .old_file()
-                .path()
-                .map(|old| old.to_string_lossy().into_owned())
-        } else {
-            None
+        let counts = delta_counts(repo, diff, entry.index);
+        let total = stats.entry(entry.path).or_default();
+        *total = DeltaCounts {
+            additions: total.additions + counts.additions,
+            deletions: total.deletions + counts.deletions,
+            ..counts
         };
-        let counts = delta_counts(repo, diff, idx);
-        for key in [Some(rel.as_str()), old_path.as_deref()]
-            .into_iter()
-            .flatten()
-        {
-            stats.insert(key.to_string(), counts);
-        }
     }
     stats
 }
@@ -173,7 +181,7 @@ pub(crate) fn diff_options() -> DiffOptions {
 }
 
 /// None means the caller must use libgit2's patch implementation.
-pub(crate) fn simple_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<(usize, usize)> {
+fn simple_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<DeltaCounts> {
     if !matches!(
         delta.status(),
         Delta::Added | Delta::Untracked | Delta::Deleted | Delta::Modified
@@ -218,7 +226,7 @@ pub(crate) fn simple_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<
     content_counts(repo, delta)
 }
 
-fn content_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<(usize, usize)> {
+fn content_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<DeltaCounts> {
     let old_file = delta.old_file();
     let new_file = delta.new_file();
     let path = new_file.path().or_else(|| old_file.path())?;
@@ -243,9 +251,9 @@ fn content_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<(usize, us
     }
     if delta.status() == Delta::Deleted {
         return Some(if binary(old_bytes) {
-            (0, 0)
+            DeltaCounts::BINARY
         } else {
-            (0, lines(old_bytes))
+            DeltaCounts::text(0, lines(old_bytes))
         });
     }
     if !regular(new_file.mode()) {
@@ -263,7 +271,7 @@ fn content_counts(repo: &Repository, delta: &DiffDelta<'_>) -> Option<(usize, us
     stream_counts(old_bytes, &mut file)
 }
 
-fn stream_counts(old_bytes: &[u8], file: &mut impl Read) -> Option<(usize, usize)> {
+fn stream_counts(old_bytes: &[u8], file: &mut impl Read) -> Option<DeltaCounts> {
     let mut buffer = [0; 64 * 1024];
     let mut length = 0;
     let mut appended_lines = 0;
@@ -280,7 +288,7 @@ fn stream_counts(old_bytes: &[u8], file: &mut impl Read) -> Option<(usize, usize
         }
         // A binary verdict on either side suppresses both text counts.
         if is_binary {
-            return Some((0, 0));
+            return Some(DeltaCounts::BINARY);
         }
         if length + read > 0x2000_0000 {
             return None;
@@ -299,13 +307,13 @@ fn stream_counts(old_bytes: &[u8], file: &mut impl Read) -> Option<(usize, usize
         last = chunk.last().copied();
     }
     if is_binary {
-        return Some((0, 0));
+        return Some(DeltaCounts::BINARY);
     }
     if length >= old_bytes.len() {
         if !old_bytes.is_empty() && !old_bytes.ends_with(b"\n") {
             return None;
         }
-        Some((
+        Some(DeltaCounts::text(
             appended_lines + usize::from(length > old_bytes.len() && last != Some(b'\n')),
             0,
         ))
@@ -313,7 +321,7 @@ fn stream_counts(old_bytes: &[u8], file: &mut impl Read) -> Option<(usize, usize
         if length > 0 && last != Some(b'\n') {
             return None;
         }
-        Some((0, lines(&old_bytes[length..])))
+        Some(DeltaCounts::text(0, lines(&old_bytes[length..])))
     }
 }
 
@@ -327,80 +335,5 @@ fn lines(bytes: &[u8]) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::stream_counts;
-    use std::io::{self, Cursor, Read};
-
-    #[test]
-    fn counts_complete_line_appends_and_truncations() {
-        for (old, current, expected) in [
-            (b"".as_slice(), b"".as_slice(), (0, 0)),
-            (b"".as_slice(), b"one\nlast".as_slice(), (2, 0)),
-            (b"one\n".as_slice(), b"one\n".as_slice(), (0, 0)),
-            (b"one\n".as_slice(), b"one\ntwo\nlast".as_slice(), (2, 0)),
-            (b"one\ntwo\nlast".as_slice(), b"one\n".as_slice(), (0, 2)),
-            (b"one\nlast".as_slice(), b"".as_slice(), (0, 2)),
-        ] {
-            assert_eq!(
-                stream_counts(old, &mut Cursor::new(current)),
-                Some(expected)
-            );
-        }
-    }
-
-    #[test]
-    fn interior_edits_and_partial_line_prefixes_request_native_fallback() {
-        for (old, current) in [
-            (b"one\nold\n".as_slice(), b"one\nnew\n".as_slice()),
-            (b"one".as_slice(), b"one\ntwo\n".as_slice()),
-            (b"one\ntwo\n".as_slice(), b"one\ntwo".as_slice()),
-        ] {
-            assert_eq!(stream_counts(old, &mut Cursor::new(current)), None);
-        }
-    }
-
-    #[test]
-    fn counts_across_buffer_boundaries_and_short_reads() {
-        let mut before = vec![b'x'; 65534];
-        before.push(b'\n');
-        let mut after = before.clone();
-        after.extend_from_slice(b"tail\nlast");
-        for split in [1, 65535, 65536] {
-            let mut reader = Cursor::new(&after[..split]).chain(Cursor::new(&after[split..]));
-            assert_eq!(stream_counts(&before, &mut reader), Some((2, 0)));
-        }
-        assert_eq!(
-            stream_counts(&after, &mut Cursor::new(&before)),
-            Some((0, 2))
-        );
-    }
-
-    #[test]
-    fn binary_scan_ends_before_byte_8000_even_with_short_reads() {
-        for (nul_at, additions, deletions) in [(7999, 0, 0), (8000, 1, 1)] {
-            let mut bytes = vec![b'x'; 65536];
-            bytes[nul_at] = 0;
-            bytes.push(b'\n');
-            for split in [1, 7999, 8000, 65535] {
-                let mut reader = Cursor::new(&bytes[..split]).chain(Cursor::new(&bytes[split..]));
-                assert_eq!(stream_counts(&[], &mut reader), Some((additions, 0)));
-            }
-            assert_eq!(
-                stream_counts(&bytes, &mut io::empty()),
-                Some((0, deletions))
-            );
-        }
-    }
-
-    #[test]
-    fn read_error_requests_native_fallback_instead_of_partial_counts() {
-        struct FailedRead;
-        impl Read for FailedRead {
-            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-                Err(io::Error::other("injected read failure"))
-            }
-        }
-        let mut reader = Cursor::new(b"one\n").chain(FailedRead);
-        assert_eq!(stream_counts(&[], &mut reader), None);
-    }
-}
+#[path = "status_stats_tests.rs"]
+mod tests;

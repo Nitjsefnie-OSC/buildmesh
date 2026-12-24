@@ -136,6 +136,9 @@ pub struct FileDiff {
     /// instead of dumping bytes.
     #[serde(default)]
     pub binary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub symlink: Option<bool>,
     #[serde(default)]
     pub large: bool,
     #[serde(default)]

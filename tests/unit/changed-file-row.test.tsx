@@ -58,4 +58,17 @@ describe('ChangedFileRow (#2406)', () => {
     expect(letter.className).toContain('text-text-muted');
     expect(letter.getAttribute('title')).toBe('Untracked');
   });
+
+  it.each([
+    ['binary', { binary: true }],
+    ['symlink', { symlink: true }],
+    ['symlink', { symlink: true, binary: true }],
+  ])('says %s in place of the counts', (word, kind) => {
+    const { container } = renderRow({
+      path: 'docs/logo', status: 'untracked', additions: 1, deletions: 0, ...kind,
+    });
+
+    expect(container.textContent).toBe(`?docs/logo${word}`);
+    expect(screen.getByText(word).className).toContain('text-text-muted');
+  });
 });

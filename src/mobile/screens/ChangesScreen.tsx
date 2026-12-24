@@ -11,7 +11,7 @@ import {
   sendNodeKeys,
 } from "../api";
 import { AppBar, CenterNote, PulseDots } from "../ui";
-import { fileDiffStatusMeta } from "../../lib/status";
+import { fileDiffStatusMeta, fileKindWord } from "../../lib/status";
 import { nodeIdentity } from "../../lib/nodeIdentity";
 import { groupChangedFiles, reviewForFiles, type ReviewGroup } from "../../lib/changeSetReview";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
@@ -375,6 +375,17 @@ export default function ChangesScreen({
                             >
                               {entry.path}
                             </span>
+                            {fileKindWord(entry) && (
+                              <span
+                                style={{
+                                  color: "var(--text-faint)",
+                                  fontSize: textSize(11),
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {fileKindWord(entry)}
+                              </span>
+                            )}
                           </button>
                         </li>
                       ))}

@@ -12,10 +12,11 @@ import {
   type FileNode,
   diffFileAgainstHead,
   type DiffResult,
+  type GitStatus,
 } from '../../lib/tauri';
 import { useChangedFiles } from '../../hooks/useChangedFiles';
 import { useAsyncEffect } from '../../hooks/useAsyncEffect';
-import { fileDiffStatusMeta as statusMeta } from '../../lib/status';
+import { fileDiffStatusMeta as statusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
 import { addToast } from '../../stores/toastStore';
 
@@ -451,7 +452,7 @@ export function FileTree({
             isChanged={isChanged}
             isSelected={isSelected}
             showGitStatus={showGitStatus}
-            status={status?.status}
+            status={status}
             onToggleExpanded={toggleExpanded}
             onFileClick={handleFileClick}
             relPath={status?.path ?? relPath}
@@ -485,7 +486,7 @@ interface TreeRowProps {
   isChanged: boolean;
   isSelected: boolean;
   showGitStatus: boolean;
-  status: string | undefined;
+  status: GitStatus | undefined;
   onToggleExpanded: (path: string) => void;
   onFileClick: (path: string, relPath: string, isChanged: boolean) => void;
   relPath: string | null;
@@ -504,6 +505,8 @@ function TreeRow({
   onFileClick,
   relPath,
 }: TreeRowProps) {
+  const meta = status && statusMeta(status.status);
+  const kind = status && fileKindWord(status);
   return (
     <div
       role="treeitem"
@@ -556,12 +559,12 @@ function TreeRow({
       >
         {node.name}
       </span>
-      {showGitStatus && status && (
+      {showGitStatus && meta && (
         <span
-          className={`font-bold ${statusMeta(status as Parameters<typeof statusMeta>[0]).color}`}
-          title={statusMeta(status as Parameters<typeof statusMeta>[0]).label}
+          className={`font-bold ${meta.color}`}
+          title={kind ? `${meta.label}, ${kind}` : meta.label}
         >
-          {statusMeta(status as Parameters<typeof statusMeta>[0]).letter}
+          {meta.letter}
         </span>
       )}
     </div>

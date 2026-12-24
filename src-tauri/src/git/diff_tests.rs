@@ -135,32 +135,6 @@ fn tree_blob_string_reads_the_baseline_content() {
     assert_eq!(tree_blob_string(&repo, None, "f.txt"), "");
 }
 
-/// The HEAD side of a file carries its committed content and the worktree
-/// root the caller reads the other side from.
-#[test]
-fn head_file_at_returns_the_committed_content_and_the_worktree_root() {
-    let (dir, path) = repo_with_commit();
-
-    let file = head_file_at(&path, "f.txt").expect("head file");
-
-    assert_eq!(file.content.as_deref(), Some("one\n"));
-    assert_eq!(
-        file.root.canonicalize().expect("canonical root"),
-        dir.path().canonicalize().expect("canonical dir")
-    );
-}
-
-/// A path HEAD never had has no committed content — the read says so with
-/// `None` rather than an error.
-#[test]
-fn head_file_at_has_no_content_for_a_path_head_does_not_have() {
-    let (_dir, path) = repo_with_commit();
-
-    let file = head_file_at(&path, "missing.txt").expect("head file");
-
-    assert!(file.content.is_none());
-}
-
 /// The plan lists the changed files with their baseline-side content, so the
 /// per-file diff view has both sides.
 #[test]

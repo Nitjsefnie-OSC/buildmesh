@@ -261,6 +261,16 @@ Changed files open the in-app diff from either list. Unchanged files in the
 File Tree open in your configured editor. If a diff cannot load, an error
 appears and the file is not presented as successfully reviewed.
 
+In the lists of changed files, `?` marks a file git does not track yet; once
+you stage it, the mark is `A`. A binary file or a symlink says `binary` or
+`symlink` where other files show their line counts, and the diff of a symlink
+shows the path it points to. **Stage File** and **Revert File** above a diff act
+on that file, and a message confirms when it is done. Revert puts the file back
+as it is in the last commit, or deletes a file that commit does not have. If
+`git diff HEAD` shows the file as renamed, Revert deletes it and brings the old
+file back. If it cannot bring the old file back, for example because something
+else now sits at the old path, it stops with an error and keeps the new file.
+
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
 arrow keys reach the rest.
@@ -422,10 +432,10 @@ the button shows only its name. The header shows the tool name, then its
 current scope. Host-wide tools apply across projects; Mesh and Agent tools
 follow your selection: choose another project in the sidebar to change what Mesh
 tools show, or focus another agent to change what Agent tools show. Files
-shows the working tree, while Agent Changes
-compares against HEAD or the selected repository's base merge point. Commands
-still open the exact requested view. The last Files subview is restored when
-you restart.
+shows the working tree, while Agent Changes compares against the point where the
+agent branched from the base named above its list, or against HEAD when that
+base cannot be found. Commands still open the exact requested view. The last
+Files subview is restored when you restart.
 
 **Agent Run Record** shows what the focused agent did during its run: the
 prompts it was given in order, the commands it ran (with test, build and lint

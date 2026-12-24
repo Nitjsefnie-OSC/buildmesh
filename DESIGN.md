@@ -412,7 +412,10 @@ the text-safe violet step: `text-accent-violet-strong` on desktop and its mirror
 in the native client. The browser phone client draws every letter in its strong
 step over the matching `--*-dim` wash, and untracked in `--text-faint` on
 `--surface-3`. The status letter differs by shape as well as colour;
-the wash is not the meaning carrier.
+the wash is not the meaning carrier. A binary file or a symlink adds the word
+"binary" or "symlink" from `fileKindWord` in the same file: muted text in a list
+row or a diff header, in place of any line counts, and part of the letter's
+tooltip in the File Tree.
 
 **Signal health** (`signal_health` on the node) is a separate layer from status:
 `ok` (an observation was accepted), `degraded` (a callback arrived but could not

@@ -71,11 +71,6 @@ export function AgentChangesTab() {
             testId="agent-changes-branch"
             copyButtonTestId="agent-changes-copy-branch"
           />
-          {identity.baseRef && (
-            <span className="min-w-0 text-text-muted">
-              base ref: <span className="break-all font-mono text-text-secondary">{identity.baseRef}</span>
-            </span>
-          )}
         </div>
       )}
       <AgentChangedFilesList

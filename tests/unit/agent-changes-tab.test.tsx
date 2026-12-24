@@ -281,6 +281,24 @@ describe('AgentChangesTab (#376)', () => {
     expect(screen.queryByText('+1000')).toBeNull();
   });
 
+  it('labels untracked, binary and symlink files in the row and its accessible name', async () => {
+    mockBackend([
+      { path: 'latest', status: 'modified', additions: 1, deletions: 1, symlink: true },
+      { path: 'logo.png', status: 'untracked', additions: 0, deletions: 0, binary: true },
+      { path: 'loose.md', status: 'untracked', additions: 3, deletions: 0 },
+    ]);
+
+    render(<AgentChangesTab />);
+
+    expect(await screen.findByText('loose.md')).toBeTruthy();
+    const rows = screen.getAllByRole('button', { name: /in the center diff overlay$/ });
+    expect(rows.map((row) => [row.textContent, row.getAttribute('aria-label')])).toEqual([
+      ['Mlatestsymlink', 'Open latest (Modified, symlink) in the center diff overlay'],
+      ['?logo.pngbinary', 'Open logo.png (Untracked, binary) in the center diff overlay'],
+      ['?loose.md+3', 'Open loose.md (Untracked, +3, -0) in the center diff overlay'],
+    ]);
+  });
+
   it('groups source before tests and keeps mechanical groups collapsed with their reasons', async () => {
     const grouped: GitStatus[] = [
       {
@@ -492,7 +510,7 @@ describe('AgentChangesTab (#376)', () => {
     const identity = screen.getByTestId('agent-changes-identity');
     expect(identity.textContent).toContain('lanky-knotty-bank');
     expect(screen.getByTestId('agent-changes-branch').textContent).toBe('branch: upgraded-nipping-buzzard');
-    expect(identity.textContent).toContain('base ref: origin/main');
+    expect(identity.textContent).not.toMatch(/base ref/i);
 
     fireEvent.click(screen.getByTestId('agent-changes-copy-branch'));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('upgraded-nipping-buzzard'));

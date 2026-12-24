@@ -18,6 +18,10 @@ mod status_counts;
 mod batch_tests;
 
 #[cfg(test)]
+#[path = "git_change_labels_tests.rs"]
+mod change_labels;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn scoped_project_status_stage_and_revert_use_repository_paths() {
@@ -835,7 +839,7 @@ mod tests {
         .files;
 
         let entry = find_status(&statuses, "new.txt");
-        assert_eq!(entry.status, "added");
+        assert_eq!(entry.status, "untracked");
         assert_eq!(entry.additions, 3, "three new lines");
         assert_eq!(entry.deletions, 0);
     }
@@ -1372,6 +1376,8 @@ mod tests {
         // escaped; that was wrong). We exercise the full blocking
         // function so the "allowed" path is end-to-end exercised.
         fs::write(_repo.path().join("..bar"), "valid").unwrap();
+        fs::create_dir(_repo.path().join("src")).unwrap();
+        fs::write(_repo.path().join("src/..bar"), "valid").unwrap();
         assert!(stage_file_blocking(path, "..bar").is_ok());
         assert!(stage_file_blocking(path, "src/..bar").is_ok());
         assert!(revert_file_blocking(path, "..bar").is_ok());
