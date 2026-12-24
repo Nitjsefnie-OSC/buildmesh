@@ -555,7 +555,7 @@ pub(crate) fn summarize(
         }
         let vm_share = frame.wsl_vm.and_then(|vm| {
             let inside = frame.nodes.iter().filter(|node| node.inside_wsl_vm).count();
-            (inside > 0).then(|| Usage {
+            (inside > 0).then_some(Usage {
                 cores: vm.cores / inside as f64,
                 memory: vm.memory / inside as f64,
             })

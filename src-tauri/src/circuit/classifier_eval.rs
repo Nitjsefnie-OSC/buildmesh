@@ -423,7 +423,7 @@ pub struct Tally {
 
 impl Tally {
     pub fn accuracy(&self) -> Option<f64> {
-        (self.scored > 0).then(|| self.correct as f64 / self.scored as f64)
+        (self.scored > 0).then_some(self.correct as f64 / self.scored as f64)
     }
 }
 
