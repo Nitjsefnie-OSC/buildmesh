@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiffHunk, DiffLine, FileDiff } from '../../lib/tauri';
-import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
+import { changedFileKey, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { splitPath, alignHunkRows, formatDiffBytes, type SplitRow } from './diffFormat';
 
 /** Where the Unified/Split preference is saved (issue #1374). */
@@ -633,7 +633,7 @@ export function Diff({
     <div>
       {files.map((file) => (
         <FileDiffCard
-          key={file.status === 'deleted' ? `deleted:${file.path}` : file.path}
+          key={changedFileKey(file)}
           file={file}
           onOpenFile={onOpenFile}
           onLoadLargeFile={onLoadLargeFile}

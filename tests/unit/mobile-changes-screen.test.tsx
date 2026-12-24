@@ -118,6 +118,42 @@ describe("mobile ChangesScreen status badges", () => {
     expect(screen.getByTestId("changes-file-latest").textContent).toBe("Alatestsymlink");
   });
 
+  it("shows both halves of a file replaced by a symlink and drops both when it is restored", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const kept: GitStatusEntry[] = [
+      { path: "a.ts", status: "modified", additions: 1, deletions: 0 },
+      { path: "z.ts", status: "modified", additions: 1, deletions: 0 },
+    ];
+    let entries: GitStatusEntry[] = [
+      ...kept,
+      { path: "latest", status: "deleted", additions: 0, deletions: 1 },
+      { path: "latest", status: "added", additions: 1, deletions: 0, symlink: true },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/git/status")) return { ok: true, status: 200, json: async () => entries };
+        if (url.includes("/git/summary")) return { ok: true, status: 200, json: async () => ({ added: 1, modified: 2, deleted: 1 }) };
+        if (url.includes("/git/branch")) return { ok: true, status: 200, json: async () => ({ branch: "feature-branch" }) };
+        if (url.includes("/api/gh/auth")) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        return { ok: true, status: 200, json: async () => ({}) };
+      }),
+    );
+    const shown = () => screen.getAllByTestId(/^changes-file-/).map((row) => row.textContent);
+
+    render(<ChangesScreen node={node} onBack={() => {}} onOpenDiff={() => {}} onOpenPr={() => {}} />);
+
+    expect(await screen.findByTestId("changes-file-a.ts")).toBeTruthy();
+    expect(shown()).toEqual(["Ma.ts", "Dlatest", "Alatestsymlink", "Mz.ts"]);
+
+    entries = kept;
+    fireEvent.click(screen.getByTestId("changes-refresh"));
+
+    await waitFor(() => expect(shown()).toEqual(["Ma.ts", "Mz.ts"]));
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it("discloses the changed-file window when the desktop counted more files than it sent", async () => {
     vi.stubGlobal(
       "fetch",

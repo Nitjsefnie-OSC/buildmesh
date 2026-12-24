@@ -5,7 +5,7 @@ import { getPrFiles, type PrFileEntry } from '../../lib/tauri';
 import { FeedCompletenessNote } from '../Probe/FeedCompletenessNote';
 import type { GitHubPageCompleteness } from '../../types/generated/GitHubPageCompleteness';
 import { useUIStore, type PrDiffContext } from '../../stores/uiStore';
-import { fileDiffStatusMeta } from '../../lib/status';
+import { changedFileKey, fileDiffStatusMeta } from '../../lib/status';
 import { splitPath, parsePatchIntoHunks } from '../Diff/diffFormat';
 import { HunkBlock } from '../Diff/Diff';
 import { LoadingState } from '../shared/Spinner';
@@ -119,15 +119,25 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
   }
 
   // ----- File view -------------------------------------------------------
-  const file = files.find((f) => f.filename === diff.filePath);
-  if (!file) {
+  const patches = files.filter((f) => f.filename === diff.filePath);
+  if (patches.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-text-muted text-micro px-3 text-center">
         File {diff.filePath} not in this PR
       </div>
     );
   }
-  return <PrPatch file={file} />;
+  return (
+    <div className="h-full flex flex-col">
+      {patches.map((file) => (
+        <PrPatch key={prFileKey(file)} file={file} />
+      ))}
+    </div>
+  );
+}
+
+function prFileKey(file: PrFileEntry): string {
+  return changedFileKey({ path: file.filename, status: file.status });
 }
 
 /** PR file list — the overlay's "list view" mode. Each row mirrors the
@@ -149,6 +159,7 @@ function PrFileList({
     }),
     { additions: 0, deletions: 0 },
   );
+  const fileCount = new Set(files.map((f) => f.filename)).size;
   return (
     <div className="min-h-0">
       {/* Summary bar — same shape as the Agent Changes list's. "vs base" would be
@@ -157,7 +168,7 @@ function PrFileList({
        *  "PR #N" is unambiguous and matches the chip users clicked. */}
       <div className="sticky top-0 z-20 flex items-center gap-2 px-3 py-1.5 bg-bg-overlay border-b border-border-subtle text-micro">
         <span className="text-text-secondary font-medium">
-          {files.length} {files.length === 1 ? 'file' : 'files'} in PR #{prNumber}
+          {fileCount} {fileCount === 1 ? 'file' : 'files'} in PR #{prNumber}
         </span>
         {totals.additions > 0 && (
           <span className="text-accent-green font-mono">+{totals.additions}</span>
@@ -179,7 +190,7 @@ function PrFileList({
           const { dir, name } = splitPath(file.filename);
           return (
             <button
-              key={file.filename}
+              key={prFileKey(file)}
               type="button"
               onClick={() => onSelectFile(file.filename)}
               className="w-full flex items-center gap-2 px-3 py-1.5 bg-bg-surface hover:bg-bg-card transition-colors text-left border-b border-border-subtle"

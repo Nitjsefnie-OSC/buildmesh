@@ -509,6 +509,54 @@ fn a_failing_second_file_page_is_not_a_complete_diff() {
     );
 }
 
+fn pr_files(entries: &[(&str, &str)]) -> String {
+    let items: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(filename, status)| serde_json::json!({ "filename": filename, "status": status }))
+        .collect();
+    serde_json::json!(items).to_string()
+}
+
+#[test]
+fn a_replaced_file_keeps_its_removal_and_one_other_entry_whatever_status_a_repeat_carries() {
+    let fake = Fake::serve(vec![
+        Step {
+            next_page: Some(2),
+            ..Step::at(
+                &format!("{FILES}?per_page=100"),
+                pr_files(&[("CLAUDE.md", "removed"), ("CLAUDE.md", "added")]),
+            )
+        }
+        .linking_to(&format!("{FILES}?page=2")),
+        Step::new(
+            FILES,
+            2,
+            pr_files(&[("CLAUDE.md", "modified"), ("src/app.ts", "modified")]),
+        ),
+    ]);
+
+    let client = GitHubClient::for_test(&fake.base_url, "test-token").expect("test client");
+    let page = client
+        .list_pr_files_paged("acme", "demo", 7)
+        .expect("walk succeeds");
+
+    let entries: Vec<(&str, &str)> = page
+        .items
+        .iter()
+        .map(|file| (file.filename.as_str(), file.status.as_str()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("CLAUDE.md", "removed"),
+            ("CLAUDE.md", "added"),
+            ("src/app.ts", "modified"),
+        ]
+    );
+    assert!(page.completeness.complete);
+    assert_eq!(fake.requests(), 2);
+}
+
 // Caps, ceilings, and cancellation.
 
 #[test]

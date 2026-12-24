@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ChangedFileList } from '../../src/components/shared/ChangedFileList';
 import type { GitStatus } from '../../src/lib/tauri/git';
@@ -264,6 +264,45 @@ describe('ChangedFileList (#2929)', () => {
     );
 
     await waitFor(() => expect(scroller.scrollTop).toBe(1_420));
+  });
+
+  it('drops both rows of a file replaced by a symlink when the file leaves the list', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const row = (path: string, status: string): GitStatus => ({ path, status, additions: 1, deletions: 1 });
+    const list = (files: GitStatus[]) => (
+      <ChangedFileList
+        files={files}
+        estimatedRowHeight={20}
+        renderRow={(file) => <button type="button">{`${file.status} ${file.path}`}</button>}
+      />
+    );
+    const shown = () => screen.getAllByRole('button').map((button) => button.textContent);
+    const { rerender } = render(
+      list([row('a.ts', 'modified'), row('latest', 'deleted'), row('latest', 'added'), row('z.ts', 'modified')]),
+    );
+    expect(shown()).toEqual(['modified a.ts', 'deleted latest', 'added latest', 'modified z.ts']);
+
+    rerender(list([row('a.ts', 'modified'), row('z.ts', 'modified')]));
+
+    expect(shown()).toEqual(['modified a.ts', 'modified z.ts']);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('keeps the row of an untracked file when the file is staged', () => {
+    const list = (status: string) => (
+      <ChangedFileList
+        files={[{ path: 'new.ts', status, additions: 1, deletions: 0 }]}
+        estimatedRowHeight={20}
+        renderRow={(file) => <button type="button">{file.path}</button>}
+      />
+    );
+    const { rerender } = render(list('untracked'));
+    const button = screen.getByRole('button');
+
+    rerender(list('added'));
+
+    expect(screen.getByRole('button')).toBe(button);
   });
 
   it('renders the header inside the scroll container', () => {

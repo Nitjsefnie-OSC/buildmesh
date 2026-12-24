@@ -395,7 +395,7 @@ export function fileDiffStatusMeta(status: string): FileDiffStatusMeta {
   const key: FileDiffStatus =
     raw === 'a' || raw === 'added'
       ? 'added'
-      : raw === 'd' || raw === 'deleted'
+      : raw === 'd' || raw === 'deleted' || raw === 'removed'
       ? 'deleted'
       : raw === 'r' || raw === 'renamed'
       ? 'renamed'
@@ -412,6 +412,10 @@ export function fileDiffStatusMeta(status: string): FileDiffStatusMeta {
 export function fileKindWord(file: { binary?: boolean; symlink?: boolean }): 'binary' | 'symlink' | null {
   if (file.symlink) return 'symlink';
   return file.binary ? 'binary' : null;
+}
+
+export function changedFileKey({ path, status }: { path: string; status: string }): string {
+  return fileDiffStatusMeta(status).letter === 'D' ? `deleted:${path}` : path;
 }
 
 export function needsAgentAttention(status: AgentNode['status']): boolean {

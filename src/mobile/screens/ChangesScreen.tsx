@@ -11,7 +11,7 @@ import {
   sendNodeKeys,
 } from "../api";
 import { AppBar, CenterNote, PulseDots } from "../ui";
-import { fileDiffStatusMeta, fileKindWord } from "../../lib/status";
+import { changedFileKey, fileDiffStatusMeta, fileKindWord } from "../../lib/status";
 import { nodeIdentity } from "../../lib/nodeIdentity";
 import { groupChangedFiles, reviewForFiles, type ReviewGroup } from "../../lib/changeSetReview";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
@@ -349,7 +349,7 @@ export default function ChangesScreen({
                   {expanded && (
                     <ul style={{ listStyle: "none", margin: 0, padding: 0, marginBottom: 8 }}>
                       {section.files.map((entry) => (
-                        <li key={entry.path}>
+                        <li key={changedFileKey(entry)}>
                           <button
                             onClick={() => onOpenDiff(entry.path)}
                             data-testid={`changes-file-${entry.path}`}
