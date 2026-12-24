@@ -224,26 +224,27 @@ impl InputQueueGauge {
 #[derive(Clone, Default)]
 pub(super) struct TerminalInput {
     pub len: usize,
+    pub may_hold_text: bool,
     pub bracketed_paste: bool,
     pending: Vec<u8>,
 }
 
 impl TerminalInput {
-    #[cfg(test)]
-    pub fn with_state(len: usize, bracketed_paste: bool) -> Self {
-        Self {
-            len,
-            bracketed_paste,
-            pending: Vec::new(),
-        }
-    }
-
     pub fn has_pending_sequence(&self) -> bool {
         !self.pending.is_empty()
     }
 
     pub fn empty_prompt(&self) -> bool {
         self.len == 0 && !self.bracketed_paste && self.pending.is_empty()
+    }
+
+    pub fn settle_escape(&mut self) -> bool {
+        if self.bracketed_paste || self.pending != b"\x1b" {
+            return false;
+        }
+        self.pending.clear();
+        self.len = UNKNOWN_INPUT_BUFFER_LEN;
+        true
     }
 
     /// One complete xterm onData event, not an arbitrary transport chunk.
@@ -256,7 +257,10 @@ impl TerminalInput {
         {
             self.pending.clear();
         }
-        self.accept(data)
+        let escaped = data.starts_with(b"\x1b") && self.settle_escape();
+        let mut activity = self.accept(data);
+        activity.user_input |= escaped;
+        activity
     }
 
     pub fn accept(&mut self, data: &[u8]) -> InputActivity {
@@ -285,6 +289,7 @@ impl TerminalInput {
                         activity.user_input = true;
                     } else if self.bracketed_paste || !transport_reply(sequence) {
                         self.len = UNKNOWN_INPUT_BUFFER_LEN;
+                        self.may_hold_text |= self.bracketed_paste || !key_adds_no_text(sequence);
                         activity.user_input = true;
                     }
                     self.pending.clear();
@@ -296,18 +301,26 @@ impl TerminalInput {
                 continue;
             }
             activity.user_input = true;
+            self.may_hold_text |= self.bracketed_paste || !key_adds_no_text(&[byte]);
             match byte {
                 b'\r' | b'\n' if !self.bracketed_paste => {
                     self.len = 0;
+                    self.may_hold_text = false;
                     activity.submitted = true;
                 }
-                0x03 if !self.bracketed_paste => self.len = 0,
+                0x03 if !self.bracketed_paste => {
+                    self.len = 0;
+                    self.may_hold_text = false;
+                }
                 b'\r' | b'\n' if self.bracketed_paste && self.len == 0 => {
                     self.len = UNKNOWN_INPUT_BUFFER_LEN;
                 }
                 b'\r' | b'\n' if self.bracketed_paste => {}
                 _ if self.len == UNKNOWN_INPUT_BUFFER_LEN => {}
-                0x08 | 0x7f if !self.bracketed_paste => self.len = self.len.saturating_sub(1),
+                0x08 | 0x7f if !self.bracketed_paste => {
+                    self.len = self.len.saturating_sub(1);
+                    self.may_hold_text = self.len != 0;
+                }
                 byte if byte < 0x20 || byte == 0x7f => self.len = UNKNOWN_INPUT_BUFFER_LEN,
                 byte if byte & 0xc0 != 0x80 => self.len = self.len.saturating_add(1),
                 _ => {}
@@ -323,6 +336,18 @@ fn numbers(value: &[u8], count: Option<usize>) -> bool {
         && value
             .split(|byte| *byte == b';')
             .all(|part| !part.is_empty() && part.iter().all(u8::is_ascii_digit))
+}
+
+fn key_adds_no_text(key: &[u8]) -> bool {
+    const BACKSPACE: &[u8] = b"\x08";
+    const DELETE_BACK: &[u8] = b"\x7f";
+    const SHIFT_TAB: &[u8] = b"\x1b[Z";
+    const PAGE_UP: &[u8] = b"\x1b[5~";
+    const PAGE_DOWN: &[u8] = b"\x1b[6~";
+    matches!(
+        key,
+        BACKSPACE | DELETE_BACK | SHIFT_TAB | PAGE_UP | PAGE_DOWN
+    )
 }
 
 fn transport_reply(sequence: &[u8]) -> bool {
@@ -384,131 +409,5 @@ fn transport_reply(sequence: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn submit_and_clear_recover_after_incomplete_keyboard_sequences() {
-        for prefix in [b"\x1b".as_slice(), b"\x1b[", b"\x1b[12;"] {
-            for boundary in [b'\r', b'\n', 0x03] {
-                for split in 0..=prefix.len() {
-                    let mut input = TerminalInput::default();
-                    input.accept_event(&prefix[..split]);
-                    input.accept_event(&prefix[split..]);
-                    let activity = input.accept_event(&[boundary]);
-                    assert_eq!(
-                        activity,
-                        InputActivity {
-                            user_input: true,
-                            submitted: boundary != 0x03,
-                        },
-                        "prefix {prefix:?} split {split}"
-                    );
-                    assert!(input.empty_prompt(), "prefix {prefix:?} split {split}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn pasted_or_string_payload_controls_do_not_establish_a_boundary() {
-        for prefix in [b"\x1b[200~\x1b".as_slice(), b"\x1b[200~\x1b[", b"\x1b]11;"] {
-            for boundary in [b'\r', b'\n', 0x03] {
-                let mut input = TerminalInput::default();
-                input.accept_event(prefix);
-                assert!(!input.accept_event(&[boundary]).submitted);
-                assert!(!input.empty_prompt());
-            }
-        }
-    }
-
-    #[test]
-    fn alt_enter_and_unframed_escape_controls_remain_uncertain() {
-        for boundary in [b'\r', b'\n', 0x03] {
-            let mut input = TerminalInput::default();
-            assert!(!input.accept_event(&[0x1b, boundary]).submitted);
-            assert!(!input.empty_prompt());
-
-            let mut input = TerminalInput::default();
-            input.accept(b"\x1b");
-            assert!(!input.accept(&[boundary]).submitted);
-            assert!(!input.empty_prompt());
-        }
-    }
-
-    #[test]
-    fn protocol_packets_are_inert_at_every_split() {
-        for packet in [
-            b"\x1b[I".as_slice(),
-            b"\x1b[O",
-            b"\x1b[12;34R",
-            b"\x1b[?12;34R",
-            b"\x1b[?1;2c",
-            b"\x1b[>0;276;0c",
-            b"\x1b[<0;24;12M",
-            b"\x1b[<0;24;12m",
-            b"\x1b[M !!",
-            b"\x1b[8;24;80t",
-            b"\x1b[0n",
-            b"\x1b[?2004;1$y",
-            b"\x1b]11;rgb:ffff/0000/abab\x07",
-            b"\x1b]4;2;rgb:ff/00/ab\x1b\\",
-        ] {
-            for split in 0..=packet.len() {
-                let mut input = TerminalInput::default();
-                assert_eq!(input.accept(&packet[..split]), InputActivity::default());
-                assert_eq!(input.accept(&packet[split..]), InputActivity::default());
-                assert!(input.empty_prompt(), "packet {packet:?} split {split}");
-            }
-        }
-    }
-
-    #[test]
-    fn split_paste_keeps_newlines_literal() {
-        let mut input = TerminalInput::default();
-        for byte in b"\x1b[200~hello\nworld\x1b[201~" {
-            assert!(!input.accept(&[*byte]).submitted);
-        }
-        assert_eq!(input.len, 10);
-        assert!(!input.empty_prompt());
-        assert_eq!(
-            input.accept(b"\r"),
-            InputActivity {
-                user_input: true,
-                submitted: true
-            }
-        );
-        assert!(input.empty_prompt());
-    }
-
-    #[test]
-    fn navigation_and_unknown_sequences_fail_closed() {
-        for packet in [
-            b"\x1b[A".as_slice(),
-            b"\x1b[D",
-            b"\x1b[12R",
-            b"\x1b[broken~",
-            b"\x10",
-        ] {
-            let mut input = TerminalInput::default();
-            assert!(input.accept(packet).user_input);
-            assert!(!input.empty_prompt());
-        }
-        let mut input = TerminalInput::default();
-        input.accept(b"\x1b[");
-        assert!(input.has_pending_sequence());
-        assert!(!input.empty_prompt());
-        input.accept(&[b'1'; 130]);
-        assert_eq!(input.len, UNKNOWN_INPUT_BUFFER_LEN);
-    }
-
-    #[test]
-    fn replies_do_not_erase_a_draft_and_pasted_controls_are_content() {
-        let mut input = TerminalInput::with_state(5, false);
-        assert_eq!(input.accept(b"\x1b[I\x1b[12;34R"), InputActivity::default());
-        assert_eq!(input.len, 5);
-        assert!(!input.accept(b"\x1b[200~\x1b[I\n\x1b[201~").submitted);
-        assert_eq!(input.len, UNKNOWN_INPUT_BUFFER_LEN);
-        assert!(!input.empty_prompt());
-    }
-}
+#[path = "terminal_input_tests.rs"]
+mod tests;

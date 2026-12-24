@@ -424,6 +424,21 @@ proves turn completion or approval.
 Circuit callers retain canonical payloads and submission digests and own
 checkpoint progression. Ordinary callers own attention feedback.
 
+A handover carries a message a person addressed to that node, including Relay
+and Mesh Chat messages. It is refused when the node's prompt may hold unsent
+text: typed or pasted characters, or keys that recall or complete text. Keys
+that add none (Escape, Shift+Tab, paging) do not refuse it, although they
+withhold the input stamp from automatic Circuit prompts until the next submit or
+clear. The refusal names the unsent text; "ownership changed" is reserved for a
+change during delivery. `AgentProcess::claim_handover_input` owns this rule.
+`TerminalInput::may_hold_text` tracks it, and a key missing from its short list of
+textless keys counts as text. A lone Escape is settled when the next terminal
+event opens its own sequence (such as the focus report sent on leaving the
+terminal) or when the handover claims the prompt; the claim also advances the
+input version, so earlier automatic stamps stay invalid. The rule cannot see the
+prompt itself: a menu answered with a bare digit counts as text until
+Enter, and text that a harness restores itself after Escape is not detected.
+
 Each process owns a 16,000-byte bounded output observation. Its reader feeds
 that instance, so a retired reader cannot add output to a replacement's
 delivery proof. The handover caller selects required observation from the

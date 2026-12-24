@@ -236,6 +236,27 @@ impl AgentProcess {
         })
     }
 
+    fn claim_handover_input(&self) -> Result<InputStamp, InputUnavailable> {
+        let _guard = self.writer_tx.lock().unwrap();
+        let mut input = self.input_decoder.lock().unwrap();
+        if input.bracketed_paste {
+            return Err(InputUnavailable::Paste);
+        }
+        if input.may_hold_text {
+            return Err(InputUnavailable::Draft);
+        }
+        if input.settle_escape() {
+            self.input_version.fetch_add(1, Ordering::Relaxed);
+        }
+        if input.has_pending_sequence() {
+            return Err(InputUnavailable::UnknownInput);
+        }
+        Ok(InputStamp {
+            generation: self.generation,
+            version: self.input_version.load(Ordering::Relaxed),
+        })
+    }
+
     /// Shared fence for observing or submitting an already staged draft.
     /// Unlike report admission, a nonempty draft is allowed: the post-write
     /// stamp owns it. Pending input sequences still make ownership ambiguous.

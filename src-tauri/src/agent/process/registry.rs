@@ -224,6 +224,13 @@ impl AgentProcessRegistry {
             .map(InputStamp::encode)
     }
 
+    pub(crate) fn claim_handover_input(&self, session_id: i64) -> Result<String, InputUnavailable> {
+        self.get(&session_id)
+            .ok_or(InputUnavailable::MissingProcess)?
+            .claim_handover_input()
+            .map(InputStamp::encode)
+    }
+
     /// Commit a recovered lifecycle fact while input cannot change. The
     /// caller must acquire SQLite before entering this per-agent guard, so
     /// database contention holds no PTY locks. The callback only performs the
