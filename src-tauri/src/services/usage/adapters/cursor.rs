@@ -702,7 +702,7 @@ impl CursorPlanUsage {
             let remaining_cents =
                 non_negative(number(&self.remaining).unwrap_or(limit_cents - used_cents));
             let used_percent = number(&self.total_percent_used)
-                .or_else(|| Some(used_cents / limit_cents * 100.0))
+                .or(Some(used_cents / limit_cents * 100.0))
                 .map(|percent| percent.clamp(0.0, 100.0));
             return Some(UsageMeter::Metered {
                 amount: UsageAmount {
