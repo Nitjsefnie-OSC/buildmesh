@@ -401,7 +401,9 @@ automatically "no changes": the mobile client consumes the generated `FileDiff` 
 screen. It distinguishes a binary file (new, changed or deleted), a rename with unchanged
 contents, a metadata-only change, and a genuinely unchanged file. A symlink's content in the
 diff is its target path as one line: the engine reads the link itself, never the file behind
-it (`NewSide` in `src-tauri/src/diff/engine.rs`). Hand-declaring these interfaces
+it (`NewSide` in `src-tauri/src/diff/engine.rs`). Outside a merge conflict, a submodule's
+content is the `Subproject commit` line from libgit2's patch, which the changed-file lists
+count too (`diff_plan` in `src-tauri/src/git/diff.rs`). Hand-declaring these interfaces
 dropped exactly those fields and collapsed all four cases into "No diff (file matches
 HEAD)" — a false claim about files that demonstrably changed.
 

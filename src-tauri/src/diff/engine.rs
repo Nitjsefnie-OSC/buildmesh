@@ -273,7 +273,7 @@ pub fn build_hunk_with(
 
 enum NewSide {
     Missing,
-    Symlink(String),
+    Text(String),
     File(PathBuf),
 }
 
@@ -281,6 +281,9 @@ impl NewSide {
     fn of(root: &Path, entry: &DiffEntry) -> Self {
         if entry.status == "deleted" {
             return Self::Missing;
+        }
+        if let Some(content) = &entry.new_content {
+            return Self::Text(content.clone());
         }
         let path = root.join(&entry.path);
         let is_symlink =
@@ -290,7 +293,7 @@ impl NewSide {
         }
         let target = std::fs::read_link(&path).unwrap_or_default();
         let target = target.to_string_lossy();
-        Self::Symlink(if cfg!(windows) {
+        Self::Text(if cfg!(windows) {
             target.replace('\\', "/")
         } else {
             target.into_owned()
@@ -300,7 +303,7 @@ impl NewSide {
     fn size(&self) -> usize {
         match self {
             Self::Missing => 0,
-            Self::Symlink(target) => target.len(),
+            Self::Text(content) => content.len(),
             Self::File(path) => metadata_len(path),
         }
     }
@@ -312,18 +315,12 @@ impl NewSide {
     fn read(&self) -> Option<Vec<u8>> {
         match self {
             Self::Missing => None,
-            Self::Symlink(target) => Some(target.as_bytes().to_vec()),
+            Self::Text(content) => Some(content.as_bytes().to_vec()),
             Self::File(path) => std::fs::read(path).ok(),
         }
     }
 }
 
-/// Read a changed file's working-tree bytes and decide whether the delta is
-/// binary.
-///
-/// Both the full diff and the counts-only read use this, so they classify the
-/// same files as binary from the same three signals: libgit2's own verdict,
-/// a NUL in the current bytes, and a NUL in the baseline text.
 fn entry_content(new_side: &NewSide, entry: &DiffEntry) -> (Option<Vec<u8>>, bool) {
     let raw = new_side.read();
     let is_binary = entry.binary
