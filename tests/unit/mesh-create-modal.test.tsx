@@ -918,6 +918,9 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     const toggle = screen.getByLabelText('Isolated worktrees') as HTMLInputElement;
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(false);
+    expect(worktreeNote()).toBe(
+      'This folder has no Git repository to cut worktrees from, so agents will work directly in it. Buildmesh also adds .claude/settings.local.json to it.'
+    );
   });
 
   it('enables isolated worktrees for a repository and defaults them on', async () => {

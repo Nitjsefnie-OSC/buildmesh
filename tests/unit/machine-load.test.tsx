@@ -21,6 +21,20 @@ function fixture(): MachineLoad {
 
 const ASSUMPTION =
   'Assumes a new agent peaks about as high as your average agent did in this window; a busier one needs more.';
+const FLOOR = 'Each agent is counted as at least 0.05 cores and 64 MiB.';
+const CAP = 'The count stops at 99.';
+
+function withEstimate(limitedBy: 'cpu' | 'memory', cores: number, memory: number, more: number): MachineLoad {
+  const load = fixture();
+  load.headroom = {
+    ...load.headroom,
+    limited_by: limitedBy,
+    typical_agent_cpu_cores: cores,
+    typical_agent_memory_bytes: memory,
+    additional_agents: more,
+  };
+  return load;
+}
 
 const identity = (meshId: number) => ({ name: `mesh-${meshId}`, color: `#00000${meshId}` });
 
@@ -58,6 +72,17 @@ describe('machine load presentation rules', () => {
     expect(headroomCopy(load).headline).toBe('Room for about 1 more agent');
     load.headroom = { ...load.headroom, additional_agents: 99, verdict: 'comfortable' };
     expect(headroomCopy(load).headline).toBe('Room for about 99+ more agents');
+  });
+
+  it.each([
+    ['idle agents and a capped count', withEstimate('cpu', 0, 0, 99), `${ASSUMPTION} ${FLOOR} ${CAP}`],
+    ['a capped count of agents above the floor', withEstimate('cpu', 2.2, 3.2 * GB, 99), `${ASSUMPTION} ${CAP}`],
+    ['memory running out first below its floor', withEstimate('memory', 2.2, 67108863, 3), `${ASSUMPTION} ${FLOOR}`],
+    ['CPU running out first exactly at its floor', withEstimate('cpu', 0.05, 0, 98), ASSUMPTION],
+    ['memory running out first exactly at its floor', withEstimate('memory', 0, 67108864, 3), ASSUMPTION],
+    ['memory running out first above its floor with idle CPU', withEstimate('memory', 0, 3.2 * GB, 3), ASSUMPTION],
+  ])('names the floor and the cap only where they set the answer: %s', (_case, load, note) => {
+    expect(headroomCopy(load).assumption).toBe(note);
   });
 
   it('falls back to spare capacity when no agent ran in the window', () => {
@@ -155,6 +180,14 @@ describe('MachineLoadTab', () => {
     expect(mesh.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(mesh.getAttribute('aria-controls')!)?.contains(screen.getByTestId('machine-load-agent-3'))).toBe(true);
     expect(screen.getByTestId('machine-load-agent-3').textContent).toContain('in WSL VM');
+  });
+
+  it('shows the floor and the cap under the estimate for idle agents', async () => {
+    mockBackend(withEstimate('cpu', 0, 0, 99));
+    render(<MachineLoadTab />);
+    const headroom = await screen.findByTestId('machine-load-headroom');
+    expect(headroom.textContent).toContain('Room for about 99+ more agents');
+    expect(headroom.textContent).toContain(`${ASSUMPTION} ${FLOOR} ${CAP}`);
   });
 
   it.each([
