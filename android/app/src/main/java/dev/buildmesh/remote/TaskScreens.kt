@@ -31,7 +31,7 @@ fun NodeScreen(node: JsonObject, vm: BuildmeshViewModel, terminal: () -> Unit, c
     val requestId = lifecycle?.text("timestamp").orEmpty()
     var answeredRequest by rememberSaveable(state.draftNamespace, id) { mutableStateOf<String?>(null) }
     val choices = nodeInputRequest(node)?.choices.orEmpty()
-    val canReply = node.text("status") in setOf("idle", "ready", "awaiting_input") && !state.busy && (requestId.isEmpty() || answeredRequest != requestId)
+    val canReply = acceptsReply(node) && !state.busy && (requestId.isEmpty() || answeredRequest != requestId)
     var renaming by rememberSaveable(state.draftNamespace, id) { mutableStateOf(false) }
     var renameValue by rememberSaveable(state.draftNamespace, id) { mutableStateOf(node.text("name")) }
     var confirmingClose by rememberSaveable(state.draftNamespace, id) { mutableStateOf(false) }
@@ -147,7 +147,7 @@ fun NodeScreen(node: JsonObject, vm: BuildmeshViewModel, terminal: () -> Unit, c
                         OutlinedTextField(
                             colors = buildmeshTextFieldColors(), enabled = !state.busy && canReply,
                             value = draft, onValueChange = { draft = it; vm.saveDraft("reply-$id", it) },
-                            label = { Text(if (canReply) "Your reply" else "Available when Ready or Idle") },
+                            label = { Text(if (canReply) "Your reply" else replyUnavailableText(node, state.providers)) },
                             placeholder = { Text("Tell the agent what to do next…") },
                             modifier = Modifier.weight(1f), minLines = 1, maxLines = 4,
                         )

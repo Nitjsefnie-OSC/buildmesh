@@ -31,6 +31,10 @@ export function supportsResumeForNode(
   return providerForNode(node, providers)?.capabilities?.supports_resume === true;
 }
 
+export function acceptsReply(node: Pick<AgentNode, "status">): boolean {
+  return node.status === "ready" || node.status === "idle" || node.status === "awaiting_input";
+}
+
 export function canRestartNode(
   node: Pick<AgentNode, "provider" | "launch_configuration" | "status">,
   providers: readonly Provider[] | undefined,

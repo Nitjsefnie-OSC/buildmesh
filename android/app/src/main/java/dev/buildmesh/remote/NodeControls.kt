@@ -24,6 +24,11 @@ fun providerForNode(node: JsonObject, providers: List<JsonObject>): JsonObject? 
 fun supportsResumeForNode(node: JsonObject, providers: List<JsonObject>): Boolean =
     providerForNode(node, providers)?.objectAt("capabilities")?.flag("supports_resume") == true
 
+fun acceptsReply(node: JsonObject): Boolean =
+    node.text("status") in setOf("idle", "ready", "awaiting_input")
+
+fun replyUnavailableText(node: JsonObject, providers: List<JsonObject>): String = "Available when Ready or Idle"
+
 fun canRestartNode(node: JsonObject, providers: List<JsonObject>): Boolean =
     node.text("status") == "error" && supportsResumeForNode(node, providers)
 

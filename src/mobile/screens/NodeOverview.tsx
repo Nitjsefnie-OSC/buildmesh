@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentNode, Provider, closeNode, isAuthError, listNodes, listProviders, renameNode, restartNode, sendNodeKeys } from "../api";
 import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, lifecycleNodePatch, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
-import { canRestartNode, canResumeNode } from "../nodeControls";
+import { acceptsReply, canRestartNode, canResumeNode } from "../nodeControls";
 import { StatusGlyph } from "../components/StatusGlyph";
 import { AppBar } from "../ui";
 import { useVisibilityPolling } from "../useVisibilityPolling";
@@ -176,8 +176,7 @@ export default function NodeOverview({
   // The HTTP input endpoint caps the entire encoded JSON body at 1 KiB.
   const seq = `${draft.trim()}\r`;
   const fits = new TextEncoder().encode(JSON.stringify({ seq })).length <= 1024;
-  const canReply =
-    !missing && (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input");
+  const canReply = !missing && acceptsReply(node);
   const request = nodeInputRequest(node);
   const showRestart = canRestartNode(node, providers);
   const showResume = canResumeNode(node, providers);
