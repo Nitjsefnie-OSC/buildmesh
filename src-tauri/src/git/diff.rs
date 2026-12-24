@@ -33,6 +33,7 @@ pub struct DiffEntry {
     /// libgit2's own binary verdict for either side of the delta.
     pub binary: bool,
     pub symlink: bool,
+    pub submodule: bool,
 }
 
 /// A resolved diff: the entries plus the working-tree root they are relative
@@ -228,7 +229,8 @@ pub fn diff_plan(
         } else {
             None
         };
-        let (old_content, new_content) = if delta_mode(&delta) == git2::FileMode::Commit {
+        let submodule = delta_mode(&delta) == git2::FileMode::Commit;
+        let (old_content, new_content) = if submodule {
             let (old, new) = patch_sides(&diff, idx);
             (old, Some(new))
         } else if matches!(status, "added" | "untracked") {
@@ -245,6 +247,7 @@ pub fn diff_plan(
             new_content,
             binary: delta.new_file().is_binary() || delta.old_file().is_binary(),
             symlink: delta_is_symlink(&delta),
+            submodule,
         });
     }
     Ok(DiffPlan { root, entries })

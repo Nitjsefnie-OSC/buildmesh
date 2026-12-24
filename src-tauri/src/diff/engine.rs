@@ -436,6 +436,7 @@ pub(super) fn diff_against_base_impl(
         let status = entry.status;
         let old_path = entry.old_path;
         let symlink = entry.symlink.then_some(true);
+        let submodule = entry.submodule.then_some(true);
         let old_content = entry.old_content;
         let old_bytes = old_content.len();
         let new_bytes = new_side.size();
@@ -449,6 +450,7 @@ pub(super) fn diff_against_base_impl(
                 old_bytes,
                 new_bytes,
                 symlink,
+                submodule,
                 ..Default::default()
             });
             continue;
@@ -464,6 +466,7 @@ pub(super) fn diff_against_base_impl(
                     old_bytes,
                     new_bytes,
                     symlink,
+                    submodule,
                     ..Default::default()
                 });
             } else {
@@ -475,6 +478,7 @@ pub(super) fn diff_against_base_impl(
                     old_bytes,
                     new_bytes,
                     symlink,
+                    submodule,
                     ..Default::default()
                 });
             }
@@ -492,6 +496,7 @@ pub(super) fn diff_against_base_impl(
                 old_bytes,
                 new_bytes: raw.as_ref().map(|b| b.len()).unwrap_or(new_bytes),
                 symlink,
+                submodule,
                 ..Default::default()
             });
             continue;
@@ -512,6 +517,7 @@ pub(super) fn diff_against_base_impl(
                 old_bytes,
                 new_bytes,
                 symlink,
+                submodule,
                 ..Default::default()
             });
             continue;
@@ -544,6 +550,7 @@ pub(super) fn diff_against_base_impl(
             deletions,
             binary: false,
             symlink,
+            submodule,
             large: false,
             old_bytes,
             new_bytes,

@@ -2109,7 +2109,7 @@ fn cards(result: Result<DiffResult, crate::diff::DiffError>) -> Vec<String> {
         .map(|file| {
             let json = serde_json::to_value(file).unwrap();
             let mut card = file.status.clone();
-            for flag in ["binary", "symlink", "large"] {
+            for flag in ["binary", "symlink", "submodule", "large"] {
                 if json.get(flag) == Some(&serde_json::Value::Bool(true)) {
                     card = format!("{card} {flag}");
                 }
@@ -2437,15 +2437,15 @@ fn a_changed_submodule_shows_the_lines_git_diff_prints() {
     record_submodule(&repo, "staged");
 
     let from_to = |from: git2::Oid, to: String| {
-        format!("modified -Subproject commit {from} +Subproject commit {to}")
+        format!("modified submodule -Subproject commit {from} +Subproject commit {to}")
     };
-    let gone = |id: git2::Oid| format!("deleted -Subproject commit {id}");
+    let gone = |id: git2::Oid| format!("deleted submodule -Subproject commit {id}");
     assert_cards_in_both_views(
         &tmp,
         &[
             (
                 "added",
-                &[format!("added +Subproject commit {added}").as_str()],
+                &[format!("added submodule +Subproject commit {added}").as_str()],
             ),
             ("committed", &[]),
             (
@@ -2526,5 +2526,5 @@ fn a_submodule_marked_as_binary_is_binary_in_the_list_and_in_the_card() {
         .map(|file| (file.path.as_str(), file.binary))
         .collect();
     assert_eq!(listed, [("vendor", true)]);
-    assert_cards_in_both_views(&tmp, &[("vendor", &["modified binary"])]);
+    assert_cards_in_both_views(&tmp, &[("vendor", &["modified binary submodule"])]);
 }
