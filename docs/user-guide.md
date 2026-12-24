@@ -2147,8 +2147,10 @@ or the command palette (search for "machine", "cpu" or "memory").
   measured at the 95th percentile of the machine's use, spare memory at the
   lowest available memory, and 10% of each is kept in reserve. A typical agent
   is the average of your agents' own busiest moments, and an agent counts its
-  builds, test runs and dev servers. The line under it says whether CPU or
-  memory runs out first.
+  builds, test runs and dev servers. A typical agent is never counted as less
+  than 0.05 cores and 64 MiB, and the count stops at 99. The line under the
+  answer says whether CPU or memory runs out first. The note after it is a
+  reminder: an agent that works harder than yours did needs more.
 - **CPU and Memory bars** split what is in use now: each Mesh in its own
   colour, Buildmesh itself, the WSL virtual machine (hatched, Windows only),
   and other apps. The empty part is free. CPU is counted in cores, so
@@ -2668,7 +2670,8 @@ Tapping an agent opens its detail screen, with current status, a **Right now**
 summary of what it is doing ([see what an agent is doing](#see-what-an-agent-is-doing)), base reference,
 **Review changes**, **Open terminal**, **Start review…**, and a reply field
 that stays at the bottom of the screen. Replies send text
-and Enter to an idle or waiting agent; delivery confirmation means the text
+and Enter to an agent whose status is **Ready**, **Idle** or **Needs attention**,
+or that asks for an answer or permission; delivery confirmation means the text
 reached the terminal, not that the agent completed the request. Inspect the
 agent's actual request before answering it. Longer replies belong in the
 terminal. Changes still supports file diffs and pull request creation. The

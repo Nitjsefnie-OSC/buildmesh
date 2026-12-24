@@ -671,8 +671,30 @@ describe('CircuitsProbeTab', () => {
     expect((await screen.findByTestId('run-state-26')).textContent).toBe('Stalled');
     expect((await screen.findByTestId('run-stuck-26')).textContent).toContain('7h 0m');
     // It is a standing problem, so the tab's status line reports it.
-    expect(screen.getByTestId('circuits-status').textContent).toContain('need attention');
+    expect(screen.getByTestId('circuits-status').textContent).toBe('1 needs attention · 1 active');
   });
+
+  it('counts two stalled runs in the plural', async () => {
+    const stuck = [26, 27].map((id): CircuitRunDetail => ({
+      ...RUN_RUNNING,
+      run: { ...RUN_RUNNING.run, id, updated_at: minutesAgo(7 * 60) },
+    }));
+    mockBackend({ runs: stuck });
+    openProbeDestination('circuits');
+
+    await screen.findByTestId('run-state-26');
+    expect(screen.getByTestId('circuits-status').textContent).toBe('2 need attention · 2 active');
+  });
+
+  it.each([[1, '1 needs attention'], [2, '2 need attention']])(
+    'reports %i outstanding run(s) outside the loaded ledger as "%s"',
+    async (outstandingAttention, status) => {
+      mockBackend({ runs: [RUN_DONE], outstandingAttention });
+      openProbeDestination('circuits');
+
+      await waitFor(() => expect(screen.getByTestId('circuits-status').textContent).toBe(status));
+    }
+  );
 
   it('flips a run to Stalled when it crosses the quiet window while the tab sits idle (issue #2831)', async () => {
     // Nothing sends an event when a run crosses the six-hour line, so the

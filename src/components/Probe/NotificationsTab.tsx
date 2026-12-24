@@ -3,7 +3,7 @@ import { useProbeResource } from '../../lib/probeResource';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { addToast, useToastStore } from '../../stores/toastStore';
 import { openBlockedCleanups, useBlockedCleanupStore } from '../../stores/blockedCleanupStore';
-import { agentInputSubject, isAgentInput, isMeshSyncFailure, isWorktreeCleanup, needsAttention,
+import { agentInputSubject, attentionCountLabel, isAgentInput, isMeshSyncFailure, isWorktreeCleanup, needsAttention,
   type AgentInputNotificationAction, type MeshSyncNotificationAction, type Notification, type SyncEvidence, type WorktreeNotificationAction } from '../../lib/notifications';
 import { formatError } from '../../lib/errorUtils';
 import { runMeshSync, SYNC_PROVIDER } from '../../lib/meshSyncFeedback';
@@ -170,7 +170,7 @@ export function NotificationsTab() {
 
   return <div className="notifications-tab flex-1 min-h-0 min-w-0 flex flex-col" data-testid="notifications-tab">
     <div className="notification-toolbar">
-      <span>{unread} unread <span aria-hidden="true">·</span> {attention.length} need attention</span>
+      <span>{unread} unread <span aria-hidden="true">·</span> {attentionCountLabel(attention.length)}</span>
       <button type="button" className="notification-link" disabled={!unread}
         onClick={() => useToastStore.getState().markAllNotificationsRead()}>Mark all read</button>
     </div>

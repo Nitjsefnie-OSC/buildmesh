@@ -10,6 +10,7 @@ import {
   capacity,
   formatAmount,
   formatBytes,
+  formatCoreNumber,
   formatCores,
   headroomCopy,
   statFor,
@@ -160,6 +161,7 @@ function HeadroomSummary({ load }: { load: MachineLoad }) {
         </span>
       </div>
       <p className="text-meta text-text-secondary break-words" title={copy.explain}>{copy.detail}</p>
+      {copy.assumption && <p className="text-meta text-text-secondary break-words">{copy.assumption}</p>}
     </section>
   );
 }
@@ -179,7 +181,7 @@ function UsageBar({ load, resource, meshIdentity }: {
   const machine = statFor(load.machine, resource);
   const segments = breakdownSegments(load, resource, meshIdentity);
   const label = resource === 'cpu' ? 'CPU' : 'Memory';
-  const used = resource === 'cpu' ? machine.now.toFixed(1) : formatBytes(machine.now);
+  const used = resource === 'cpu' ? formatCoreNumber(machine.now) : formatBytes(machine.now);
   const of = resource === 'cpu' ? `${total} cores` : formatBytes(total);
   const high = resource === 'cpu'
     ? `p95 ${formatCores(machine.p95)}`

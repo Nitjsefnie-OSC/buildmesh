@@ -101,6 +101,9 @@ export const NOTIFICATION_HISTORY_LIMIT = 100;
 export const needsAttention = (notice: Notification): boolean =>
   notice.action !== undefined && !notice.action.resolution;
 
+export const attentionCountLabel = (count: number): string =>
+  `${count} need${count === 1 ? 's' : ''} attention`;
+
 export function limitNotifications(notices: Notification[]): Notification[] {
   let activity = 0;
   return [...notices].sort((a, b) => b.createdAt - a.createdAt)

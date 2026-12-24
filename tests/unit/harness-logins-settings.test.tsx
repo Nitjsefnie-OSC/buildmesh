@@ -258,4 +258,14 @@ describe('usage per login', () => {
       { ...meter(), provider: 'minimax' },
     ])).toBe('2 providers tracked (3 meters)');
   });
+
+  it('leaves providers without usage tracking out of both counts', () => {
+    const untracked: ProviderMeters = { ...meter(), provider: 'freebuff', usageTracked: false, usage: null };
+    expect(usageCountLabel([meter(), { ...meter(), provider: 'minimax' }])).toBe('2 providers tracked');
+    expect(usageCountLabel([
+      meter({ id: 'default', label: 'Default' }), meter({ id: 'work', label: 'Work' }), untracked,
+    ])).toBe('1 provider tracked (2 meters)');
+    expect(usageCountLabel([meter(), untracked])).toBe('1 provider tracked');
+    expect(usageCountLabel([untracked])).toBe('0 providers tracked');
+  });
 });

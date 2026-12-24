@@ -337,7 +337,7 @@ follow. `Create pull request` is Android-only on node detail; the browser's
 node pull request panel is read-only. The reply composer is pinned under the
 scrolling page with one accent-filled **Send reply** button; when the agent is
 busy or the screen is not accepting a reply, the composer stays visible and
-disabled with the copy "Available when idle or waiting". Each enumerated answer is an outlined button that fills that composer
+disabled with the copy "Available when Ready or Idle". Each enumerated answer is an outlined button that fills that composer
 and saves the draft without sending anything; Send reply remains the only
 keystroke delivery.
 

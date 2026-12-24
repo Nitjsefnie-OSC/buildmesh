@@ -58,9 +58,11 @@ export function MeshCreateSettings({
   const worktreeNote =
     canCutWorktrees === null
       ? 'Choose a folder to see whether agents can work in isolated worktrees.'
-      : canCutWorktrees
-        ? 'Each agent gets its own checkout of this repository. Your folder is not modified.'
-        : 'This folder has no Git repository to cut worktrees from, so agents will work directly in it.';
+      : !canCutWorktrees
+        ? 'This folder has no Git repository to cut worktrees from, so agents will work directly in it. Buildmesh also adds .claude/settings.local.json to it.'
+        : useWorktree
+          ? 'Each agent gets its own checkout of this repository. In the project folder, Buildmesh adds .claude/settings.local.json and, by default, a .worktrees folder for the checkouts.'
+          : 'Agents work directly in the project folder. Buildmesh also adds .claude/settings.local.json to it.';
 
   return (
     <div className="mb-4 space-y-3" data-testid="mesh-create-settings">
