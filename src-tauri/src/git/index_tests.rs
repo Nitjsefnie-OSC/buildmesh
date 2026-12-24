@@ -165,6 +165,111 @@ fn revert_path_leaves_other_files_that_match_the_name_as_a_pattern() {
     assert_eq!(content("ab.txt"), "two\n");
 }
 
+#[cfg(unix)]
+const NAMES_WITH_SPECIAL_CHARACTERS: [&str; 9] = [
+    "a\\b.txt",
+    "\\a.txt",
+    "d\\e/f.txt",
+    "a\\*.txt",
+    "a\\ b.txt",
+    "a[b].txt",
+    "!a.txt",
+    "#a.txt",
+    "a.txt ",
+];
+
+#[cfg(unix)]
+const LOOKALIKE_NAMES: [&str; 5] = ["ab.txt", "a.txt", "de/f.txt", "a*.txt", "a b.txt"];
+
+#[cfg(unix)]
+fn repo_with_edited_lookalikes() -> (TestDir, String) {
+    let dir = TestDir::new("git_index_lookalikes");
+    let files: Vec<_> = NAMES_WITH_SPECIAL_CHARACTERS
+        .iter()
+        .chain(&LOOKALIKE_NAMES)
+        .map(|name| (*name, "one\n"))
+        .collect();
+    init_repo_with_commit(dir.path(), &files);
+    for (name, _) in &files {
+        fs::write(dir.path().join(name), "two\n").expect("edit");
+    }
+    let path = dir.path().to_string_lossy().into_owned();
+    (dir, path)
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_path_changes_the_index_entry_of_the_named_file_only() {
+    let edited = git2::Oid::hash_object(git2::ObjectType::Blob, b"two\n").expect("hash");
+    for name in NAMES_WITH_SPECIAL_CHARACTERS {
+        let (dir, path) = repo_with_edited_lookalikes();
+        let expected: Vec<_> = index_entries(dir.path())
+            .into_iter()
+            .map(|(other, id)| {
+                let id = if other == name { edited } else { id };
+                (other, id)
+            })
+            .collect();
+
+        stage_path(&path, name).expect("stage");
+
+        assert_eq!(
+            index_entries(dir.path()),
+            expected,
+            "index after staging {name:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn revert_path_restores_the_named_file_only() {
+    for name in NAMES_WITH_SPECIAL_CHARACTERS {
+        let (dir, path) = repo_with_edited_lookalikes();
+        let committed = index_entries(dir.path());
+        for (other, _) in &committed {
+            stage_path(&path, other).expect("stage the edit");
+        }
+        let staged = index_entries(dir.path());
+
+        revert_path(&path, name).expect("revert");
+
+        for (other, _) in &committed {
+            let content = if other == name { "one\n" } else { "two\n" };
+            assert_eq!(
+                text(dir.path(), other).as_deref(),
+                Some(content),
+                "{other:?} after reverting {name:?}"
+            );
+        }
+        let expected: Vec<_> = committed
+            .into_iter()
+            .zip(staged)
+            .map(|(old, new)| if old.0 == name { old } else { new })
+            .collect();
+        assert_eq!(
+            index_entries(dir.path()),
+            expected,
+            "index after reverting {name:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn revert_path_restores_a_file_with_a_backslash_that_a_symlink_replaced() {
+    let dir = TestDir::new("git_index_backslash_link");
+    init_repo_with_commit(dir.path(), &[("a\\b.txt", "one\n")]);
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::remove_file(dir.path().join("a\\b.txt")).expect("remove");
+    std::os::unix::fs::symlink("nowhere", dir.path().join("a\\b.txt")).expect("link");
+
+    revert_path(&path, "a\\b.txt").expect("revert");
+
+    assert_eq!(text(dir.path(), "a\\b.txt").as_deref(), Some("one\n"));
+    assert!(!repo_is_dirty(dir.path()), "git status must be clean");
+}
+
 #[test]
 fn revert_path_reports_a_staged_file_it_could_not_unstage() {
     let (dir, path) = repo_with_commit();
@@ -284,6 +389,37 @@ fn index_entries(root: &Path) -> Vec<(String, git2::Oid)> {
         .collect()
 }
 
+fn index_names(root: &Path) -> Vec<String> {
+    index_entries(root)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+#[test]
+fn stage_path_of_a_renamed_file_stages_the_removal_of_the_old_one() {
+    let (dir, path) = repo_with_renamed_file(false);
+
+    stage_path(&path, "new.txt").expect("stage");
+
+    assert_eq!(index_names(dir.path()), ["f.txt", "new.txt"]);
+    assert_eq!(text(dir.path(), "f.txt").as_deref(), Some("one\n"));
+    assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(text(dir.path(), "src/old.txt"), None);
+}
+
+#[test]
+fn stage_path_of_an_untracked_file_leaves_a_similar_deleted_file_in_the_index() {
+    let dir = TestDir::new("git_index_untracked");
+    init_repo_with_commit(dir.path(), &[("old.txt", TEN_LINES)]);
+    let path = dir.path().to_string_lossy().into_owned();
+    fs::rename(dir.path().join("old.txt"), dir.path().join("new.txt")).expect("rename");
+
+    stage_path(&path, "new.txt").expect("stage");
+
+    assert_eq!(index_names(dir.path()), ["new.txt", "old.txt"]);
+}
+
 fn assert_rename_undone(root: &Path) {
     assert_eq!(text(root, "src/old.txt").as_deref(), Some(TEN_LINES));
     assert_eq!(text(root, "new.txt"), None);
@@ -378,20 +514,19 @@ fn revert_path_keeps_a_symlink_that_stands_for_the_folder_of_the_old_file() {
 
 #[cfg(unix)]
 #[test]
-fn revert_path_keeps_the_new_file_when_the_old_name_holds_a_backslash() {
+fn revert_path_brings_back_an_old_file_whose_name_holds_a_backslash() {
     let dir = TestDir::new("git_index_backslash");
     init_repo_with_commit(dir.path(), &[("a\\b.txt", TEN_LINES)]);
     let path = dir.path().to_string_lossy().into_owned();
     fs::rename(dir.path().join("a\\b.txt"), dir.path().join("new.txt")).expect("rename");
     stage_path(&path, "a\\b.txt").expect("stage the old side");
     stage_path(&path, "new.txt").expect("stage the new side");
-    let before = index_entries(dir.path());
 
-    let result = revert_path(&path, "new.txt");
+    revert_path(&path, "new.txt").expect("revert");
 
-    assert!(result.is_err(), "the old file is not back");
-    assert_eq!(text(dir.path(), "new.txt").as_deref(), Some(TEN_LINES));
-    assert_eq!(index_entries(dir.path()), before);
+    assert_eq!(text(dir.path(), "a\\b.txt").as_deref(), Some(TEN_LINES));
+    assert_eq!(text(dir.path(), "new.txt"), None);
+    assert!(!repo_is_dirty(dir.path()), "git status must be clean");
 }
 
 #[test]
