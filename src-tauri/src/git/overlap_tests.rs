@@ -95,6 +95,81 @@ fn report_lists_only_files_changed_by_more_than_one_node_with_their_nodes() {
     assert!(status_c.error.is_none());
 }
 
+#[cfg(unix)]
+#[test]
+fn report_does_not_overlap_an_agent_with_itself_when_a_symlink_replaced_a_file() {
+    let td = TestDir::new("overlap_symlink_alone");
+    let root = td.path().join("repo");
+    let (repo, initial) = base_repo(
+        &root,
+        &[
+            ("README.md", "readme\n"),
+            ("notes.txt", "one\ntwo\nthree\n"),
+            ("other.txt", "base\n"),
+        ],
+    );
+    let node_a = add_worktree(&repo, &td, "node-a", initial);
+    let node_b = add_worktree(&repo, &td, "node-b", initial);
+
+    fs::remove_file(node_b.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink("README.md", node_b.join("notes.txt")).unwrap();
+    fs::write(node_a.join("other.txt"), "node-a\n").unwrap();
+
+    let report = compute_report(
+        7,
+        &path_string(&root),
+        "origin/main",
+        &[input(2, "node-b", &node_b), input(1, "node-a", &node_a)],
+    )
+    .unwrap();
+
+    assert!(report.files.is_empty());
+    assert!(report.pairs.is_empty());
+    let status_a = report.nodes.iter().find(|node| node.node_id == 1).unwrap();
+    let status_b = report.nodes.iter().find(|node| node.node_id == 2).unwrap();
+    assert!(!status_a.overlaps);
+    assert!(!status_b.overlaps);
+    assert_eq!(status_b.changed_files, 2);
+    assert_eq!(status_b.listed_files, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn report_lists_an_agent_once_for_a_shared_file_it_replaced_with_a_symlink() {
+    let td = TestDir::new("overlap_symlink_shared");
+    let root = td.path().join("repo");
+    let (repo, initial) = base_repo(
+        &root,
+        &[
+            ("README.md", "readme\n"),
+            ("notes.txt", "one\ntwo\nthree\n"),
+        ],
+    );
+    let node_a = add_worktree(&repo, &td, "node-a", initial);
+    let node_b = add_worktree(&repo, &td, "node-b", initial);
+
+    fs::remove_file(node_b.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink("README.md", node_b.join("notes.txt")).unwrap();
+    fs::write(node_a.join("notes.txt"), "one\ntwo\na\n").unwrap();
+
+    let report = compute_report(
+        7,
+        &path_string(&root),
+        "origin/main",
+        &[input(2, "node-b", &node_b), input(1, "node-a", &node_a)],
+    )
+    .unwrap();
+
+    assert_eq!(report.files.len(), 1);
+    assert_eq!(report.files[0].path, "notes.txt");
+    assert_eq!(report.files[0].node_ids, vec![2, 1]);
+    assert_eq!(report.pairs.len(), 1);
+    assert_eq!(report.pairs[0].node_a_id, 1);
+    assert_eq!(report.pairs[0].node_b_id, 2);
+    assert_eq!(report.pairs[0].shared_paths, vec!["notes.txt".to_string()]);
+    assert!(report.nodes.iter().all(|node| node.overlaps));
+}
+
 #[test]
 fn report_marks_stale_base_and_conflict_with_current_base_ref() {
     let td = TestDir::new("overlap_stale_conflict");
