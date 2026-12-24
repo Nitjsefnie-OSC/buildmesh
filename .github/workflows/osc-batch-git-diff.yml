@@ -30,7 +30,7 @@ on:
         description: 'cargo test filters, space separated: the module paths whose lib tests judge the mutants'
         required: false
         type: string
-        default: 'git:: diff:: commands::git'
+        default: 'git:: diff:: commands::git http::routes::git'
 
 permissions:
   contents: read
