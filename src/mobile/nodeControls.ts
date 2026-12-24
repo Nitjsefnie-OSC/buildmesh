@@ -31,15 +31,33 @@ export function supportsResumeForNode(
   return providerForNode(node, providers)?.capabilities?.supports_resume === true;
 }
 
-export function acceptsReply(node: Pick<AgentNode, "status">): boolean {
-  return node.status === "ready" || node.status === "idle" || node.status === "awaiting_input";
+export function processHasEnded(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
+  return (
+    node.status === "idle" &&
+    node.lifecycle?.status === "idle" &&
+    (node.lifecycle.kind === "session_exited" || node.lifecycle.kind === "process_idle")
+  );
+}
+
+export function acceptsReply(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
+  return (
+    (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input") &&
+    !processHasEnded(node)
+  );
+}
+
+function hasCapturedSession(node: Pick<AgentNode, "cli_session_id">): boolean {
+  return Boolean(node.cli_session_id?.trim());
 }
 
 export function canRestartNode(
-  node: Pick<AgentNode, "provider" | "launch_configuration" | "status">,
+  node: Pick<AgentNode, "provider" | "launch_configuration" | "status" | "cli_session_id">,
   providers: readonly Provider[] | undefined,
 ): boolean {
-  return node.status === "error" && supportsResumeForNode(node, providers);
+  return (
+    (node.status === "error" || (node.status === "idle" && !hasCapturedSession(node))) &&
+    supportsResumeForNode(node, providers)
+  );
 }
 
 export function canResumeNode(
@@ -47,8 +65,17 @@ export function canResumeNode(
   providers: readonly Provider[] | undefined,
 ): boolean {
   return (
-    node.status === "suspended" &&
-    Boolean(node.cli_session_id?.trim()) &&
+    (node.status === "suspended" || node.status === "idle") &&
+    hasCapturedSession(node) &&
     supportsResumeForNode(node, providers)
   );
+}
+
+export function endedReplyText(
+  node: Pick<AgentNode, "provider" | "launch_configuration" | "status" | "cli_session_id">,
+  providers: readonly Provider[] | undefined,
+): string {
+  if (canResumeNode(node, providers)) return "Resume the agent to reply";
+  if (canRestartNode(node, providers)) return "Restart the agent to reply";
+  return "Start it on the desktop";
 }
