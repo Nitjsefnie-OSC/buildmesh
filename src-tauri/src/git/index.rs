@@ -55,6 +55,13 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
 
     let mut index = repo.index().map_err(|e| e.to_string())?;
     if on_disk(&abs).is_some() {
+        if !is_in_head(&repo, rel) {
+            if let Some(old_path) = renamed_from(&repo, rel)? {
+                index.remove_path(&old_path).map_err(|e| {
+                    format!("failed to stage deletion of {}: {}", old_path.display(), e)
+                })?;
+            }
+        }
         index
             .add_path(rel)
             .map_err(|e| format!("failed to stage {}: {}", file_path, e))?;
