@@ -358,6 +358,24 @@ describe('Diff view toggle (issue #1374)', () => {
     await waitFor(() => expect(toastSpy.mock.calls).toEqual([['Review', message, 'success']]));
   });
 
+  it('names both files after a renamed file is reverted', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'revert_file') return Promise.resolve('src/old.ts');
+      if (cmd === 'diff_node_file_against_base') return Promise.resolve(DIFF);
+      if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(CHANGED_FILES));
+      return Promise.resolve({});
+    });
+    const toastSpy = vi.fn();
+    useToastStore.setState({ toasts: [], addToast: toastSpy });
+    render(<CenterDiffOverlay diff={BASE_CTX} />);
+    await screen.findByTestId('diff-quick-actions');
+    fireEvent.click(screen.getByRole('button', { name: 'Revert File' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(toastSpy.mock.calls).toEqual([
+      ['Review', 'Reverted src/app.ts to HEAD and restored src/old.ts', 'success'],
+    ]));
+  });
+
   it('revert_file failure surfaces as a toast and confirms nothing', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'revert_file') return Promise.reject('boom: index locked');

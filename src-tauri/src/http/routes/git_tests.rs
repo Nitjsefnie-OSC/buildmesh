@@ -110,3 +110,65 @@ async fn a_failed_mesh_read_is_unavailable_rather_than_a_server_error() {
     assert_eq!(response.status_code(), 503);
     assert!(json(&response)["error"].is_string());
 }
+
+fn diff_request(agent_id: i64, path: &str) -> ParsedRequest {
+    ParsedRequest::test_get(&format!("/api/agents/{agent_id}/diff?path={path}"))
+        .with_ids(Some(agent_id), None)
+}
+
+#[tokio::test]
+async fn a_nested_repository_opens_under_the_path_the_list_gives_it() {
+    let _db = db::test_support::isolated();
+    let dir = crate::env::test_helpers::TestDir::new("route-nested-repository");
+    crate::env::test_helpers::init_repo_with_commit(dir.path(), &[("f.txt", "one\n")]);
+    crate::env::test_helpers::init_repo_with_commit(
+        &dir.path().join("nested"),
+        &[("inside.txt", "one\n")],
+    );
+    let root = dir.path().to_str().unwrap();
+    let mesh = db::create_mesh("route-nested-repository", root).unwrap();
+    let node = db::create_agent_node(db::NewAgentNode {
+        mesh_id: mesh.id,
+        name: "agent-1",
+        path: root,
+        branch: "main",
+        env: crate::models::EnvType::Windows,
+        provider: "claude",
+        worktree_name: None,
+        source_issue: None,
+        source_pr: None,
+        source_pr_pinned_sha: None,
+        use_worktree: false,
+        head_repo_owner: None,
+        head_repo_clone_url: None,
+        worktree_path: None,
+        spawn_configuration: None,
+    })
+    .unwrap();
+
+    let response = diff(&diff_request(node.id, "nested%2F")).await;
+
+    assert_eq!(response.status_code(), 200);
+    let body = json(&response);
+    let files = body["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{body}");
+    assert_eq!(files[0]["status"], "untracked");
+}
+
+#[tokio::test]
+async fn a_diff_path_that_climbs_or_has_an_empty_part_is_refused_before_the_agent_is_read() {
+    let _db = db::test_support::isolated();
+
+    for path in [
+        "..%2Fx",
+        "a%2F%2Fb",
+        "nested%2F%2F",
+        "%2F",
+        "..%5Cx",
+        "a%5C%5Cb",
+    ] {
+        let response = diff(&diff_request(4242, path)).await;
+
+        assert_eq!(response.status_code(), 400, "{path}");
+    }
+}

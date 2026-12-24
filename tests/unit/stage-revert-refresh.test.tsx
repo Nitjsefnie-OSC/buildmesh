@@ -18,6 +18,7 @@ import { seedAgentNodes } from './helpers/seedAgentNodes';
 
 const ROOT = '/repo';
 const MESH = { id: 1, name: 'demo', path: ROOT, base_ref: 'origin/main' } as Mesh;
+const TWIN = { ...MESH, id: 2, name: 'twin' } as Mesh;
 const NODE = { id: 7, mesh_id: 1, name: 'agent', path: ROOT, use_worktree: false, status: 'running' } as AgentNode;
 const DIFF: DiffContext = {
   view: 'file', filePath: 'new.md', rootPath: ROOT, nodeId: NODE.id, meshId: MESH.id, source: 'head',
@@ -29,11 +30,11 @@ let failure: string | null = null;
 const reads = (command: string) =>
   vi.mocked(invoke).mock.calls.filter(([name]) => name === command).length;
 
-function Header() {
+function Header({ mesh = MESH }: { mesh?: Mesh }) {
   const { summary } = useGitSummary(ROOT);
-  const { health } = useMeshHealth(MESH.id, ROOT);
+  const { health } = useMeshHealth(mesh.id, ROOT);
   return (
-    <div data-testid="header">
+    <div data-testid={mesh === MESH ? 'header' : mesh.name}>
       {summary ? `${summary.total} changed` : 'no changes'}, {health?.is_dirty ? 'dirty' : 'clean'}
     </div>
   );
@@ -78,7 +79,9 @@ describe('Stage and Revert reload every view of the file without a watcher event
     status = 'untracked';
     failure = null;
     resetPathInvalidatedCacheForTests();
-    useMeshStore.setState({ meshes: [MESH], meshesById: new Map([[MESH.id, MESH]]), selectedMeshId: MESH.id });
+    useMeshStore.setState({
+      meshes: [MESH, TWIN], meshesById: new Map([[MESH.id, MESH], [TWIN.id, TWIN]]), selectedMeshId: MESH.id,
+    });
     seedAgentNodes([NODE], NODE.id);
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation(async (command: string) => {
@@ -92,7 +95,9 @@ describe('Stage and Revert reload every view of the file without a watcher event
         case 'get_mesh_git_state_batch':
           return {
             branch_statuses: [],
-            mesh_healths: [{ mesh_id: MESH.id, health: { is_dirty: status !== null }, error: null }],
+            mesh_healths: [MESH, TWIN].map(({ id }) => ({
+              mesh_id: id, health: { is_dirty: status !== null }, error: null,
+            })),
           };
         case 'list_directory':
           return { name: 'repo', path: ROOT, is_dir: true, children: [
@@ -154,6 +159,23 @@ describe('Stage and Revert reload every view of the file without a watcher event
     render(agentChanges);
 
     await waitFor(() => expect(letterIn('agent-changes')).toBe('A'));
+  });
+
+  it('shows every Mesh on the path as clean when it comes back on screen after a revert', async () => {
+    const cards = <><Header /><Header mesh={TWIN} /></>;
+    const states = () => ['header', 'twin'].map((id) => screen.getByTestId(id).textContent);
+    const { unmount } = render(cards);
+    await waitFor(() => expect(states()).toEqual(['1 changed, dirty', '1 changed, dirty']));
+    unmount();
+    const overlay = render(<CenterDiffOverlay diff={DIFF} />);
+    await screen.findByRole('button', { name: 'Revert File' });
+    await revert();
+    await waitFor(() => expect(status).toBeNull());
+    overlay.unmount();
+
+    render(cards);
+
+    await waitFor(() => expect(states()).toEqual(['no changes, clean', 'no changes, clean']));
   });
 
   it.each([['Stage File', 'stage_file'], ['Revert File', 'revert_file']])(
