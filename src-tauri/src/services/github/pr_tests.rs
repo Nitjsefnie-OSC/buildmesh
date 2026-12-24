@@ -900,6 +900,16 @@ fn repo_info_parses_github_origin_ssh() {
 }
 
 #[test]
+fn repo_info_parses_github_origin_ssh_url() {
+    let (_guard, path) = init_repo_with_origin("ssh://git@github.com/alondero/buildmesh.git");
+    let info = repo_info(&path).expect("repo_info");
+    assert_eq!(
+        info.owner_repo,
+        Some(("alondero".to_string(), "buildmesh".to_string()))
+    );
+}
+
+#[test]
 fn repo_info_returns_none_owner_repo_for_non_github_origin() {
     let (_guard, path) = init_repo_with_origin("https://gitlab.com/alondero/buildmesh.git");
     let info = repo_info(&path).expect("repo_info");
@@ -1019,6 +1029,16 @@ fn github_url_for_path_https_origin() {
 #[test]
 fn github_url_for_path_ssh_origin() {
     let (_guard, path) = init_repo_with_origin("git@github.com:alondero/buildmesh.git");
+    let url = github_url_for_path(&path).expect("github_url_for_path should succeed");
+    assert_eq!(
+        url,
+        Some("https://github.com/alondero/buildmesh".to_string())
+    );
+}
+
+#[test]
+fn github_url_for_path_ssh_url_origin() {
+    let (_guard, path) = init_repo_with_origin("ssh://git@github.com/alondero/buildmesh.git");
     let url = github_url_for_path(&path).expect("github_url_for_path should succeed");
     assert_eq!(
         url,
