@@ -238,7 +238,10 @@ fn stage_and_revert_refuse_a_symlink_that_leaves_the_repository() {
     let outside = TestDir::new("git_index_outside");
     std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).expect("link");
 
-    for result in [stage_path(&path, "link"), revert_path(&path, "link")] {
+    for result in [
+        stage_path(&path, "link"),
+        revert_path(&path, "link").map(drop),
+    ] {
         assert!(result
             .expect_err("must refuse")
             .contains("escapes repository"));
@@ -440,4 +443,18 @@ fn revert_path_of_a_new_file_brings_no_deleted_file_back() {
 
     assert_eq!(text(dir.path(), "new.txt"), None);
     assert_eq!(text(dir.path(), "f.txt"), None);
+}
+
+#[test]
+fn revert_path_names_the_file_it_brought_back() {
+    let (dir, path) = repo_with_renamed_file(true);
+    fs::write(dir.path().join("f.txt"), "two\n").expect("write");
+    fs::write(dir.path().join("loose.txt"), "x\n").expect("write");
+
+    assert_eq!(revert_path(&path, "loose.txt"), Ok(None));
+    assert_eq!(
+        revert_path(&path, "new.txt"),
+        Ok(Some("src/old.txt".to_string()))
+    );
+    assert_eq!(revert_path(&path, "f.txt"), Ok(None));
 }

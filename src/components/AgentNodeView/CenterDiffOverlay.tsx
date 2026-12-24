@@ -361,10 +361,14 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     if (!path) return;
     setRevertConfirmFilePath(null);
     revertFile(diff.rootPath, path)
-      .then(() => {
+      .then((restored) => {
         setDrawerVersion((v) => v + 1);
         invalidateWorktreeChanges(diff.rootPath);
-        addToast('Review', `Reverted ${path} to HEAD`, 'success');
+        addToast(
+          'Review',
+          `Reverted ${path} to HEAD${restored ? ` and restored ${restored}` : ''}`,
+          'success',
+        );
       })
       .catch((e) => {
         addToast(
