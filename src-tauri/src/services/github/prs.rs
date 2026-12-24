@@ -603,7 +603,7 @@ impl GitHubClient {
             super::pagination::DEFAULT_PER_PAGE
         ));
         self.get_all_pages(&url, &Default::default(), |file: &PrFile| {
-            file.filename.clone()
+            (file.filename.clone(), file.status == "removed")
         })
     }
 

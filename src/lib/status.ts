@@ -395,7 +395,7 @@ export function fileDiffStatusMeta(status: string): FileDiffStatusMeta {
   const key: FileDiffStatus =
     raw === 'a' || raw === 'added'
       ? 'added'
-      : raw === 'd' || raw === 'deleted'
+      : raw === 'd' || raw === 'deleted' || raw === 'removed'
       ? 'deleted'
       : raw === 'r' || raw === 'renamed'
       ? 'renamed'
