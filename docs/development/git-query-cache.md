@@ -140,9 +140,9 @@ about a file, and staging in a linked worktree sends no `GIT_CHANGED`: the index
 of such a worktree lies outside the folder the watcher observes. After either
 one succeeds, the overlay calls `invalidateWorktreeChanges(gitPath)`
 (`src/hooks/invalidateWorktreeChanges.ts`). It drops the cached working-tree
-status, the Node Change Set of every node on that path and the repository
-summary, and refetches those that are on screen. When the path is the Mesh root,
-it also refetches Mesh health.
+status, the Node Change Set of every node on that path, the repository summary
+and the health of every Mesh whose root is that path, and refetches those that
+are on screen.
 `notifyByPath` also reaches the overlay's own subscription, once per client, so
 the overlay folds those calls into one reload of the open diff. Branch status
 and the open PR do not depend on the index or on uncommitted edits. The overlap
