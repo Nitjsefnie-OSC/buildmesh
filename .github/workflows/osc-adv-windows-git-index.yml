@@ -11,7 +11,8 @@
 # Windows (platform-smoke runs only two named Windows contracts, on push/dispatch).
 # Steps 1-5 are platform-smoke's Windows setup, verbatim (one-leg os matrix so its
 # matrix.os expressions read as upstream's); then cargo test --lib git::index
-# in src-tauri, and a step that fails when zero tests ran.
+# in src-tauri, with core.autocrlf off because the tests compare LF content, and a
+# step that fails when zero tests ran.
 name: OSC adv Windows Rust git_index
 
 on:
@@ -70,6 +71,9 @@ jobs:
         cache-targets: ${{ matrix.os == 'windows-latest' }}
     - name: Install frontend dependencies
       uses: ./.github/actions/install-frontend-deps
+    - name: Keep LF line endings in the tests' own repositories
+      shell: bash
+      run: git config --global core.autocrlf false
     - name: Run the git::index Rust tests
       shell: bash
       working-directory: src-tauri
