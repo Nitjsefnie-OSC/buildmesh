@@ -392,6 +392,13 @@ pub fn diff_against_base_with_options(
     )
 }
 
+pub(crate) fn repo_relative_path(path: &str) -> Option<&str> {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    path.split(['/', '\\'])
+        .all(|seg| seg != ".." && !seg.is_empty())
+        .then_some(path)
+}
+
 ///
 /// The production read is the lean `LinesOnly` path. The test-only `Sides`
 /// variant pins the legacy whole-hunk representation for the payload/work
@@ -406,18 +413,13 @@ pub(super) fn diff_against_base_impl(
     max_combined_lines: usize,
     include_large: bool,
 ) -> Result<DiffResult, DiffError> {
-    let only = only.map(|path| path.strip_suffix('/').unwrap_or(path));
     // Reject path traversal at the core so every caller inherits it — the
     // desktop IPC path and the mobile /diff route both land here. The HTTP
     // route keeps its own check to answer with a 400 before we ever open
     // the repo.
-    if let Some(p) = only {
-        if p.split(['/', '\\'])
-            .any(|seg| seg == ".." || seg.is_empty())
-        {
-            return Err(DiffError::InvalidPath);
-        }
-    }
+    let only = only
+        .map(|path| repo_relative_path(path).ok_or(DiffError::InvalidPath))
+        .transpose()?;
     let host = to_host_path(repo_path);
     let plan = crate::git::diff::diff_plan(&host, &baseline.into(), only)
         .map_err(|e| DiffError::Git(e.to_string()))?;

@@ -165,10 +165,7 @@ pub async fn diff(req: &ParsedRequest) -> Response {
     // Defense against a request like `?path=../../etc/passwd` — the diff
     // command lives inside the agent's worktree, but any caller using a
     // relative-up path could break out. Reject path traversal.
-    if file_path
-        .split(['/', '\\'])
-        .any(|seg| seg == ".." || seg.is_empty())
-    {
+    if crate::diff::engine::repo_relative_path(&file_path).is_none() {
         return Response::json_error("400 Bad Request", "Invalid path");
     }
     if let Err(response) = require_agent(agent_id) {

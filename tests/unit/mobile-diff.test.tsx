@@ -123,6 +123,17 @@ describe("DiffScreen", () => {
     expect(screen.getByTestId("diff-body").textContent).toContain("const b = 2;");
   });
 
+  it("asks for a nested repository under the path the list gives it", async () => {
+    stubDiff({ files: [fileDiff({ path: "nested/", status: "untracked" })] });
+
+    render(<DiffScreen node={node} filePath="nested/" onBack={() => {}} />);
+
+    await waitFor(() => expect(screen.getByTestId("diff-empty")).toBeTruthy());
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      `/api/agents/${node.id}/diff?path=nested%2F`,
+    ]);
+  });
+
   it("shows the empty note when the file matches HEAD", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     stubDiff({ files: [] });
