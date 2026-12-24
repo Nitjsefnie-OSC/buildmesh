@@ -37,10 +37,16 @@ describe('fileDiffStatusMeta (canonical, lib/status.ts)', () => {
     expect(fileDiffStatusMeta('u')).toEqual(fileDiffStatusMeta('untracked'));
   });
 
+  it("reads GitHub's word for a deleted file as deleted", () => {
+    expect(fileDiffStatusMeta('removed')).toEqual(fileDiffStatusMeta('deleted'));
+  });
+
   it('falls back to "modified" for unknown statuses (open-set vocabulary)', () => {
     // The generated `FileDiff.status` is a wider `string`; the function
     // accepts anything and tints it amber rather than rendering blank.
     expect(fileDiffStatusMeta('copied')).toEqual(fileDiffStatusMeta('modified'));
+    expect(fileDiffStatusMeta('changed')).toEqual(fileDiffStatusMeta('modified'));
+    expect(fileDiffStatusMeta('unchanged')).toEqual(fileDiffStatusMeta('modified'));
     expect(fileDiffStatusMeta('')).toEqual(fileDiffStatusMeta('modified'));
   });
 });

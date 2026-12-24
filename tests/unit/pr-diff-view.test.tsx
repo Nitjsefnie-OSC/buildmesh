@@ -87,6 +87,25 @@ const FILES = [
   },
 ];
 
+const REPLACED_BY_SYMLINK = [
+  {
+    filename: 'CLAUDE.md',
+    status: 'removed',
+    additions: 0,
+    deletions: 1,
+    patch: '@@ -1 +0,0 @@\n-old instructions\n',
+    previous_filename: null,
+  },
+  {
+    filename: 'CLAUDE.md',
+    status: 'added',
+    additions: 1,
+    deletions: 0,
+    patch: '@@ -0,0 +1 @@\n+AGENTS.md\n',
+    previous_filename: null,
+  },
+];
+
 const LIST_CTX: DiffContext = {
   view: 'pr-list',
   nodeId: null,
@@ -101,9 +120,9 @@ const FILE_CTX: DiffContext = {
   filePath: 'src/modified.ts',
 };
 
-function mockBackend() {
+function mockBackend(files: typeof FILES = FILES) {
   vi.mocked(invoke).mockImplementation((cmd: string) => {
-    if (cmd === 'get_pr_files') return Promise.resolve(feed(FILES));
+    if (cmd === 'get_pr_files') return Promise.resolve(feed(files));
     return Promise.resolve({});
   });
 }
@@ -146,6 +165,42 @@ describe('PrDiffView (#421)', () => {
     // prominent path and the OLD name (`previous_filename`) as the dimmed
     // "â†’ old-name.ts" suffix — matching what github.com shows.
     expect(screen.getByRole('button', { name: /src\/new-name\.ts/ })).toBeTruthy();
+  });
+
+  it('marks a file the pull request deletes as deleted', async () => {
+    mockBackend([{ ...FILES[0], filename: 'src/gone.ts', status: 'removed' }]);
+    render(<CenterDiffOverlay diff={LIST_CTX} />);
+
+    const row = await screen.findByRole('button', { name: /src\/gone\.ts/ });
+    const badge = row.querySelector('span');
+    expect(badge?.textContent).toBe('D');
+    expect(badge?.title).toBe('Deleted');
+    expect(badge?.className).toContain('text-accent-red');
+  });
+
+  it('lists both halves of a file replaced by a symlink', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockBackend(REPLACED_BY_SYMLINK);
+    render(<CenterDiffOverlay diff={LIST_CTX} />);
+
+    const rows = await screen.findAllByRole('button', { name: /CLAUDE\.md/ });
+    expect(rows.map((row) => row.textContent)).toEqual(['DCLAUDE.md-1', 'ACLAUDE.md+1']);
+    expect(screen.getByText(/in PR #421$/).textContent).toBe('1 file in PR #421');
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it.each([0, 1])('opens both patches of a file replaced by a symlink from row %i', async (index) => {
+    mockBackend(REPLACED_BY_SYMLINK);
+    const { rerender } = render(<CenterDiffOverlay diff={LIST_CTX} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /CLAUDE\.md/ }))[index]);
+
+    const opened = useUIStore.getState().activeDiffFile;
+    expect(opened).toEqual({ ...LIST_CTX, view: 'pr-file', filePath: 'CLAUDE.md' });
+    rerender(<CenterDiffOverlay diff={opened as DiffContext} />);
+
+    expect(await screen.findByText('old instructions')).toBeTruthy();
+    expect(screen.queryByText('AGENTS.md')).toBeTruthy();
   });
 
   it('clicking a file in the list switches the overlay to that file\'s diff', async () => {

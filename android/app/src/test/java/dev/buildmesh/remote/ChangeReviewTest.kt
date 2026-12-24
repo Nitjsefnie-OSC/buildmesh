@@ -71,6 +71,14 @@ class ChangeReviewTest {
         assertEquals(listOf("untracked · +3 −0", "deleted · binary", "added · symlink"), rows)
     }
 
+    @Test fun onlyTheDeletedRowOfAPathHasAKeyOfItsOwn() {
+        val row = ReviewFile("latest", "deleted", 0, 1, "source", "hand-written source or configuration")
+
+        val keys = listOf("deleted", "untracked", "added").map { changedFileKey(row.copy(status = it)) }
+
+        assertEquals(listOf("deleted:latest", "latest", "latest"), keys)
+    }
+
     @Test fun diffNamesTheKindOfTheFileThatIsThereNow() {
         fun word(vararg files: String) =
             parseDiffView(Json.parseToJsonElement("""{"files":[${files.joinToString(",")}]}""")).word

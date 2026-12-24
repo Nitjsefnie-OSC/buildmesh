@@ -299,6 +299,35 @@ describe('AgentChangesTab (#376)', () => {
     ]);
   });
 
+  it('shows both halves of a file replaced by a symlink and drops both when it is restored', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockChangedFilesSequence([
+      [
+        ...FILES,
+        { path: 'latest', status: 'deleted', additions: 0, deletions: 1 },
+        { path: 'latest', status: 'added', additions: 1, deletions: 0, symlink: true },
+      ],
+      FILES,
+    ]);
+    const shown = () =>
+      screen.getAllByRole('button', { name: /in the center diff overlay$/ }).map((row) => row.textContent);
+
+    render(<AgentChangesTab />);
+
+    expect(await screen.findByText('src/app.ts')).toBeTruthy();
+    expect(shown()).toEqual(['AREADME.md+8', 'Dlatest-1', 'Alatestsymlink', 'Msrc/app.ts+2-1']);
+
+    vi.useFakeTimers({ now: Date.now() });
+    await act(async () => {
+      await emit(GIT_CHANGED, { path: NODE.path });
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+
+    expect(shown()).toEqual(['AREADME.md+8', 'Msrc/app.ts+2-1']);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it('groups source before tests and keeps mechanical groups collapsed with their reasons', async () => {
     const grouped: GitStatus[] = [
       {
