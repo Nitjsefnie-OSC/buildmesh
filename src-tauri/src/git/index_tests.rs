@@ -286,6 +286,14 @@ fn revert_path_reports_a_staged_file_it_could_not_unstage() {
     revert_path(&path, "loose.txt").expect("an untracked file needs no index write");
 }
 
+#[test]
+fn revert_path_reports_a_locked_index_for_a_tracked_file() {
+    let (dir, path) = repo_with_commit();
+    fs::write(dir.path().join(".git/index.lock"), "").expect("lock");
+
+    assert!(revert_path(&path, "f.txt").is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn stage_and_revert_act_on_a_dangling_symlink_itself() {
@@ -379,13 +387,9 @@ fn text(root: &Path, name: &str) -> Option<String> {
 }
 
 fn index_entries(root: &Path) -> Vec<(String, git2::Oid)> {
-    let index = Repository::open(root)
-        .expect("reopen repo")
-        .index()
-        .expect("index");
-    index
-        .iter()
-        .map(|entry| (String::from_utf8(entry.path).expect("utf-8"), entry.id))
+    index_entries_by_stage(root)
+        .into_iter()
+        .map(|(name, _, id)| (name, id))
         .collect()
 }
 
@@ -688,7 +692,7 @@ fn assert_revert_resets_only(name: &str, in_conflict: &[&str], change: fn(&Path,
 
 #[test]
 fn revert_path_keeps_the_conflicts_of_other_files() {
-    for name in ["#a.txt", "#dir/a.txt", "!"] {
+    for name in ["#a.txt", "#dir/a.txt", "!", "a"] {
         assert_revert_resets_only(name, &["a.txt", "dir/a.txt", "c.txt"], stage_edit);
     }
 }
@@ -731,23 +735,46 @@ fn revert_path_drops_a_staged_edit_whose_file_already_has_the_committed_content(
 }
 
 #[test]
-fn revert_path_brings_back_a_folder_that_a_staged_file_replaced() {
-    let dir = TestDir::new("git_index_folder");
-    init_repo_with_commit(dir.path(), &[("x/a.txt", "one\n"), ("x/b.txt", "two\n")]);
-    let expected = index_entries_by_stage(dir.path());
-    fs::remove_dir_all(dir.path().join("x")).expect("remove the folder");
-    stage_edit(dir.path(), "x");
+fn revert_path_brings_back_a_folder_that_a_file_replaced() {
+    for in_conflict in [false, true] {
+        let dir = TestDir::new("git_index_folder");
+        init_repo_with_commit(dir.path(), &[("x/a.txt", "one\n"), ("x/b.txt", "two\n")]);
+        let expected = index_entries_by_stage(dir.path());
+        if in_conflict {
+            put_in_conflict(dir.path(), "x/a.txt");
+        }
+        fs::remove_dir_all(dir.path().join("x")).expect("remove the folder");
+        stage_edit(dir.path(), "x");
+        if in_conflict {
+            let repo = Repository::open(dir.path()).expect("reopen repo");
+            let mut index = repo.index().expect("index");
+            let mut theirs = index.get_path(Path::new("x"), 0).expect("entry");
+            index.remove_path(Path::new("x")).expect("remove");
+            theirs.flags = 3 << 12;
+            index.add(&theirs).expect("add the conflicted side");
+            index.write().expect("write index");
+        }
 
-    revert_path(&dir.path().to_string_lossy(), "x").expect("revert");
+        revert_path(&dir.path().to_string_lossy(), "x").expect("revert");
 
-    assert_eq!(text(dir.path(), "x/a.txt").as_deref(), Some("one\n"));
-    assert_eq!(text(dir.path(), "x/b.txt").as_deref(), Some("two\n"));
-    assert_eq!(
-        index_entries_by_stage(dir.path()),
-        expected,
-        "index after reverting \"x\""
-    );
-    assert!(!repo_is_dirty(dir.path()), "git status must be clean");
+        assert_eq!(text(dir.path(), "x/a.txt").as_deref(), Some("one\n"));
+        assert_eq!(text(dir.path(), "x/b.txt").as_deref(), Some("two\n"));
+        assert_eq!(
+            index_entries_by_stage(dir.path()),
+            expected,
+            "index after reverting \"x\", in conflict: {in_conflict}"
+        );
+        assert!(!repo_is_dirty(dir.path()), "git status must be clean");
+    }
+}
+
+#[test]
+fn revert_path_brings_back_a_file_that_a_folder_replaced() {
+    assert_revert_resets_only("x", &["c.txt"], |root, name| {
+        fs::remove_file(root.join(name)).expect("remove the file");
+        fs::create_dir(root.join(name)).expect("create the folder");
+        stage_edit(root, "x/n.txt");
+    });
 }
 
 #[test]
