@@ -228,8 +228,59 @@ class NativeActionsTest {
         val node = Json.parseToJsonElement("""{"id":9,"mesh_id":0,"name":"Running agent","branch":"task","provider":"terminal","status":"running"}""").obj()
         withDesktop({ MockResponse().setResponseCode(404) }) { vm, _ ->
             compose.setContent { BuildmeshTheme { NodeScreen(node, vm, {}, {}, {}) } }
-            compose.onNodeWithText("Available when Ready or Idle").assertIsDisplayed()
+            compose.onNodeWithText("Available when Ready").assertIsDisplayed()
             compose.onNodeWithText("Send reply").assertIsNotEnabled()
+        }
+    }
+
+    @Test fun anEndedAgentClosesTheReplyComposerAndNamesTheWayOn() {
+        fun ended(id: Int, provider: String, session: String?) = JsonObject(MobileWireFixtures.obj("agent_node") + mapOf(
+            "id" to JsonPrimitive(id),
+            "mesh_id" to JsonPrimitive(0),
+            "provider" to JsonPrimitive(provider),
+            "cli_session_id" to (session?.let(::JsonPrimitive) ?: JsonNull),
+            "lifecycle" to Json.parseToJsonElement("""{"session_id":$id,"kind":"session_exited","status":"idle","message":"agent process exited cleanly","timestamp":"2026-09-29T12:00:00.123456789+00:00","signal_health":"ok"}"""),
+        ))
+        val resumable = ended(9, "claude", "session-9")
+        val fresh = ended(10, "claude", null)
+        val terminal = ended(11, "terminal", null)
+        val resumed = JsonObject(resumable - "lifecycle" + ("status" to JsonPrimitive("spawning")))
+        withDesktop({ request ->
+            when (request.path) {
+                "/api/meshes" -> MockResponse().setBody(MobileWireFixtures.raw("meshes"))
+                "/api/nodes" -> MockResponse().setBody(JsonArray(listOf(resumable, fresh, terminal)).toString())
+                "/api/providers" -> MockResponse().setBody(MobileWireFixtures.raw("providers"))
+                "/api/nodes/9/restart" -> MockResponse().setBody(resumed.toString())
+                else -> if (request.path.orEmpty().endsWith("/glance")) MockResponse().setBody(MobileWireFixtures.raw("node_glance_unsupported"))
+                    else MockResponse().setResponseCode(404)
+            }
+        }) { vm, requests ->
+            compose.runOnUiThread { vm.resume() }
+            compose.waitUntil(10000) { vm.state.value.providers.isNotEmpty() && vm.state.value.loaded }
+            compose.runOnUiThread { vm.pause() }
+            val shown = mutableStateOf(terminal)
+            compose.setContent { BuildmeshTheme {
+                val state by vm.state.collectAsState()
+                val node = state.nodes.firstOrNull { it.number("id") == shown.value.number("id") } ?: shown.value
+                NodeScreen(node, vm, {}, {}, {})
+            } }
+            compose.onNodeWithText("Start it on the desktop").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Restart agent").assertDoesNotExist()
+            compose.onNodeWithText("Resume agent").assertDoesNotExist()
+
+            compose.runOnIdle { shown.value = fresh }
+            compose.onNodeWithText("Restart the agent to reply").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Restart agent").performScrollTo().assertExists()
+            compose.onNodeWithText("Resume agent").assertDoesNotExist()
+
+            compose.runOnIdle { shown.value = resumable }
+            compose.onNodeWithText("Resume the agent to reply").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Send reply").assertIsNotEnabled()
+            compose.onNodeWithText("Restart agent").assertDoesNotExist()
+            compose.onNodeWithText("Resume agent").performScrollTo().performClick()
+            compose.waitUntil(10000) { vm.state.value.notice == "Resume requested." && !vm.state.value.busy }
+            compose.onNodeWithText("Available when Ready").assertIsDisplayed()
+            assertEquals(1, requests.count { it.path == "/api/nodes/9/restart" })
         }
     }
 
