@@ -922,6 +922,110 @@ fn handover_circuit_target_keeps_rendered_paste_and_enter_retry() {
     assert!(result.is_ok(), "{result:?}");
 }
 
+fn send_handover(
+    registry: &AgentProcessRegistry,
+    id: i64,
+    text: &str,
+) -> Result<Option<String>, String> {
+    use crate::agent::prompt_delivery::PreparedPrompt;
+    use crate::agent::provider::adapters::CODEX;
+    let prompt = PreparedPrompt::for_adapter(id, &CODEX, text);
+    commands::deliver_handover_prompt(registry, &CODEX, &prompt, || {})
+}
+
+#[test]
+fn handover_reaches_a_node_whose_terminal_only_received_keys_that_add_no_text() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let cases: [&[&[u8]]; 6] = [
+        &[b"\x1b"],
+        &[b"\x1b", b"\x1b[O"],
+        &[b"\x1b", b"\x1b", b"\x1b[O"],
+        &[b"\x1b[Z"],
+        &[b"\x1b[5~", b"\x1b[6~", b"\x7f"],
+        &[b"draft", b"\x03", b"\x1b", b"\x1b[O"],
+    ];
+    std::thread::scope(|scope| {
+        for (index, keys) in cases.into_iter().enumerate() {
+            let id = id + index as i64;
+            scope.spawn(move || {
+                let _db = crate::db::test_support::isolated();
+                let (registry, writes) = testing::capturing_registry(id);
+                for key in keys {
+                    registry.write_input(id, key).unwrap();
+                    writes.recv().unwrap();
+                }
+                let result = send_handover(&registry, id, "carry on");
+                let sent: Vec<_> = writes.try_iter().collect();
+                let usable = registry.input_stamp_result(id);
+                registry.kill_session(id);
+                assert_eq!(result, Ok(None), "{keys:?}");
+                assert_eq!(
+                    sent,
+                    [b"carry on".to_vec(), b"\r".to_vec(), b"\r".to_vec()],
+                    "{keys:?}"
+                );
+                assert!(usable.is_ok(), "{keys:?}: {usable:?}");
+            });
+        }
+    });
+}
+
+#[test]
+fn handover_refuses_to_add_to_possible_unsent_text_and_says_so() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let cases: [(&[&[u8]], &str); 7] = [
+        (&[b"draft"], "unsent text"),
+        (&[b"draft", b"\x1b", b"\x1b[O"], "unsent text"),
+        (&[b"draft", b"\x1b[Z"], "unsent text"),
+        (&[b"\x1b[Z", b"draft"], "unsent text"),
+        (&[b"\x1b[A"], "unsent text"),
+        (&[b"\x1b\r"], "unsent text"),
+        (&[b"\x1b[200~half"], "paste"),
+    ];
+    for (keys, expected) in cases {
+        let (registry, writes) = testing::capturing_registry(id);
+        for key in keys {
+            registry.write_input(id, key).unwrap();
+            writes.recv().unwrap();
+        }
+        let error = send_handover(&registry, id, "carry on").unwrap_err();
+        assert!(writes.try_recv().is_err(), "{keys:?} must stay untouched");
+        registry.kill_session(id);
+        assert!(error.contains(expected), "{keys:?}: {error}");
+        assert!(!error.contains("ownership"), "{keys:?}: {error}");
+    }
+}
+
+#[test]
+fn claiming_input_after_escape_invalidates_earlier_automatic_stamps() {
+    let id = -930_025;
+    let (registry, writes) = testing::capturing_registry(id);
+    let before = registry.input_stamp(id).unwrap();
+    registry.write_input(id, b"\x1b").unwrap();
+    writes.recv().unwrap();
+    let claimed = registry
+        .claim_handover_input(id)
+        .expect("a lone Escape adds no text");
+    assert!(registry.input_is_current(id, &claimed));
+    assert!(!registry.input_is_current(id, &before));
+    assert_eq!(
+        registry.write_bytes_if_current(id, b"automatic", &before),
+        Ok(None)
+    );
+    assert!(!registry
+        .commit_recovered_turn(id, &before, i64::MAX, || panic!("stale stamp"))
+        .unwrap());
+    assert!(writes.try_recv().is_err());
+    assert_eq!(
+        registry.input_stamp_result(id),
+        Err(InputUnavailable::UnknownInput),
+        "automatic prompts keep waiting for a submit or clear"
+    );
+    registry.kill_session(id);
+}
+
 #[test]
 fn takeover_after_handover_staging_raises_attention_and_retains_the_brief() {
     use crate::agent::prompt_delivery::PreparedPrompt;

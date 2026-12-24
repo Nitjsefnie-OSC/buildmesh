@@ -458,6 +458,21 @@ pub async fn handover_to_agent(
     .await
 }
 
+fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
+    match unavailable {
+        InputUnavailable::MissingProcess => "The agent process is not running",
+        InputUnavailable::Draft => {
+            "The node's input box may hold unsent text. Submit or clear it in the node's terminal, then send again. If the box looks empty, press Enter there first"
+        }
+        InputUnavailable::Paste => {
+            "A paste into the node's terminal has not finished. Check the terminal, then send again"
+        }
+        InputUnavailable::UnknownInput => {
+            "The node's terminal is still receiving a key. Send again in a moment"
+        }
+    }
+}
+
 pub(super) fn deliver_handover_prompt(
     registry: &AgentProcessRegistry,
     adapter: &dyn crate::agent::provider::AgentProvider,
@@ -468,6 +483,12 @@ pub(super) fn deliver_handover_prompt(
         self, DeliveryMode, DeliveryProgress, DeliveryRequest, ObservationRequirement,
     };
     let target_node_id = prepared.node_id();
+    let input = registry
+        .claim_handover_input(target_node_id)
+        .map_err(|unavailable| {
+            tracing::info!(target_node_id, ?unavailable, "Handover refused");
+            format!("Handover was not staged: {}", handover_refusal(unavailable))
+        })?;
     let observation = if crate::circuit::evaluator::is_circuit_piloted(target_node_id) {
         ObservationRequirement::Required
     } else {
@@ -480,7 +501,7 @@ pub(super) fn deliver_handover_prompt(
             prompt: prepared,
             mode: DeliveryMode::LaterTurn,
             observation,
-            expected_input: None,
+            expected_input: Some(&input),
             still_current: &|| Ok(true),
         },
     );

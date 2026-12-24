@@ -224,26 +224,27 @@ impl InputQueueGauge {
 #[derive(Clone, Default)]
 pub(super) struct TerminalInput {
     pub len: usize,
+    pub may_hold_text: bool,
     pub bracketed_paste: bool,
     pending: Vec<u8>,
 }
 
 impl TerminalInput {
-    #[cfg(test)]
-    pub fn with_state(len: usize, bracketed_paste: bool) -> Self {
-        Self {
-            len,
-            bracketed_paste,
-            pending: Vec::new(),
-        }
-    }
-
     pub fn has_pending_sequence(&self) -> bool {
         !self.pending.is_empty()
     }
 
     pub fn empty_prompt(&self) -> bool {
         self.len == 0 && !self.bracketed_paste && self.pending.is_empty()
+    }
+
+    pub fn settle_escape(&mut self) -> bool {
+        if self.bracketed_paste || self.pending != b"\x1b" {
+            return false;
+        }
+        self.pending.clear();
+        self.len = UNKNOWN_INPUT_BUFFER_LEN;
+        true
     }
 
     /// One complete xterm onData event, not an arbitrary transport chunk.
@@ -256,7 +257,10 @@ impl TerminalInput {
         {
             self.pending.clear();
         }
-        self.accept(data)
+        let escaped = data.starts_with(b"\x1b") && self.settle_escape();
+        let mut activity = self.accept(data);
+        activity.user_input |= escaped;
+        activity
     }
 
     pub fn accept(&mut self, data: &[u8]) -> InputActivity {
@@ -285,6 +289,7 @@ impl TerminalInput {
                         activity.user_input = true;
                     } else if self.bracketed_paste || !transport_reply(sequence) {
                         self.len = UNKNOWN_INPUT_BUFFER_LEN;
+                        self.may_hold_text |= self.bracketed_paste || !key_adds_no_text(sequence);
                         activity.user_input = true;
                     }
                     self.pending.clear();
@@ -296,18 +301,26 @@ impl TerminalInput {
                 continue;
             }
             activity.user_input = true;
+            self.may_hold_text |= self.bracketed_paste || !key_adds_no_text(&[byte]);
             match byte {
                 b'\r' | b'\n' if !self.bracketed_paste => {
                     self.len = 0;
+                    self.may_hold_text = false;
                     activity.submitted = true;
                 }
-                0x03 if !self.bracketed_paste => self.len = 0,
+                0x03 if !self.bracketed_paste => {
+                    self.len = 0;
+                    self.may_hold_text = false;
+                }
                 b'\r' | b'\n' if self.bracketed_paste && self.len == 0 => {
                     self.len = UNKNOWN_INPUT_BUFFER_LEN;
                 }
                 b'\r' | b'\n' if self.bracketed_paste => {}
                 _ if self.len == UNKNOWN_INPUT_BUFFER_LEN => {}
-                0x08 | 0x7f if !self.bracketed_paste => self.len = self.len.saturating_sub(1),
+                0x08 | 0x7f if !self.bracketed_paste => {
+                    self.len = self.len.saturating_sub(1);
+                    self.may_hold_text = self.len != 0;
+                }
                 byte if byte < 0x20 || byte == 0x7f => self.len = UNKNOWN_INPUT_BUFFER_LEN,
                 byte if byte & 0xc0 != 0x80 => self.len = self.len.saturating_add(1),
                 _ => {}
@@ -323,6 +336,18 @@ fn numbers(value: &[u8], count: Option<usize>) -> bool {
         && value
             .split(|byte| *byte == b';')
             .all(|part| !part.is_empty() && part.iter().all(u8::is_ascii_digit))
+}
+
+fn key_adds_no_text(key: &[u8]) -> bool {
+    const BACKSPACE: &[u8] = b"\x08";
+    const DELETE_BACK: &[u8] = b"\x7f";
+    const SHIFT_TAB: &[u8] = b"\x1b[Z";
+    const PAGE_UP: &[u8] = b"\x1b[5~";
+    const PAGE_DOWN: &[u8] = b"\x1b[6~";
+    matches!(
+        key,
+        BACKSPACE | DELETE_BACK | SHIFT_TAB | PAGE_UP | PAGE_DOWN
+    )
 }
 
 fn transport_reply(sequence: &[u8]) -> bool {
@@ -382,6 +407,10 @@ fn transport_reply(sequence: &[u8]) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[path = "terminal_input_tests.rs"]
+mod support;
 
 #[cfg(test)]
 mod tests {
