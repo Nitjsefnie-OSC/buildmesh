@@ -256,7 +256,7 @@ fun ChangesScreen(api: BuildmeshApi, id: Long, vm: BuildmeshViewModel, openFile:
                         }
                     }
                     if (expanded) {
-                        items(section.files, key = { it.path }) { entry ->
+                        items(section.files, key = { changedFileKey(it) }) { entry ->
                             Card(onClick = { openFile(entry.path) }, colors = CardDefaults.cardColors(containerColor = MeshColors.card)) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                     Text(entry.path, fontFamily = FontFamily.Monospace)

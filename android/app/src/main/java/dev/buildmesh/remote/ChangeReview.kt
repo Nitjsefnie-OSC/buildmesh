@@ -34,6 +34,8 @@ internal fun fileKindWord(binary: Boolean, symlink: Boolean): String? = when {
 internal fun changeDetail(file: ReviewFile): String =
     "${file.status} · ${fileKindWord(file.binary, file.symlink) ?: "+${file.additions} −${file.deletions}"}"
 
+internal fun changedFileKey(file: ReviewFile): String = file.path
+
 internal data class DiffView(val hunks: List<Pair<JsonObject, List<JsonObject>>>, val word: String?)
 
 internal fun parseDiffView(body: JsonElement): DiffView {
