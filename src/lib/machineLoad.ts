@@ -60,6 +60,10 @@ const VERDICTS: Record<string, { status: string; tone: VerdictTone }> = {
   warming_up: { status: 'Measuring', tone: 'neutral' },
 };
 
+const MIN_AGENT_CORES = 0.05;
+const MIN_AGENT_MEMORY = 64 * 1024 * 1024;
+const MAX_ADDITIONAL_AGENTS = 99;
+
 export function headroomCopy(load: MachineLoad): HeadroomCopy {
   const { headroom } = load;
   const verdict = VERDICTS[headroom.verdict] ?? VERDICTS.warming_up;
@@ -81,14 +85,22 @@ export function headroomCopy(load: MachineLoad): HeadroomCopy {
   const limit = headroom.limited_by === 'memory' ? 'Memory' : 'CPU';
   const agentCores = formatCores(headroom.typical_agent_cpu_cores);
   const agentMemory = formatBytes(headroom.typical_agent_memory_bytes);
+  const floored = headroom.limited_by === 'memory'
+    ? headroom.typical_agent_memory_bytes < MIN_AGENT_MEMORY
+    : headroom.typical_agent_cpu_cores < MIN_AGENT_CORES;
+  const capped = more >= MAX_ADDITIONAL_AGENTS;
   const headline = more === 0
     ? 'No room for another agent'
-    : `Room for about ${more >= 99 ? '99+' : more} more agent${more === 1 ? '' : 's'}`;
+    : `Room for about ${capped ? `${MAX_ADDITIONAL_AGENTS}+` : more} more agent${more === 1 ? '' : 's'}`;
   return {
     headline,
     detail: `${warming}${limit} runs out first · ${agentCores}, ${agentMemory} per agent`,
     explain: `A typical agent here peaks around ${agentCores} and ${agentMemory}, builds and dev servers included. ${spare}`,
-    assumption: 'Assumes a new agent peaks about as high as your average agent did in this window; a busier one needs more.',
+    assumption: [
+      'Assumes a new agent peaks about as high as your average agent did in this window; a busier one needs more.',
+      floored && `Each agent is counted as at least ${MIN_AGENT_CORES} cores and ${MIN_AGENT_MEMORY / 1024 ** 2} MiB.`,
+      capped && `The count stops at ${MAX_ADDITIONAL_AGENTS}.`,
+    ].filter(Boolean).join(' '),
     ...verdict,
   };
 }
