@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use super::diff::{build_diff, RenameDetection};
+use super::project::tracked_path;
 use super::state::Baseline;
 use crate::env::to_host_path;
 
@@ -103,21 +104,46 @@ fn in_the_way_of<'p>(root: &Path, path: &'p Path) -> Option<&'p Path> {
     })
 }
 
+fn index_with_entries_from(
+    repo: &git2::Repository,
+    tree: &git2::Tree<'_>,
+    path: &Path,
+) -> Result<git2::Index, git2::Error> {
+    let mut committed = git2::Index::new_ext(repo.object_format())?;
+    committed.read_tree(tree)?;
+    let mut index = repo.index()?;
+    index.remove_path(path)?;
+    for entry in committed.iter() {
+        let entry_path = tracked_path(Path::new(""), &entry.path);
+        if entry_path.starts_with(path) {
+            index.remove_path(&entry_path)?;
+            index.add(&entry)?;
+        }
+    }
+    Ok(index)
+}
+
 fn check_out_from_head(
     repo: &git2::Repository,
     path: &Path,
     opts: &mut git2::build::CheckoutBuilder<'_>,
 ) -> Result<(), String> {
-    let obj = repo
+    let tree = repo
         .revparse_single("HEAD^{tree}")
+        .and_then(|obj| obj.peel_to_tree())
         .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
     let no_common_prefix = "";
     opts.disable_pathspec_match(true)
+        .update_index(false)
         .path(path)
         .and_then(|opts| opts.path(no_common_prefix))
         .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
-    repo.checkout_tree(&obj, Some(opts))
-        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))
+    repo.checkout_tree(tree.as_object(), Some(opts))
+        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
+    index_with_entries_from(repo, &tree, path)
+        .map_err(|e| format!("failed to unstage {}: {}", path.display(), e))?
+        .write()
+        .map_err(|e| format!("failed to write index: {}", e))
 }
 
 fn restore_missing(repo: &git2::Repository, root: &Path, path: &Path) -> Result<(), String> {
@@ -173,8 +199,6 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<Option<String>, S
         // `git checkout HEAD -- <path>`: check the HEAD blob out over the
         // worktree. `force` overwrites local edits — that's the whole point
         // of Revert, and the button is explicitly labelled destructive.
-        // `update_index` defaults to true, so the index entry is refreshed
-        // in the same pass and `git status` reads clean afterwards.
         let mut opts = git2::build::CheckoutBuilder::new();
         opts.force();
         check_out_from_head(&repo, rel, &mut opts)?;

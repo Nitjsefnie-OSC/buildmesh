@@ -336,7 +336,7 @@ const SKIP_WORKTREE: u16 = 1 << 14;
 /// UTF-8, so the raw bytes are used there: decoding them lossily replaces
 /// the invalid bytes and looks up a different path, which misses the tracked
 /// file. Windows paths are Unicode, so the bytes are decoded there.
-fn tracked_path(root: &std::path::Path, name: &[u8]) -> std::path::PathBuf {
+pub(super) fn tracked_path(root: &std::path::Path, name: &[u8]) -> std::path::PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
