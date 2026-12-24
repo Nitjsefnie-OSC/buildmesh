@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { changedFileKey } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri/git';
 import { VirtualRowList } from './VirtualRowList';
 
@@ -35,7 +36,7 @@ export function ChangedFileList({
   return (
     <VirtualRowList
       items={files}
-      rowKey={(file) => file.path}
+      rowKey={changedFileKey}
       renderRow={renderRow}
       estimatedRowHeight={estimatedRowHeight}
       className={className}

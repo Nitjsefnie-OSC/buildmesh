@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatError } from '../../lib/errorUtils';
-import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
+import { changedFileKey, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri';
 import { sendToAgent } from '../../lib/tauri/agent';
 import {
@@ -136,7 +136,7 @@ export function AgentChangedFilesList({
       ) : (
         <VirtualRowList
           items={rows}
-          rowKey={(row) => row.kind === 'group' ? `group-${row.section.group}` : `file-${row.file.path}`}
+          rowKey={(row) => row.kind === 'group' ? `group-${row.section.group}` : `file-${changedFileKey(row.file)}`}
           estimatedRowHeight={ROW_HEIGHT}
           selectedIndex={selectedIndex}
           selectedKey={selectedFile}

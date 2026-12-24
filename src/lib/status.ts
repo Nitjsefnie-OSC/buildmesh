@@ -414,6 +414,10 @@ export function fileKindWord(file: { binary?: boolean; symlink?: boolean }): 'bi
   return file.binary ? 'binary' : null;
 }
 
+export function changedFileKey({ path, status }: { path: string; status: string }): string {
+  return fileDiffStatusMeta(status).letter === 'D' ? `deleted:${path}` : path;
+}
+
 export function needsAgentAttention(status: AgentNode['status']): boolean {
   return ['error', 'lost', 'awaiting_input', 'suspended'].includes(status);
 }
