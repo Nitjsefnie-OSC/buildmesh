@@ -9,6 +9,7 @@ const terminal = vi.hoisted(() => ({
     node: AgentNode;
     providers?: Provider[];
     onNodeChange?: (node: AgentNode) => void;
+    onBack: () => void;
   },
 }));
 
@@ -47,8 +48,18 @@ const report = (event: object) =>
 const poll = () => act(async () => { window.dispatchEvent(new Event("online")); });
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)));
 
-let nodes: () => Promise<Response>;
-const rows = (...list: AgentNode[]) => () => Promise.resolve(new Response(JSON.stringify(list)));
+type Read = (init?: RequestInit) => Promise<Response>;
+let nodes: Read;
+let harnesses: Read;
+const json = (body: unknown, status = 200): Read => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+const rows = (...list: AgentNode[]) => json(list);
+const refused: Read = () => Promise.resolve(new Response(null, { status: 401 }));
+
+function pendingRead() {
+  const started: Array<{ signal?: AbortSignal | null; answer: (response: Promise<Response>) => void }> = [];
+  const read: Read = (init) => new Promise((answer) => { started.push({ signal: init?.signal, answer }); });
+  return { started, read };
+}
 
 async function openTerminal(node = running) {
   render(<App />);
@@ -56,6 +67,17 @@ async function openTerminal(node = running) {
   await act(async () => screen.getByTestId("open-node").click());
   await act(async () => screen.getByTestId(`open-terminal-${node.status}`).click());
   await screen.findByTestId("terminal");
+}
+
+async function pollRow(name: string) {
+  nodes = rows({ ...ended, name });
+  await poll();
+  await waitFor(() => expect(terminal.props?.node.name).toBe(name));
+}
+
+async function leaveTerminal() {
+  act(() => terminal.props?.onBack());
+  await screen.findByTestId("open-terminal-running");
 }
 
 describe("the Agent Node row of an open mobile terminal", () => {
@@ -66,20 +88,22 @@ describe("the Agent Node row of an open mobile terminal", () => {
     terminal.props = null;
     sockets.length = 0;
     nodes = rows(running);
+    harnesses = json([provider]);
     vi.stubGlobal("WebSocket", class {
       onmessage?: (event: { data: string }) => void;
       constructor() { sockets.push(this); }
       close() {}
     });
-    vi.stubGlobal("fetch", vi.fn((url: string) => {
-      if (url === "/api/nodes") return nodes();
-      if (url === "/api/providers") return Promise.resolve(new Response(JSON.stringify([provider])));
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/nodes") return nodes(init);
+      if (url === "/api/providers") return harnesses(init);
       if (url === "/api/ws-ticket") return Promise.resolve(new Response(JSON.stringify({ ticket: "x" })));
       return Promise.resolve(new Response(null, { status: 204 }));
     }));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.clear();
   });
@@ -158,5 +182,107 @@ describe("the Agent Node row of an open mobile terminal", () => {
     answerPoll();
     await settle();
     expect(terminal.props?.node.status).toBe("spawning");
+  });
+
+  it("cancels the read that a live event started when the screen is left", async () => {
+    await openTerminal();
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    await settle();
+    const { started, read } = pendingRead();
+    nodes = read;
+    report(exit);
+    expect(started).toHaveLength(1);
+    await leaveTerminal();
+    expect(started[0].signal?.aborted).toBe(true);
+  });
+
+  it("stays on the detail screen when that read is refused after the terminal was left", async () => {
+    await openTerminal();
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    await settle();
+    const { started, read } = pendingRead();
+    nodes = read;
+    report(exit);
+    expect(started).toHaveLength(1);
+    await leaveTerminal();
+    nodes = refused;
+    started[0].answer(refused());
+    await settle();
+    expect(screen.queryByTestId("connect-notice")).toBeNull();
+    expect(screen.queryByTestId("open-terminal-running")).not.toBeNull();
+  });
+
+  it("reads the harnesses once while the answer is pending", async () => {
+    const { started, read } = pendingRead();
+    harnesses = read;
+    await openTerminal();
+    await pollRow("first");
+    await pollRow("second");
+    await pollRow("third");
+    expect(started).toHaveLength(1);
+  });
+
+  it("asks for a new connection when the desktop refuses the harnesses", async () => {
+    harnesses = refused;
+    await openTerminal();
+    await pollRow("first");
+    await waitFor(() => expect(screen.queryByTestId("connect-notice")).not.toBeNull(), { timeout: 2000 });
+  });
+
+  it("cancels the read of the harnesses when the screen is left, and ignores a late refusal", async () => {
+    const { started, read } = pendingRead();
+    harnesses = read;
+    await openTerminal();
+    await pollRow("first");
+    expect(started).toHaveLength(1);
+    await leaveTerminal();
+    expect(started[0].signal?.aborted).toBe(true);
+    harnesses = refused;
+    started[0].answer(refused());
+    await settle();
+    expect(screen.queryByTestId("connect-notice")).toBeNull();
+    expect(screen.queryByTestId("open-terminal-running")).not.toBeNull();
+  });
+
+  it("reads the harnesses again with the next row after a failure", async () => {
+    harnesses = json({ error: "The desktop is busy" }, 500);
+    await openTerminal();
+    await pollRow("first");
+    await settle();
+    expect(terminal.props?.providers).toBeUndefined();
+    harnesses = json([provider]);
+    await pollRow("second");
+    await waitFor(() => expect(terminal.props?.providers).toEqual([provider]), { timeout: 2000 });
+  });
+
+  it("hands over harnesses that took longer than two polls", async () => {
+    const { started, read } = pendingRead();
+    harnesses = read;
+    await openTerminal();
+    await pollRow("first");
+    harnesses = () => new Promise(() => {});
+    await pollRow("second");
+    await pollRow("third");
+    started[0].answer(json([provider])());
+    await waitFor(() => expect(terminal.props?.providers).toEqual([provider]), { timeout: 2000 });
+  });
+
+  it("reads the harnesses again when 15 seconds bring no answer", async () => {
+    await openTerminal();
+    await settle();
+    vi.useFakeTimers();
+    const flush = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    harnesses = () => new Promise(() => {});
+    nodes = rows(ended);
+    await poll();
+    await flush(0);
+    expect(terminal.props?.node.process_running).toBe(false);
+    nodes = () => new Promise(() => {});
+    await flush(15_000);
+    harnesses = json([provider]);
+    nodes = rows(ended);
+    await poll();
+    await flush(0);
+    expect(terminal.props?.providers).toEqual([provider]);
   });
 });

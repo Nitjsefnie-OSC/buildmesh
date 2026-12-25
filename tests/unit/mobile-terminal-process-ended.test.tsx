@@ -81,7 +81,7 @@ async function open(node: AgentNode, providers?: Provider[]) {
   const view = render(ui(node));
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].simulateOpen());
-  return { onNodeChange, show: (next: AgentNode) => view.rerender(ui(next)) };
+  return { onNodeChange, show: (next: AgentNode) => view.rerender(ui(next)), unmount: view.unmount };
 }
 
 describe("mobile terminal of an agent without a process", () => {
@@ -248,6 +248,30 @@ describe("mobile terminal of an agent without a process", () => {
     await act(async () => respond(answer(restarted)));
     expect(onNodeChange).toHaveBeenCalledWith(restarted);
     expect(element<HTMLTextAreaElement>("terminal-compose-text").value).toBe("Run the tests");
+  });
+
+  it("does not hand over the answered row once the screen is closed", async () => {
+    const { onNodeChange, unmount } = await open(ended, [provider]);
+    let respond!: (response: Response) => void;
+    fetcher.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume agent" }));
+    unmount();
+    await act(async () => respond(answer(row({ status: "spawning", process_running: true }))));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+    expect(onNodeChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves only the notice in the open sheet active", async () => {
+    await open(ended, [provider]);
+    const inert = () => screen.getAllByTestId("no-process-notice").map((notice) => ({
+      inSheet: notice.closest('[data-testid="terminal-compose-sheet"]') !== null,
+      inert: notice.closest("[inert]") !== null,
+    }));
+    expect(inert()).toEqual([{ inSheet: false, inert: false }]);
+    compose("Run the tests");
+    expect(inert()).toEqual([{ inSheet: false, inert: true }, { inSheet: true, inert: false }]);
+    fireEvent.click(screen.getByTestId("terminal-compose-sheet-backdrop"));
+    expect(inert()).toEqual([{ inSheet: false, inert: false }]);
   });
 
   it("shows the desktop's sentence when the agent cannot be started, until it runs", async () => {
