@@ -50,8 +50,6 @@ type Props = {
   onNodeChange?: (node: AgentNode) => void;
   onBack: () => void;
   onOpenChanges?: () => void;
-  /// Called when the WS ticket mint fails auth (cookie gone/expired) — bounces
-  /// to the Connect screen, since the terminal has no other re-auth path.
   onAuthFailed?: () => void;
 };
 
