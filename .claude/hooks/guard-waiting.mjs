@@ -29,10 +29,22 @@ const SLEEP = new RegExp(String.raw`${BOUNDARY}(?:[^\s;|&{}()]*[\\/])?(?:Start-S
 const PROCESS_PROBE = new RegExp(String.raw`${BOUNDARY}(?:Get-Process|Get-Job|Receive-Job|task_output|tasklist|jobs|ps)(?:\.exe)?\b|${BOUNDARY}kill\s+-0\b`, 'i');
 const EXIT_PROBE = /\$[\w:]+\.(?:HasExited|ExitCode)\b/i;
 const HARNESS_PROBE = new RegExp(String.raw`${BOUNDARY}(?:npm(?:\.cmd)?\s+run\s+harness\s+--\s+status\b|node\s+\S*harness\.mjs\s+status\b)`, 'i');
-const OUTPUT_PROBE = new RegExp(String.raw`${BOUNDARY}(?:Get-Content|Test-Path|cat|tail|head|test)\s+[^;\n|&}]*?(?:\.harness[\\/]|[^\s]+\.(?:log|out)(?=\s|[)}]|$))`, 'i');
+const OUTPUT_PROBE = new RegExp(String.raw`${BOUNDARY}(?:Get-Content|Test-Path|cat|tail|head|test|grep\s+(?:-\S+\s+)*(?!-)[^\s;|&]+)\s+[^;\n|&}]*?(?:\.harness[\\/]|[^\s]+\.(?:log|out)(?=\s|[;|&)}]|$))`, 'i');
 const BLOCKING_PIPELINE = /\|\s*(?:Wait-Process|Wait-Job)\b/i;
 
+const SHELL_COMMAND = /(?:^|[\s;|&(/])(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c\s+$/;
+function quotedScripts(command) {
+  const text = stripHeredocs(command);
+  return [...text.matchAll(/'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"/g)]
+    .filter(match => SHELL_COMMAND.test(text.slice(0, match.index)))
+    .map(match => match[1] ?? match[2]);
+}
+
 function decide(command) {
+  return [command, ...quotedScripts(command)].map(decideText).find(Boolean) ?? null;
+}
+
+function decideText(command) {
   // A process/job piped into a completion wait is blocking, not a status poll.
   // Timed waits can return while work is running, so keep those in the analysis.
   const text = commandText(command).split(/([;\n{}])/).map(segment =>

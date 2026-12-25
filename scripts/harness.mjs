@@ -15,12 +15,13 @@ import { selfReviewReport } from './self-review.mjs';
 import { conptyPrerequisite, failureLines, gatePassed, isolatedCommand, isolateTests, knownFlakes, readTestReport, validateFlakeIssues } from './harness-test-failures.mjs';
 import { fastGates, planChecks, rustPathModules } from './harness-check.mjs';
 import { recordReview, reviewContext, validateReview, REVIEW_USAGE } from './harness-review.mjs';
+import { PR_WATCH_USAGE, watchPr } from './harness-pr-watch.mjs';
 import { event, git, readJson, saveJson, statePath, taskAt } from './harness-state.mjs';
 import { cargoSeedHint, runWorktreeDeps, WORKTREE_DEPS_USAGE } from './worktree-deps.mjs';
 import { artifactOwnerToken } from './rust-artifact-owner.mjs';
 import { processAlive } from './process-alive.mjs';
 
-const USAGE = 'harness start --spec <json> | update --spec <json> | status | metrics | ' + REVIEW_USAGE + ' | pr-preflight <PR number or URL> [--ci-run <id>] | check [--base <commit>] | verify [--base <commit>] [--full] [--repair] | wait [--max-seconds <n>] | finish | evaluate [--case <id>] | checkpoint | record-rollback --ref <commit> | ' + WORKTREE_DEPS_USAGE;
+const USAGE = 'harness start (--spec <json> | --goal <text> --criterion <text>... [--planned-edit <path>]... [--next <text>]) | update (--spec <json> | [--phase <phase>] [--next <text>] [--evidence <text>]... [--decision <text>]... [--blocker <text>]...) | status | metrics | ' + REVIEW_USAGE + ' | pr-preflight <PR number or URL> [--ci-run <id>] | ' + PR_WATCH_USAGE + ' | check [--base <commit>] | verify [--base <commit>] [--full] [--repair] | wait [--max-seconds <n>] | finish | evaluate [--case <id>] | checkpoint | record-rollback --ref <commit> | ' + WORKTREE_DEPS_USAGE;
 const EXIT = { PASS: 0, FAIL: 1, FLAKY: 1, BLOCKED: 2, TIMEOUT: 124 };
 function lock(root, name = 'lock', action = null) {
   mkdirSync(statePath(root, ''), { recursive: true });
@@ -104,13 +105,12 @@ function toolchainProbeTimeoutMs() {
 }
 
 // The toolchain the run read, or the absence of information when the probe
-// could not answer. A tool that is slow is not a tool that is missing.
 const toolchainProbes = new Map();
-function probeToolchain() {
+function probeToolchain(root) {
   const timeout = toolchainProbeTimeoutMs();
-  const key = `${timeout}\0${process.env.PATH ?? ''}`;
+  const key = `${root}\0${timeout}\0${process.env.PATH ?? ''}`;
   if (toolchainProbes.has(key)) return toolchainProbes.get(key);
-  const probe = spawnSync('cargo', ['--version'], { encoding: 'utf8', windowsHide: true, timeout });
+  const probe = spawnSync('cargo', ['--version'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout });
   const version = probe.status === 0 ? probe.stdout.trim() : UNDETERMINED_TOOLCHAIN;
   toolchainProbes.set(key, version);
   return version;
@@ -155,7 +155,7 @@ function chromiumExecutable(root, version) {
 
 // The toolchain one run read.
 function toolIdentity(root) {
-  return { ...diskToolIdentity(root), cargo: probeToolchain() };
+  return { ...diskToolIdentity(root), cargo: probeToolchain(root) };
 }
 
 export function runIdentity(root, base) {
@@ -399,6 +399,8 @@ function start(root, spec) {
   const previous = taskAt(root);
   if (previous && previous.phase !== 'complete') throw new Error('BLOCKED: an unfinished task exists. Resume it with status/update instead of replacing it.');
   if (typeof spec.goal !== 'string' || !spec.goal.trim()) throw new Error('Task goal is required.');
+  const progress = ['phase', 'evidence', 'decisions', 'blockers'].filter(key => spec[key] !== undefined);
+  if (progress.length) throw new Error(`start does not record ${progress.join(', ')}; use update after it.`);
   const task = {
     id: randomUUID(), root, base: resolveBase(root, spec.base ?? 'HEAD'), goal: spec.goal,
     criteria: stringList(spec.criteria, 'criteria'), plannedEdits: stringList(spec.plannedEdits, 'plannedEdits'),
@@ -742,7 +744,7 @@ export async function verify(root, { base: requestedBase, full = false, repair =
   const cache = { gates: { ...reusable } };
   const earned = [];
   let toolchain;
-  const sharedGateKey = (gate, inputs) => gateCache ? sharedKeyFor(gate, inputs, () => toolchain ??= probeToolchain()) : null;
+  const sharedGateKey = (gate, inputs) => gateCache ? sharedKeyFor(gate, inputs, () => toolchain ??= probeToolchain(root)) : null;
   if (task) {
     setPhase(task, 'verify');
     task.verificationAttempts += 1;
@@ -1146,8 +1148,13 @@ async function hook(root, payload) {
       // phase=complete, and finish still returns nonzero.
       if (task.phase === 'blocked' && task.blockers.length) return;
       if (payload.stop_hook_active && ['BLOCKED', 'TIMEOUT'].includes(result.outcome)) return;
+      if (['BLOCKED', 'TIMEOUT'].includes(result.outcome)) {
+        const said = { session: payload.session_id ?? null, taskId: task.id, reason: result.reason, tree: fingerprint(root, task.base) };
+        if (said.session && JSON.stringify(readJson(statePath(root, 'stop.json'))) === JSON.stringify(said)) return;
+        saveJson(statePath(root, 'stop.json'), said);
+      }
       // FAIL is never released by a written report: only recorded blockers permit a handoff, so say how to record them.
-      const escape = result.outcome === 'FAIL' ? ' If the failure cannot be repaired here, write {"phase": "blocked", "blockers": ["<why>"]} to a JSON file and run npm run harness -- update --spec <file>; that permits an incomplete handoff.' : '';
+      const escape = result.outcome === 'FAIL' ? ' If the failure cannot be repaired here, run npm run harness -- update --phase blocked --blocker "<why>"; that permits an incomplete handoff.' : '';
       console.log(JSON.stringify({ decision: 'block', reason: `${result.outcome}: ${result.reason} Complete verification and evidence, or report an incomplete handoff with this diagnostic.${escape} Do not claim success.` }));
     }
   }
@@ -1209,6 +1216,10 @@ async function internalGate(root, name) {
     if (process.env.BUILDMESH_BINDINGS_EXPORT_DIR) compareBindingExport(root, process.env.BUILDMESH_BINDINGS_EXPORT_DIR);
   } else throw new Error('Unknown internal gate.');
 }
+const SPEC_FLAGS = {
+  '--goal': ['goal'], '--next': ['nextAction'], '--phase': ['phase'],
+  '--criterion': ['criteria', true], '--planned-edit': ['plannedEdits', true], '--evidence': ['evidence', true], '--decision': ['decisions', true], '--blocker': ['blockers', true],
+};
 function parse(argv) {
   const options = { action: argv[0], finding: [] };
   for (let i = 1; i < argv.length; i += 1) {
@@ -1217,6 +1228,13 @@ function parse(argv) {
     else if (flag === '--repair') options.repair = true;
     else if (flag === '--show') options.show = true;
     else if (flag === '--max-seconds' && Number(argv[i + 1]) > 0) options.maxSeconds = Number(argv[++i]);
+    else if (Object.hasOwn(SPEC_FLAGS, flag) && ['start', 'update'].includes(options.action) && argv[i + 1]) {
+      const [field, repeats] = SPEC_FLAGS[flag];
+      const value = argv[++i];
+      options.fields ??= {};
+      if (repeats) (options.fields[field] ??= []).push(value);
+      else options.fields[field] = value;
+    }
     else if (flag === '--finding' && argv[i + 1]) options.finding.push(argv[++i]);
     else if (flag === '--findings-file' && argv[i + 1]) options.findingsFile = argv[++i];
     else if (flag === '--reviewed-tree' && argv[i + 1]) options.reviewedTree = argv[++i];
@@ -1244,6 +1262,13 @@ async function main() {
       const report = prPreflight(root, args[1], args[3]);
       console.log(JSON.stringify(report, null, 2));
       process.exitCode = report.problems.length ? EXIT.FAIL : EXIT.PASS;
+      return;
+    }
+    if (args[0] === 'pr-watch') {
+      if (args.length !== 2 && !(args.length === 4 && args[2] === '--max-seconds' && Number(args[3]) > 0)) throw new Error(USAGE);
+      const result = await watchPr(root, args[1], args[3] ? { maxMs: Number(args[3]) * 1000 } : {});
+      console.log(result.lines.join('\n'));
+      process.exitCode = EXIT[result.outcome];
       return;
     }
     if (args[0] === 'link-deps' || args[0] === 'unlink-deps') { console.log(runWorktreeDeps(root, args)); return; }
@@ -1288,8 +1313,8 @@ async function main() {
     }
     release = lock(root, 'lock', options.action);
     if (options.action === 'start' || options.action === 'update') {
-      if (!options.spec) throw new Error(USAGE);
-      result = (options.action === 'start' ? start : update)(root, readJson(resolve(options.spec)));
+      if (!options.spec === !options.fields) throw new Error(options.spec ? 'Use either --spec or field flags, not both.' : USAGE);
+      result = (options.action === 'start' ? start : update)(root, options.fields ?? readJson(resolve(options.spec)));
     } else if (options.action === 'review') {
       result = recordReview(root, options, { fingerprint, changedPaths, contentTree, runIdentity, identityMismatch });
     } else if (options.action === 'verify') {

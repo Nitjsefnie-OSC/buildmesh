@@ -30,24 +30,8 @@ name: Verify
 # among the required checks in `docs/development/releasing.md`): it runs on
 # pushes - to main and to a release tag - and on manual dispatches, while
 # pull requests rely on `rust-build` for the Linux compile.
-#
-# The `profile` input narrows push runs further. `full` (pull requests, the
-# weekly schedule, manual dispatches, release tags) runs the whole graph.
-# `light` (pushes to main) skips the Rust branch entirely, leaving `quality`,
-# `verify-smoke`, and `platform-smoke` as the post-merge signal: the merge
-# gate already ran the Rust suite against the same commit through the pull
-# request, and main moves several times a day. Required checks are only ever
-# evaluated on pull-request runs, which are always `full`.
 on:
   workflow_call:
-    inputs:
-      profile:
-        description: >-
-          full runs the merge gate (Rust compile, shards, bindings); light
-          skips the Rust graph and is used for post-merge push runs.
-        type: string
-        required: false
-        default: full
 
 # Least privilege: this workflow only ever checks out code and runs the test,
 # lint, docs, and compile gates. Nothing here needs to write to the repository.
@@ -536,12 +520,7 @@ jobs:
   rust-build:
     name: Rust build (compile)
     needs: changes
-    # Starts only when the merge gate is in play (profile: full) and the
-    # change-scope job reported that Rust moved. Skipping a job GitHub does
-    # not require is harmless: required checks are only the three listed in
-    # docs/development/releasing.md, and the `rust-bindings` job below keeps
-    # the fail-closed guard for every other way this branch can be absent.
-    if: inputs.profile == 'full' && needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # A cold, parallel compile and link of every test target, plus the pinned
     # Codex dispatch smoke. A lost runner is caught well before this cap.
@@ -591,6 +570,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
+          toolchain: 1.101.0
           components: clippy
 
       - name: Cache Rust build
@@ -867,6 +847,8 @@ jobs:
       - name: Setup Rust
         if: steps.rust-doctests.outputs.runnable == 'true'
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       - name: Cache Rust build
         if: steps.rust-doctests.outputs.runnable == 'true'
@@ -979,17 +961,10 @@ jobs:
   # check rather than relying on the implicit skip: a required status check
   # that is *skipped* counts as satisfied by GitHub, so a silently skipped
   # aggregate would be a hole in the merge gate. It fails instead.
-  #
-  # The one legitimate skip is a pull request that touched no Rust on a
-  # successful change-scope classification - there is nothing for this job to
-  # prove, and the check reports success as a skipped job does. Every other
-  # absent input (change-scope failed, outputs missing, profile: light where
-  # this check is not evaluated) keeps the job running so the guard below
-  # fails with a reason instead.
   rust-bindings:
     name: Rust tests + TS bindings
     needs: [quality, rust-build, rust-tests, rust-nonshard, changes, macos-candidate-audit-test, macos-candidate-audit-fallback]
-    if: always() && inputs.profile == 'full' && !(needs.changes.outputs.rust == 'false' && needs.changes.result == 'success')
+    if: always() && !(needs.changes.outputs.rust == 'false' && needs.changes.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -1111,17 +1086,6 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  # Compiles and links the real Tauri app on the two remaining hosts, including
-  # the frontend `beforeBuildCommand`, without spending time or storage on
-  # transient installers. Not a merge gate: the ruleset's required checks are
-  # Quality, Rust tests + TS bindings, and Verify-smoke (see
-  # docs/development/releasing.md), so paying for two cold cross-OS builds on
-  # every pull request buys no gating power - the Linux compile in `rust-build`
-  # covers the merge. The cross-OS signal still matters where it is cheap to
-  # act on: pushes to main (the post-merge `light` profile still runs these),
-  # the tagged release SHA (release.yml invokes this workflow as a push event),
-  # and manual dispatches. The weekly schedule keeps skipping them in favor of
-  # `Weekly package smoke`, which builds installers on all three platforms.
   platform-smoke:
     name: Platform smoke (${{ matrix.os }})
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -1153,6 +1117,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       # Keep the Cargo download cache; persist target directories on Windows only
       # (issue #2046). This was the slowest job in the repository — 573s on a
@@ -1240,6 +1206,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
+          toolchain: 1.101.0
           targets: x86_64-apple-darwin
 
       # Dependency artifacts only. The workspace crate is rebuilt every run,
@@ -1309,6 +1276,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
+          toolchain: 1.101.0
           targets: x86_64-apple-darwin
 
       - name: Cache the Intel Rust dependencies

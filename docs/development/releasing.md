@@ -180,7 +180,8 @@ same ground:
 
 - The `main: verified merges only` **ruleset** requires a pull request (no
   direct pushes), blocks deletion and force-push, and requires the checks below
-  to pass on the head commit with the branch up to date. It has **no bypass
+  to pass on the head commit. A branch does not have to be up to date with
+  `main`; see [After a merge](#after-a-merge). It has **no bypass
   actors**, so administrators are subject to it too.
 - **Classic branch protection** carries `required_conversation_resolution`, with
   `enforce_admins` on. The rulesets API on this repository rejects
@@ -252,12 +253,36 @@ also leaves a docs-only pull request mergeable over a red `Quality gates
 `tests/agent-infra/quality-gate.test.mjs`; the wall-clock win came from running
 `Quality gates (Linux)` and the vitest legs in parallel, not from skipping.
 
-A caller-supplied `profile` input narrows the graph for pushes to `main`:
-`build.yml` passes `light`, which skips the Rust branch entirely (the merge
-gate already ran it against the same commit through the pull request), while
-pull requests, the weekly schedule, manual dispatches, and release tags get
-`full`. Required checks are only ever evaluated on pull-request runs, so the
-narrowing never weakens the gate.
+### After a merge
+
+Two pull requests can each pass and still break `main` together, because
+neither was tested with the other. Requiring every branch to be up to date
+prevents that, at the price of another full CI run for each open pull request
+after each merge. Buildmesh accepts the risk and catches the break instead:
+
+- Every push to `main` runs the full graph, including Rust. A push run is never
+  cancelled by a later merge. Merges that land while one runs are tested
+  together in the next.
+- When a job fails, `Alert on failure` (`scripts/ci/main-alert.mjs`) opens a
+  `ci-alert` issue that names the job and the commits since the previous tested
+  run. It comments when another job breaks, and closes the issue when every job
+  it names has passed in the same or a later run. A job that never got a runner
+  counts as neither, so a missing macOS runner raises nothing. A job stopped
+  partway, such as by its time limit, counts as failed.
+
+A failed job beside a cancelled one makes GitHub's `failure()` skip dependent
+jobs, so the alert job runs on `!cancelled()` and reads the job results itself.
+`Weekly package smoke` runs on `!cancelled()` too, so one missing runner does not
+skip the installers for a week.
+GitHub keeps only the newest waiting push run; an older waiting one is replaced
+and shows as cancelled.
+
+Fix forward or revert through a pull request. There is no nightly run: `main`
+is tested several times a day, and the weekly run covers a quiet week.
+
+All workflows and `rust-toolchain.toml` pin the same Rust version, so a new
+Rust release cannot fail Clippy on unrelated pull requests. Upgrade them in one
+commit; `tests/agent-infra/rust-toolchain-pin.test.mjs` fails when they differ.
 
 The Rust unit target also runs as seven parallel `Rust tests (<group>)` jobs —
 `db`, `services`, `agent`, `commands-http`, `circuit-coordinator`,
@@ -565,11 +590,10 @@ gh api -X PUT repos/alondero/buildmesh/rulesets/<id> --input ruleset.json
 ```
 
 A weekly schedule additionally runs `Weekly package smoke` on all three
-platforms. It is not merge-gating: a weekly packaging failure is reported by
-opening or updating a `ci-alert` issue from the workflow itself, because a
-scheduled run has no pull request to turn red. Its concurrency group is keyed
-by event name, so a push to `main` cannot cancel a weekly run and suppress the
-alert it would have raised.
+platforms. It is not merge-gating: a failure is reported through the same
+`ci-alert` issue as a broken `main`. Its concurrency group is keyed by event
+name, so a push to `main` cannot replace a weekly run and suppress the alert it
+would have raised.
 
 Build failures are not automatically rerun. A failure stays attached to the
 attempt that produced it, so a red run is evidence to diagnose rather than a

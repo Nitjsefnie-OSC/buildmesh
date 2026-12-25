@@ -81,6 +81,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       # This is the only persistent Windows target cache: PR smoke builds keep
       # only Cargo downloads, so three large per-OS target caches do not grow.
@@ -264,6 +266,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       # No Swatinem/rust-cache here on purpose. Its own documentation lists
       # macOS target directories as a source of corrupted caches, and

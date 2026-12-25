@@ -14,18 +14,9 @@ on:
     - cron: "17 4 * * 1"
   workflow_dispatch:
 
-# A newer commit on the same PR or branch supersedes an in-flight build. This
-# keeps rapid agent pushes from consuming runners for results nobody can merge.
-#
-# The event name is part of the group on purpose (issue #1520). A schedule and
-# a push to `main` share the same `github.ref`, so without it they land in one
-# group and `cancel-in-progress: true` lets a routine push kill the weekly
-# package run mid-flight — cancelling the very job whose failure is supposed to
-# raise the `ci-alert` issue. Keying by event means only a newer run of the
-# *same* trigger can supersede an in-flight one.
 concurrency:
   group: build-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -43,15 +34,6 @@ jobs:
   verify:
     name: Verification
     uses: ./.github/workflows/verify.yml
-    with:
-      # Push runs to main are the post-merge signal: profile `light` skips the
-      # Rust graph, because the merge gate already ran it against the same
-      # commit through the pull request and main moves several times a day.
-      # `quality`, `verify-smoke`, and both `platform-smoke` jobs still run.
-      # Pull requests, the weekly schedule, manual dispatches, and release
-      # tags get `full`. Required checks are only evaluated on pull-request
-      # runs, which are therefore always full.
-      profile: ${{ github.event_name == 'push' && 'light' || 'full' }}
 
   wsl-profile-smoke:
     name: WSL Codex profile contract (opt-in)
@@ -66,6 +48,8 @@ jobs:
           filter: blob:none
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       # The runner image ships the WSL feature but no distribution, and the
       # contract test below is `#[ignore]`d precisely because it needs a real
@@ -84,7 +68,7 @@ jobs:
   package-smoke:
     name: Weekly package smoke (${{ matrix.os }})
     needs: verify
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -108,6 +92,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          toolchain: 1.101.0
 
       # Weekly packaging is deliberately cold apart from Cargo downloads. A
       # one-off smoke check does not justify three persistent target caches.
@@ -130,42 +116,24 @@ jobs:
   # merge button, so GitHub's run status alone can go unnoticed for a week.
   # Open (or update) a tracking issue so a broken weekly build is a visible,
   # reviewable result rather than a silently missed run (issue #1520).
-  #
-  # Push and pull-request runs deliberately skip this job: their red state is
-  # already surfaced on the PR and enforced by the `main` ruleset.
   alert-on-failure:
     name: Alert on failure
     needs: [verify, wsl-profile-smoke, package-smoke]
-    if: ${{ failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      # Read the run URL and comment; nothing else in this job writes anywhere.
+      contents: read
       actions: read
       issues: write
 
     steps:
-      - name: Open or update the failure tracking issue
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Open, update or close the alert issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # `--force` keeps this working if the label was ever deleted; the
-          # step must not fail merely because metadata is missing.
-          gh label create ci-alert --color B60205 \
-            --description "Automated alert for a failed Build workflow run" --force >/dev/null 2>&1 || true
-          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          BODY="Build run [${{ github.run_number }}]($RUN_URL) failed on \`${{ github.event_name }}\` for \`${{ github.ref_name }}\` at ${{ github.sha }}.
-
-          Investigate the run, then close this issue once the weekly package
-          smoke is green again. If the failure is a real regression, the next
-          fix must land through a pull request that passes the required checks."
-
-          EXISTING=$(gh issue list --state open --label ci-alert --json number --limit 1 --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            echo "Commenting on existing alert issue #$EXISTING"
-            gh issue comment "$EXISTING" --body "$BODY"
-          else
-            echo "Opening a new alert issue"
-            gh issue create --title "CI alert: Build run #${{ github.run_number }} failed" --body "$BODY" --label ci-alert
-          fi
+        run: node scripts/ci/main-alert.mjs

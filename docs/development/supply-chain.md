@@ -323,8 +323,8 @@ alongside it.
   job stays read-only.
 - `android-dev.yml`'s `publish` job holds `contents: write`, for creating the
   `android-dev` anchor tag once and replacing that prerelease's assets.
-- `build.yml`'s `alert-on-failure` holds `issues: write` to open the weekly
-  failure-tracking issue.
+- `build.yml`'s `alert-on-failure` holds `issues: write` to open, update
+  and close the issue that tracks a broken `main`.
 
 Secrets stay away from untrusted pull-request code by trigger, not by
 convention: `release.yml` runs only on a `v*` tag, and `android-dev.yml`, which

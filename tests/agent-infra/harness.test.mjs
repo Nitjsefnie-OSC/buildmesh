@@ -1858,12 +1858,9 @@ test('a failed gate keeps blocking Stop, names the way out, and releases once up
   for (const payload of [{ hook_event_name: 'Stop' }, { hook_event_name: 'Stop', stop_hook_active: true }]) {
     const stop = JSON.parse(fixture.hook(payload).stdout);
     assert.equal(stop.decision, 'block');
-    assert.match(stop.reason, /npm run harness -- update --spec/);
-    assert.match(stop.reason, /"phase":\s*"blocked"/);
-    assert.match(stop.reason, /blockers/);
+    assert.match(stop.reason, /npm run harness -- update --phase blocked --blocker/);
   }
-  fixture.put('.task.json', JSON.stringify({ phase: 'blocked', blockers: ['rust-tests fails on a pre-existing host-dependent test'] }));
-  const update = fixture.cli('update', '--spec', '.task.json');
+  const update = fixture.cli('update', '--phase', 'blocked', '--blocker', 'rust-tests fails on a pre-existing host-dependent test');
   assert.equal(update.status, 0, update.stderr);
   // The recorded handoff is released on the first stop of every later turn, not
   // only on a recursive one, and it still never marks the task complete.
@@ -1877,6 +1874,35 @@ test('a failed gate keeps blocking Stop, names the way out, and releases once up
   fixture.put('.task.json', JSON.stringify({ phase: 'verify', blockers: [] }));
   assert.equal(fixture.cli('update', '--spec', '.task.json').status, 0);
   assert.equal(JSON.parse(fixture.hook({ hook_event_name: 'Stop' }).stdout).decision, 'block');
+});
+test('Stop reports an incomplete state once per session and tree, but repeats a FAIL', t => {
+  const fixture = repo(t);
+  const task = fixture.start();
+  const stop = (session_id = 'one') => fixture.hook({ hook_event_name: 'Stop', session_id }).stdout;
+  assert.match(JSON.parse(stop()).reason, /Verification is missing or stale/);
+  assert.equal(stop(), '', 'the same state is not news on the next wake-up');
+  assert.equal(JSON.parse(stop('two')).decision, 'block', 'another session has not heard it');
+  fixture.put('src/owner.ts', 'export const owner = 3;\n');
+  assert.equal(JSON.parse(stop('two')).decision, 'block', 'an edit makes it news again');
+  fixture.put('.harness/receipt.json', JSON.stringify({ root: fixture.cwd, taskId: task.id, base: task.base, tree: fingerprint(fixture.cwd, task.base), full: false, gatePlan: taskPlan(fixture, task), gates: [], outcome: 'FAIL', reason: 'Command failed.' }));
+  assert.equal(JSON.parse(stop('two')).decision, 'block');
+  assert.equal(JSON.parse(stop('two')).decision, 'block');
+});
+test('start and update accept field flags in place of a spec file', t => {
+  const fixture = repo(t);
+  assert.match(fixture.cli('start', '--goal', 'Keep state', '--criterion', 'one', '--planned-edit', 'a', '--evidence', 'x').stderr, /start does not record evidence/);
+  const started = fixture.cli('start', '--goal', 'Keep state', '--criterion', 'one', '--criterion', 'two', '--planned-edit', 'src/owner.ts');
+  assert.equal(started.status, 0, started.stderr);
+  assert.deepEqual(JSON.parse(started.stdout).criteria, ['one', 'two']);
+  const updated = fixture.cli('update', '--phase', 'implement', '--evidence', 'first', '--evidence', 'second', '--next', 'Verify');
+  assert.equal(updated.status, 0, updated.stderr);
+  const task = JSON.parse(updated.stdout);
+  assert.deepEqual([task.phase, task.nextAction, task.evidence], ['implement', 'Verify', ['first', 'second']]);
+  fixture.put('.task.json', '{}');
+  for (const args of [['update'], ['update', '--spec', '.task.json', '--phase', 'verify'], ['update', '--goal', 'moved'], ['update', '--phase', 'complete'], ['finish', '--phase', 'verify']]) {
+    assert.notEqual(fixture.cli(...args).status, 0, args.join(' '));
+  }
+  assert.equal(JSON.parse(fixture.cli('status').stdout).task.goal, 'Keep state');
 });
 test('Stop names the running verify instead of the previous receipt', t => {
   const fixture = repo(t);

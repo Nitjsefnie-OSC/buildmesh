@@ -14,6 +14,8 @@ npm run gh -- issue 2623
 Requires Node/npm and `gh` on PATH with its usual GitHub login (`gh auth login`).
 The command uses origin's owner/repository, or `GH_REPO` when set, on github.com.
 It makes one `gh api graphql` request, without caching or follow-up pagination.
+Claude Code cloud sessions refuse GraphQL; there it reads the same fields over
+REST, and works out the review decision from each reviewer's latest verdict.
 PR output includes number, title, URL, state, head ref, draft/review decision,
 labels, check rollup and conclusion counts, recent comment bodies and reviews.
 Issue output includes number, title, URL, state, a body excerpt, labels and

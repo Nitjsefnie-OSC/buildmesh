@@ -37,6 +37,14 @@ test('documentation guard scopes command parsing to real commit and message segm
   assert.equal(isDocumentationPath('CONTEXT.md'), true);
 });
 
+test('documentation guard reads a heredoc message when another command follows on its opening line', () => {
+  const commit = (body, rest) => `git commit -F - <<'E'${rest}\nfeat: x\n\n${body}\nE\n`;
+  for (const rest of ['', ' && git push', ' ; git status']) {
+    assert.equal(decideFor(commit('docs: none — internal', rest), ['src/App.tsx']), null, rest);
+    assert.equal(decideFor(commit('no decision', rest), ['src/App.tsx']).permissionDecision, 'deny', rest);
+  }
+});
+
 test('documentation guard denies a behavior-sensitive commit without a decision', () => {
   const verdict = decideFor('git commit -m "feat: change the spawn flow"', ['src/components/SpawnMenu.tsx']);
   assert.equal(verdict.permissionDecision, 'deny');

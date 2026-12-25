@@ -56,6 +56,8 @@ When the verification includes remote state — a pushed branch, a PR awaiting c
 
 ## Remote CI
 
+To wait on a pull request, run `npm run harness -- pr-watch <number>` in the background instead of polling. It applies the rules below, and reports once: a failed job, a lost runner with its re-run command, a conflict, new comments, or green. In a cloud session `gh run` and `gh pr` are refused, so use it or `gh api`.
+
 Remote state comes from one run, never from a PR rollup. `gh pr checks <pr>` aggregates every workflow run the branch ever triggered, so a `pending` entry from a superseded or cancelled run keeps being reported after the live run has already finished. Resolve the run for the pushed commit — `--commit`, not `--branch`, so a new run that has not registered yet cannot hand you the previous one — then poll that run's jobs:
 
 ```powershell
