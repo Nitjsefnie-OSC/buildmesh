@@ -225,18 +225,28 @@ function PrFileList({
   );
 }
 
+function explainMissingPatch(file: PrFileEntry): string {
+  if (file.additions + file.deletions > 0) {
+    return 'Diff not available — GitHub did not send it for this file.';
+  }
+  if (file.status === 'renamed') {
+    return file.previous_filename
+      ? `Renamed from ${file.previous_filename} — no text lines changed.`
+      : 'Renamed — no text lines changed.';
+  }
+  return 'GitHub sent no text diff for this file. It may be binary or empty, or only its mode changed.';
+}
+
 /** Single-file patch view — line-by-line +/−/context rendering of
  *  GitHub's unified diff text. Issue #725: the body now flows through the
  *  shared `<HunkBlock>` from `<Diff>`, so PR diffs pick up the canonical
  *  `w-10` gutters and `/15` accent-fill opacity the desktop review surface
  *  uses (the previous bespoke renderer used just a `w-4` marker column). */
 function PrPatch({ file }: { file: PrFileEntry }) {
-  // A binary file: GitHub omits `patch` (we send "" via #[serde(default)]).
-  // Render an "Binary file" placeholder rather than a blank pane.
   if (file.patch === '') {
     return (
-      <div className="h-full flex items-center justify-center text-text-muted text-micro italic px-3 text-center">
-        Binary file not shown
+      <div className="h-full flex items-center justify-center text-text-muted text-micro italic px-3 text-center wrap-anywhere">
+        {explainMissingPatch(file)}
       </div>
     );
   }

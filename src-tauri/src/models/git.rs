@@ -139,6 +139,9 @@ pub struct FileDiff {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub symlink: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub submodule: Option<bool>,
     #[serde(default)]
     pub large: bool,
     #[serde(default)]

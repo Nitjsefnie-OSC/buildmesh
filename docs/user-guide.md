@@ -264,15 +264,17 @@ appears and the file is not presented as successfully reviewed.
 In the lists of changed files, `?` marks a file git does not track yet; once
 you stage it, the mark is `A`. A binary file or a symlink says `binary` or
 `symlink` where other files show their line counts, and the diff of a symlink
-shows the path it points to. **Stage File** and **Revert File** above a diff act
-on that file, and a message confirms when it is done. Revert puts the file back
-as it is in the last commit, or deletes a file that commit does not have.
-Reverting a file that is in a merge conflict ends the conflict of that file and
-leaves the conflicts of other files open. If `git diff HEAD` shows the file as
-renamed, Stage also stages the removal of the old file, and Revert deletes the
-new file and brings the old one back. If Revert cannot bring the old file back,
-for example because something else now sits at the old path, it stops with an
-error and keeps the new file.
+shows the path it points to. Outside a merge conflict, the diff of a submodule
+shows its old and new commit as `Subproject commit` lines, and the new one ends
+in `-dirty` if the submodule has uncommitted changes. **Stage File** and
+**Revert File** above a diff act on that file, and a message confirms when it is
+done. Revert puts the file back as it is in the last commit, or deletes a file
+that commit does not have. Reverting a file that is in a merge conflict ends the
+conflict of that file and leaves the conflicts of other files open. If
+`git diff HEAD` shows the file as renamed, Stage also stages the removal of the
+old file, and Revert deletes the new file and brings the old one back. If Revert
+cannot bring the old file back, for example because something else now sits at
+the old path, it stops with an error and keeps the new file.
 
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the

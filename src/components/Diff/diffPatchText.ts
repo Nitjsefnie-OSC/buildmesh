@@ -22,7 +22,7 @@ function filePatchLines(f: FileDiff): string[] {
   const oldPath = f.old_path ?? f.path;
   const isNew = f.status === 'added' || f.status === 'untracked';
   const isDeleted = f.status === 'deleted';
-  const mode = f.symlink ? '120000' : '100644';
+  const mode = f.symlink ? '120000' : f.submodule ? '160000' : '100644';
   const lines = [`diff --git ${gitPath('a/', oldPath)} ${gitPath('b/', f.path)}`];
   if (isNew) lines.push(`new file mode ${mode}`);
   if (isDeleted) lines.push(`deleted file mode ${mode}`);
