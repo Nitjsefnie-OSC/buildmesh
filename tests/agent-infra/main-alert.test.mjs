@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { AGGREGATE_UPSTREAMS } from '../../scripts/ci/job-verdict.mjs';
 import { decide, run } from '../../scripts/ci/main-alert.mjs';
 
 const RUST = 'Verification / Rust tests (db)';
@@ -8,9 +10,26 @@ const GATE = 'Verification / Rust tests + TS bindings';
 const job = (name, conclusion) => ({ name, conclusion, html_url: 'https://x/job', steps: [] });
 
 test('a cancelled runner neither opens nor closes the alert', () => {
-  const jobs = [job('macos', 'cancelled'), job(GATE, 'failure')];
+  const jobs = [job('Verification / macOS candidate audit and Intel bundle names', 'cancelled'), job(GATE, 'failure')];
   assert.equal(decide({ jobs, issue: null }).action, 'none');
   assert.equal(decide({ jobs, runNumber: 50, issue: { run: 50, names: ['macos'] } }).action, 'none');
+});
+
+test('an aggregate is reported unless one of its own upstream jobs explains it', () => {
+  assert.deepEqual(decide({ jobs: [job('Weekly package smoke (macos-latest)', 'cancelled'), job(GATE, 'failure')], issue: null }).names, [GATE]);
+  assert.deepEqual(decide({ jobs: [job('Verification / Verify-smoke (Linux)', 'failure'), job(GATE, 'failure')], issue: null }).names, ['Verification / Verify-smoke (Linux)', GATE]);
+});
+
+test('the aggregate upstream lists match the needs in verify.yml', () => {
+  const { jobs } = parse(readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+  const needs = id => [jobs[id].needs ?? []].flat();
+  for (const [aggregate, upstreams] of Object.entries(AGGREGATE_UPSTREAMS)) {
+    const id = Object.keys(jobs).find(key => jobs[key].name === aggregate);
+    assert.ok(id, aggregate);
+    const all = new Set(needs(id).flatMap(need => [need, ...needs(need)]));
+    for (const need of all) assert.ok(upstreams.some(name => jobs[need].name.startsWith(name)), `${aggregate} needs ${jobs[need].name}`);
+    for (const name of upstreams) assert.ok([...all].some(need => jobs[need].name.startsWith(name)), `${aggregate} no longer needs ${name}`);
+  }
 });
 
 test('the alert opens once, updates for a new failure, trims what recovers and closes when all of it passed', () => {

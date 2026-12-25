@@ -47,7 +47,12 @@ export function run(runId, { repository, exec = execFileSync } = {}) {
   };
   const base = `repos/${repository}`;
   const current = api([`${base}/actions/runs/${runId}`]);
-  const jobs = api([`${base}/actions/runs/${runId}/jobs?per_page=100`]).jobs;
+  const jobs = [];
+  for (let page = 1; ; page += 1) {
+    const rows = api([`${base}/actions/runs/${runId}/jobs?per_page=100&page=${page}`]).jobs;
+    jobs.push(...rows);
+    if (rows.length < 100) break;
+  }
   const open = api([`${base}/issues?state=open&labels=${LABEL}&per_page=100`])
     .find(row => !row.pull_request && MARKER.test(row.body ?? ''));
   const issue = open ? { number: open.number, body: open.body, ...JSON.parse(MARKER.exec(open.body)[1]) } : null;

@@ -20,7 +20,7 @@ async function watch(t, states, { root, ...options } = {}) {
     if (state.error) throw new Error(state.error);
     const answer = /\/pulls\/7$/.test(endpoint) ? { state: 'open', merged: false, mergeable: true, created_at: '2026-01-01T00:00:00Z', head: { sha: HEAD }, base: { ref: 'main' }, ...state.pr }
       : /\/actions\/runs\?/.test(endpoint) ? { workflow_runs: state.runs }
-        : /\/jobs\?/.test(endpoint) ? { jobs: state.jobs }
+        : /\/jobs\?/.test(endpoint) ? { jobs: Array.isArray(state.jobs) ? state.jobs : state.jobs[/runs\/(\d+)/.exec(endpoint)[1]] }
           : /\/issues\/7\/comments/.test(endpoint) ? state.comments
             : /\/reviews\?/.test(endpoint) ? state.reviews
               : /\/rules\/branches\/main$/.test(endpoint) ? [{ type: 'required_status_checks', parameters: { required_status_checks: state.required.map(context => ({ context })) } }]
@@ -51,7 +51,7 @@ test('reports a real failure while other jobs still run, without the aggregate t
 
 test('a lost runner is a re-run, not a failure, and only when a required check needed it', async t => {
   const red = run({ conclusion: 'failure' });
-  const lost = await watch(t, [{ runs: [red], jobs: [job('macOS audit', 'cancelled'), job(GATE, 'failure')] }]);
+  const lost = await watch(t, [{ runs: [red], jobs: [job('macOS candidate audit and Intel bundle names', 'cancelled'), job(GATE, 'failure')] }]);
   assert.equal(lost.outcome, 'BLOCKED');
   assert.match(lost.text, /^RUNNER: [\s\S]*actions\/runs\/1\/rerun-failed-jobs/);
   const covered = await watch(t, [{ runs: [red], jobs: [job('macOS audit', 'cancelled'), job(GATE, 'success')] }]);
@@ -64,6 +64,16 @@ test('a job stopped partway is a failure to investigate, not a lost runner', asy
   const result = await watch(t, [{ runs: [run({ conclusion: 'failure' })], jobs: [hung, job(GATE, 'failure')] }]);
   assert.equal(result.outcome, 'FAIL');
   assert.match(result.text, /Run vitest \(stopped before it finished/);
+});
+
+test('a lost runner in one workflow neither hides nor blocks the required checks of another', async t => {
+  const other = run({ id: 2, workflow_id: 10, name: 'Dev app', conclusion: 'cancelled' });
+  const lost = [job('macOS audit', 'cancelled')];
+  const green = await watch(t, [{ runs: [run(), other], jobs: { 1: [job(GATE, 'success')], 2: lost } }]);
+  assert.match(green.text, /^GREEN: .*every required check passed/);
+  const red = await watch(t, [{ runs: [run({ conclusion: 'failure' }), other], jobs: { 1: [job(GATE, 'failure')], 2: [job('macOS candidate audit', 'cancelled')] } }]);
+  assert.equal(red.outcome, 'FAIL');
+  assert.match(red.text, /TS bindings/);
 });
 
 test('an older run of the same workflow does not decide the result', async t => {

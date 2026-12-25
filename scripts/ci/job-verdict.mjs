@@ -1,4 +1,9 @@
-const AGGREGATES = /(?:^|\/ )(?:Quality \(Linux\)|Rust tests \+ TS bindings)$/;
+const QUALITY = ['Detect changes', 'Quality gates (Linux)', 'Quality vitest ('];
+export const AGGREGATE_UPSTREAMS = {
+  'Quality (Linux)': QUALITY,
+  'Rust tests + TS bindings': [...QUALITY, 'Quality (Linux)', 'Rust build (compile)', 'Rust tests (', 'Rust export, doc, and integration tests', 'macOS candidate audit'],
+};
+const baseName = name => name.split(' / ').at(-1);
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 
 const stoppedStep = job => job.steps?.find(step => step.conclusion === 'cancelled');
@@ -6,10 +11,11 @@ const isCancelled = job => ['cancelled', 'abandoned'].includes(job.conclusion);
 
 export function jobVerdict(jobs) {
   const failed = jobs.filter(job => FAILED.has(job.conclusion) || (isCancelled(job) && stoppedStep(job)));
-  const roots = failed.filter(job => !AGGREGATES.test(job.name));
   const cancelled = jobs.filter(job => isCancelled(job) && !stoppedStep(job));
+  const notGreen = [...failed, ...cancelled].map(job => baseName(job.name));
+  const echoes = job => AGGREGATE_UPSTREAMS[baseName(job.name)]?.some(upstream => notGreen.some(name => name.startsWith(upstream)));
   return {
-    failed: roots.length || cancelled.length ? roots : failed,
+    failed: failed.filter(job => !echoes(job)),
     cancelled,
     passed: jobs.filter(job => job.conclusion === 'success').map(job => job.name),
   };

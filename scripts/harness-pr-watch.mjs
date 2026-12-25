@@ -50,10 +50,13 @@ export function inspect(read, repository, number, since) {
   if (pr.mergeable === false) return { outcome: 'FAIL', lines: [`CONFLICT: ${title} conflicts with ${pr.base.ref}. Merge ${pr.base.ref} and resolve it.`] };
 
   const runs = latestRuns(read(`${repository}/actions/runs?head_sha=${head}&event=pull_request&per_page=100`).workflow_runs);
-  const jobs = runs.filter(run => run.status !== 'completed' || run.conclusion !== 'success')
-    .flatMap(run => read(`${repository}/actions/runs/${run.id}/jobs?per_page=100`).jobs.map(job => ({ ...job, run })));
+  const jobsOf = run => read(`${repository}/actions/runs/${run.id}/jobs?per_page=100`).jobs.map(job => ({ ...job, run }));
+  const passedRun = run => run.status === 'completed' && run.conclusion === 'success';
+  const jobs = runs.filter(run => !passedRun(run)).map(jobsOf);
   const settled = runs.length > 0 && runs.every(run => run.status === 'completed');
-  const { failed, cancelled } = jobVerdict(jobs);
+  const verdicts = jobs.map(jobVerdict);
+  const failed = verdicts.flatMap(verdict => verdict.failed);
+  const cancelled = verdicts.flatMap(verdict => verdict.cancelled);
   if (failed.length) {
     return { outcome: 'FAIL', lines: [
       `FAILED: ${title}, ${failed.length} job(s)${settled ? '' : '; other jobs are still running'}.`,
@@ -70,7 +73,8 @@ export function inspect(read, repository, number, since) {
   if (!settled) return null;
   const required = !cancelled.length ? [] : read(`${repository}/rules/branches/${encodeURIComponent(pr.base.ref)}`)
     .flatMap(rule => rule.parameters?.required_status_checks ?? []).map(check => check.context);
-  const satisfied = name => jobs.some(job => job.name === name && ['success', 'skipped', 'neutral'].includes(job.conclusion));
+  const reported = required.length ? [...jobs.flat(), ...runs.filter(passedRun).flatMap(jobsOf)] : [];
+  const satisfied = name => reported.some(job => job.name === name && ['success', 'skipped', 'neutral'].includes(job.conclusion));
   const ready = `Mergeable: ${pr.mergeable ?? 'not computed yet'}.`;
   if (cancelled.length && required.length && required.every(satisfied)) {
     return { outcome: 'PASS', lines: [`GREEN: ${title}; every required check passed. ${ready}`, `  ${cancelled.length} other job(s) lost their runner; no action needed.`] };
