@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { isAuthError, listNodes, type AgentNode } from "./api";
-import { lifecycleNodePatch } from "../lib/status";
+import { withLifecycleEvent } from "./nodeControls";
 import { useVisibilityPolling } from "./useVisibilityPolling";
 import { useWsEvents } from "./useWsEvents";
 
@@ -29,7 +29,7 @@ export function useLiveNode(initial: AgentNode, onAuthFailed: () => void) {
   useVisibilityPolling(refresh, 5000);
   useWsEvents((msg) => {
     if (msg.type !== "agent-lifecycle" || msg.session_id !== nodeId) return;
-    setNode((current) => ({ ...current, ...lifecycleNodePatch(msg) }));
+    setNode((current) => withLifecycleEvent(current, msg));
     void refresh(() => true);
   }, onAuthFailed);
 

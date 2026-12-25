@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentNode, Provider, closeNode, isAuthError, listNodes, listProviders, renameNode, restartNode, sendNodeKeys } from "../api";
-import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, lifecycleNodePatch, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
-import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded } from "../nodeControls";
+import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
+import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded, withLifecycleEvent } from "../nodeControls";
 import { StatusGlyph } from "../components/StatusGlyph";
 import { AppBar } from "../ui";
 import { useVisibilityPolling } from "../useVisibilityPolling";
@@ -141,7 +141,7 @@ export default function NodeOverview({
   useWsEvents((msg) => {
     if (msg.type === "agent-lifecycle" && msg.session_id === initial.id) {
       eventVersion.current += 1;
-      setNode((current) => ({ ...current, ...lifecycleNodePatch(msg) }));
+      setNode((current) => withLifecycleEvent(current, msg));
       if (msg.kind === 'signal_unavailable' || msg.kind === 'process_running') return;
       updateContext(
         msg.status === "awaiting_input"
