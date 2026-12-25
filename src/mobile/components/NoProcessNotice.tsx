@@ -1,5 +1,6 @@
 import type { AgentNode, Provider } from "../api";
-import { canRestartNode, canResumeNode, isStarting } from "../nodeControls";
+import { isStartingStatus } from "../../lib/status";
+import { canRestartNode, canResumeNode } from "../nodeControls";
 
 export function NoProcessNotice({
   node,
@@ -19,7 +20,7 @@ export function NoProcessNotice({
     : canRestartNode(node, providers)
       ? "Restart agent"
       : undefined;
-  const text = isStarting(node)
+  const text = isStartingStatus(node.status)
     ? "This agent's process is not running yet."
     : `This agent's process is not running.${providers && !control ? " Start it on the desktop." : ""}`;
   return (
