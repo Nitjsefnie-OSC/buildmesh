@@ -14,7 +14,7 @@ describe('ExitConfirmationModal (issue #1501 + #1654 review round 2)', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Exit Buildmesh?' })).toBeTruthy();
-    expect(screen.getByText('You have 2 active agent session(s) running.')).toBeTruthy();
+    expect(screen.getByText('You have 2 active agent sessions running.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Keep Working' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Exit Buildmesh' })).toBeTruthy();
     expect(screen.getByTestId('exit-confirm-exit')).toBeTruthy();
@@ -83,6 +83,41 @@ describe('ExitConfirmationModal (issue #1501 + #1654 review round 2)', () => {
     expect(alert.textContent).toContain('Exiting will permanently terminate their progress');
     expect(alert.textContent).toContain('fresh-agent (Claude Code)');
     expect(alert.textContent).toContain('shell (Terminal)');
+  });
+
+  it.each([
+    ['window-close', 1, 'The following session does not support resumption or has not saved a session ID. Exiting will permanently terminate its progress:'],
+    ['window-close', 2, 'The following sessions do not support resumption or have not saved a session ID. Exiting will permanently terminate their progress:'],
+    ['update-restart', 1, 'The following session does not support resumption or has not saved a session ID. Restarting will permanently terminate its progress:'],
+    ['update-restart', 2, 'The following sessions do not support resumption or have not saved a session ID. Restarting will permanently terminate their progress:'],
+  ] as const)('words the %s warning for the %i listed, not for the active count', (mode, listed, warning) => {
+    render(
+      <ExitConfirmationModal
+        activeCount={3}
+        nonResumable={[
+          { id: 1, name: 'fresh-agent', providerDisplay: 'Claude Code' },
+          { id: 2, name: 'shell', providerDisplay: 'Terminal' },
+        ].slice(0, listed)}
+        mode={mode}
+        onKeepWorking={() => {}}
+        onExit={() => {}}
+      />,
+    );
+    expect(screen.getByRole('dialog').textContent).toContain('You have 3 active agent sessions running.');
+    expect(screen.getByRole('alert').textContent).toContain(warning);
+  });
+
+  it('marks the warning with a text glyph that screen readers skip, not with an emoji', () => {
+    render(
+      <ExitConfirmationModal
+        activeCount={1}
+        nonResumable={[{ id: 1, name: 'shell', providerDisplay: 'Terminal' }]}
+        mode="window-close"
+        onKeepWorking={() => {}}
+        onExit={() => {}}
+      />,
+    );
+    expect(screen.getByRole('alert').querySelector('[aria-hidden="true"]')?.textContent).toBe('\u26A0');
   });
 
   it('omits the warning section when every session is resumable', () => {

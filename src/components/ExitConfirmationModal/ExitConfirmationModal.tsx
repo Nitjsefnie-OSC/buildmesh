@@ -51,6 +51,7 @@ export function ExitConfirmationModal({
     ? isRestart ? 'Restarting…' : 'Exiting…'
     : isRestart ? 'Restart now' : 'Exit Buildmesh';
   const ctaTestId = isRestart ? 'exit-confirm-restart' : 'exit-confirm-exit';
+  const oneListed = nonResumable.length === 1;
 
   // While destruction is in flight the modal is a progress surface, not a
   // dismissible dialog: Escape/backdrop route to a no-op and backdrop
@@ -73,11 +74,15 @@ export function ExitConfirmationModal({
           role="alert"
           className="mb-4 border border-status-warning/40 bg-status-warning/10 rounded-md px-4 py-3 text-status-warning"
         >
-          <p className="text-meta mb-2">
-            <span aria-hidden="true">⚠️ </span>
-            The following session(s) do not support resumption or have not saved a session ID.
-            {isRestart ? ' Restarting' : ' Exiting'} will permanently terminate their progress:
-          </p>
+          <div className="flex items-start gap-2 text-meta mb-2">
+            <span aria-hidden="true">⚠</span>
+            <p>
+              {oneListed
+                ? 'The following session does not support resumption or has not saved a session ID.'
+                : 'The following sessions do not support resumption or have not saved a session ID.'}
+              {isRestart ? ' Restarting' : ' Exiting'} will permanently terminate {oneListed ? 'its' : 'their'} progress:
+            </p>
+          </div>
           <ul className="list-disc list-inside text-meta space-y-0.5">
             {nonResumable.map((n) => (
               <li key={n.id}>

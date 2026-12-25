@@ -147,7 +147,7 @@ export function shouldConfirmExit<T extends Pick<AgentNode, 'status'>>(
 
 /** Spec copy for the modal body (issue #1501 §3). */
 export function formatExitBody(activeCount: number): string {
-  return `You have ${activeCount} active agent session(s) running.`;
+  return `You have ${activeCount} active agent session${activeCount === 1 ? '' : 's'} running.`;
 }
 
 /**

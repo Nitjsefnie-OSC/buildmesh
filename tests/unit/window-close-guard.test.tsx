@@ -154,7 +154,7 @@ describe('WindowCloseGuard (issue #1501)', () => {
     const { prevented } = await fireClose();
     expect(prevented).toBe(true);
     await screen.findByRole('heading', { name: 'Exit Buildmesh?' });
-    expect(screen.getByText('You have 2 active agent session(s) running.')).toBeTruthy();
+    expect(screen.getByText('You have 2 active agent sessions running.')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('fresh-agent (Claude Code)');
   });
 
