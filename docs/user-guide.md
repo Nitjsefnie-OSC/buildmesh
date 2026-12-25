@@ -315,6 +315,14 @@ Closing an active node that runs in the repository root asks for confirmation.
 its process and removes the node while preserving repository files. Worktree
 nodes retain their separate confirmation for uncommitted or unpushed work.
 
+When you close the active node, the next card in the grid becomes active, or the
+previous one if there is no next card. In a group, the next or previous tab of
+the same card comes first. In Single, when the closed card is not in the grid
+behind it or was its only card, the node that Single shows next becomes active.
+While the Mesh Channel is open, nothing becomes active. The new node's terminal
+takes the keyboard, unless you have moved to a text field, a dialog or another
+control in the meantime.
+
 The first successful loop is: **install → configure → spawn → inspect → verify
 → integrate**. If a step does not behave as described, start with
 [Troubleshooting](troubleshooting.md).

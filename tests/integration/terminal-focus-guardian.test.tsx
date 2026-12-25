@@ -18,11 +18,14 @@
  * Run with: npm test -- --run tests/integration/terminal-focus-guardian.test.tsx
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act, fireEvent } from '@testing-library/react';
+import { invoke } from '@tauri-apps/api/core';
+import { render, act, fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useUIStore } from '../../src/stores/uiStore';
+import { useWorktreeClosePromptStore } from '../../src/stores/worktreeClosePromptStore';
 
 if (!('ResizeObserver' in globalThis)) {
   (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
@@ -162,6 +165,10 @@ vi.mock('@xterm/addon-unicode11', () => ({
 // separate cache mock is needed.
 
 import { AgentTerminal, terminalManager } from '../../src/components/Terminal/Terminal';
+import { AgentNodeView } from '../../src/components/AgentNodeView/AgentNodeView';
+import { NodeItem } from '../../src/components/Sidebar/NodeItem';
+import { getMeshColor } from '../../src/lib/meshColors';
+import { WorktreeCloseDialog } from '../../src/components/WorktreeCloseDialog/WorktreeCloseDialog';
 import { seedAgentNodes } from '../unit/helpers/seedAgentNodes';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { Mesh } from '../../src/types/generated/Mesh';
@@ -637,5 +644,111 @@ describe('AgentTerminal focus guardian', () => {
     // fired MouseEvent.
     expect(menu.style.top).toBe('84px');
     expect(menu.style.left).toBe('42px');
+  });
+});
+
+describe('keyboard focus after closing the active node', () => {
+  const NODES = [2, 3].map(id => ({ ...RUNNING_NODE, id, name: `agent-${id}`, position: id }));
+  const CLEAN_WORKTREE_CLOSES_AT_ONCE = '/repo/.claude/worktrees/agent-2';
+  const REPOSITORY_ROOT_ASKS_FIRST = null;
+  const answerSafety = new Map<number, (worktreePath: string | null) => void>();
+
+  const card = (id: number) => document.querySelector<HTMLElement>(`[data-node-card-id="${id}"]`);
+  const terminalInput = (id: number) => card(id)?.querySelector<HTMLElement>('.xterm-helper-textarea') ?? null;
+  const clickClose = (id: number) => userEvent.click(within(card(id)!).getByRole('button', { name: 'Close agent node' }));
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  async function finishSafetyCheck(id: number, worktreePath: string | null) {
+    answerSafety.get(id)!(worktreePath);
+    await settle();
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    answerSafety.clear();
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'get_worktree_close_safety') {
+        return new Promise((resolve) => {
+          answerSafety.set((args as { nodeId: number }).nodeId, worktree_path => resolve({
+            worktree_path, has_uncommitted: false, has_unpushed: false, is_detached: false,
+          }));
+        });
+      }
+      return Promise.resolve(cmd.startsWith('list_') ? [] : null);
+    });
+    seedAgentNodes(NODES, 2);
+    useAgentNodeStore.setState({ closingNodeIds: new Set() });
+    useWorktreeClosePromptStore.setState({ pending: null });
+    useMeshStore.setState({ meshes: [MESH], meshesById: new Map([[MESH.id, MESH]]), selectedMeshId: MESH.id });
+    useUIStore.setState({ viewMode: 'mesh', lastNonSingleMode: 'mesh', activeDiffFile: null, activeCircuitEditorId: null });
+    useNodeActivityStore.setState({ selections: {}, utilities: {}, terminalFocusRequests: {}, consumedTerminalFocusRequests: {}, groups: [] });
+    for (const { id } of NODES) await terminalManager.getOrCreate(id);
+    render(<>
+      <NodeItem node={NODES[0]} meshColor={getMeshColor(MESH.id)} onSelectNode={() => {}} onDeleteNode={() => {}} />
+      <AgentNodeView />
+      <input aria-label="Scratch pad" />
+      <WorktreeCloseDialog />
+    </>);
+    await settle();
+    act(() => terminalInput(2)!.focus());
+  });
+
+  afterEach(() => {
+    for (const { id } of NODES) terminalManager.dispose(id);
+  });
+
+  function expectNeighbourHasKeyboard() {
+    expect(card(2)).toBeNull();
+    expect(terminalInput(3)).not.toBeNull();
+    expect(document.activeElement).toBe(terminalInput(3));
+  }
+
+  it.each([
+    ['its close button', () => within(card(2)!).getByRole('button', { name: 'Close agent node' })],
+    ['another control of its card', () => within(card(2)!).getByRole('button', { name: 'Maximize agent node' })],
+    ['its sidebar row', () => document.querySelector<HTMLElement>('[data-session-id="2"]')!],
+  ])('moves from %s to the terminal of the neighbour', async (_name, focused) => {
+    await clickClose(2);
+    act(() => focused().focus());
+    expect(document.activeElement).toBe(focused());
+    await finishSafetyCheck(2, CLEAN_WORKTREE_CLOSES_AT_ONCE);
+
+    expectNeighbourHasKeyboard();
+  });
+
+  it('moves to the terminal of the neighbour after the close is confirmed', async () => {
+    await clickClose(2);
+    await finishSafetyCheck(2, REPOSITORY_ROOT_ASKS_FIRST);
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    await settle();
+
+    expectNeighbourHasKeyboard();
+  });
+
+  it.each([
+    ['a text field', () => screen.getByRole('textbox', { name: 'Scratch pad' })],
+    ['a control of another card', () => within(card(3)!).getByRole('button', { name: 'Agent node actions' })],
+  ])('stays on %s that the person moved to while the node was closing', async (_name, control) => {
+    await clickClose(2);
+    act(() => control().focus());
+    await finishSafetyCheck(2, CLEAN_WORKTREE_CLOSES_AT_ONCE);
+
+    expect(useAgentNodeStore.getState().activeNodeId).toBe(3);
+    expect(document.activeElement).toBe(control());
+  });
+
+  it.each([
+    ['holds the focus', () => {}],
+    ['has lost the focus to the page', () => (document.activeElement as HTMLElement).blur()],
+  ])('stays out of the terminals while the confirmation of another node %s', async (_name, moveFocus) => {
+    await clickClose(2);
+    await clickClose(3);
+    await finishSafetyCheck(3, REPOSITORY_ROOT_ASKS_FIRST);
+    act(moveFocus);
+    const focused = document.activeElement;
+    await finishSafetyCheck(2, CLEAN_WORKTREE_CLOSES_AT_ONCE);
+
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    expect(useAgentNodeStore.getState().activeNodeId).toBe(3);
+    expect(document.activeElement).toBe(focused);
   });
 });

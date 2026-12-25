@@ -11,6 +11,7 @@ import {
 import * as api from '../../src/lib/tauri';
 import { attachAgentNodeListeners } from '../../src/stores/agentNodeListeners';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import { useUIStore } from '../../src/stores/uiStore';
 import { useWorktreeClosePromptStore } from '../../src/stores/worktreeClosePromptStore';
 import type { WorktreeCloseSafety } from '../../src/lib/worktreeClose';
@@ -1783,6 +1784,143 @@ describe('useAgentNodeStore', () => {
       useWorktreeClosePromptStore.getState().choose('cancel');
       await closeB;
       expect(useAgentNodeStore.getState().closingNodeIds.has(51)).toBe(false);
+    });
+  });
+
+  describe('selection after a close', () => {
+    const NODES = [
+      makeNode({ id: 1, name: 'delta', position: 0, is_pinned: true }),
+      makeNode({ id: 2, name: 'alpha', position: 1, status: 'running' }),
+      makeNode({ id: 3, name: 'charlie', position: 2, is_pinned: true }),
+      makeNode({ id: 4, name: 'bravo', position: 3 }),
+      makeNode({ id: 5, name: 'echo', position: 0, mesh_id: 2, is_pinned: true }),
+    ];
+    const reviewer = (id: number, source: number) => ({
+      [id]: { node_id: id, run_id: 9, circuit_id: 3, circuit_name: 'Review', state: 'running', parent_node_id: source },
+    });
+    const focusRequests = () => useNodeActivityStore.getState().terminalFocusRequests;
+
+    beforeEach(() => {
+      seedAgentNodes(NODES, 2);
+      mockDeleteFlow(makeSafety());
+      useMeshStore.setState({ selectedMeshId: 1 });
+      useUIStore.setState({
+        viewMode: 'mesh', lastNonSingleMode: 'mesh',
+        gridSearchQuery: '', gridProviderFilter: null, gridStatusFilter: null,
+        gridSortBy: 'custom', gridSortDirection: 'asc',
+      });
+      useNodeActivityStore.setState({
+        groups: [], selections: {}, utilities: {}, terminalFocusRequests: {}, consumedTerminalFocusRequests: {},
+      });
+    });
+
+    interface CloseCase {
+      close: number;
+      expected: number | null;
+      ui?: Partial<ReturnType<typeof useUIStore.getState>>;
+      groups?: number[][];
+      reviews?: Record<number, ReturnType<typeof reviewer>[number]>;
+      selections?: Record<number, { nodeId: number; utility: boolean }>;
+      nodes?: AgentNode[];
+      selectedMeshId?: number | null;
+    }
+
+    it.each<[string, CloseCase]>([
+      ['the next card', { close: 2, expected: 3 }],
+      ['the previous card when the last one closes', { close: 4, expected: 3 }],
+      ['nothing when the only card of the Mesh closes', { close: 5, expected: null, selectedMeshId: 2 }],
+      ['the next card in a descending name sort', { close: 4, expected: 2, ui: { gridSortBy: 'name', gridSortDirection: 'desc' } }],
+      ['the next card that passes the status filter', { close: 1, expected: 3, ui: { gridStatusFilter: 'idle' } }],
+      ['the next card that matches the search', { close: 1, expected: 4, ui: { gridSearchQuery: 'a' }, nodes: NODES.map(n => n.id === 2 || n.id === 3 ? { ...n, name: 'zz' } : n) }],
+      ['the next pinned card, in another Mesh', { close: 3, expected: 5, ui: { viewMode: 'pinned', lastNonSingleMode: 'pinned' } }],
+      ['the next card in All Nodes', { close: 4, expected: 5, ui: { viewMode: 'all', lastNonSingleMode: 'all' }, selectedMeshId: null }],
+      ['nothing when the grid does not show the closed node', { close: 1, expected: null, selectedMeshId: 2 }],
+      ['nothing in Chat, which draws no cards', { close: 1, expected: null, ui: { viewMode: 'chat' } }],
+      ['the next card that is not archived', { close: 2, expected: 4, nodes: NODES.map(n => n.id === 3 ? { ...n, status: 'archived' as const } : n) }],
+      ['the next tab of the same card', { close: 1, expected: 2, groups: [[4, 1, 2]] }],
+      ['the previous tab when the last one closes', { close: 2, expected: 1, groups: [[4, 1, 2]] }],
+      ['the next tab when the tab that names the card closes', { close: 4, expected: 1, groups: [[4, 1, 2]] }],
+      ['the next card when the filter hides the remaining tabs', { close: 2, expected: 4, groups: [[2, 1]], ui: { gridSearchQuery: 'a' }, nodes: NODES.map(n => n.id === 1 || n.id === 3 ? { ...n, name: 'zz' } : n) }],
+      ['a reviewer that becomes its own card', { close: 1, expected: 3, reviews: { ...reviewer(3, 1), ...reviewer(4, 1) } }],
+      ['the tab that the next card shows', { close: 2, expected: 4, groups: [[3, 4]], selections: { 3: { nodeId: 4, utility: false } } }],
+      ['the next card of the grid behind Single', { close: 3, expected: 5, ui: { viewMode: 'single', lastNonSingleMode: 'pinned' } }],
+      ['the next tab in Single when the grid behind it hides the card', { close: 2, expected: 4, groups: [[2, 4]], ui: { viewMode: 'single', lastNonSingleMode: 'pinned' } }],
+      ['the node that Single shows next when the closed one was not in the grid', { close: 2, expected: 1, ui: { viewMode: 'single', lastNonSingleMode: 'pinned' } }],
+      ['the node that Single shows next when the closed one was the only card of the grid', { close: 5, expected: 1, ui: { viewMode: 'single' }, selectedMeshId: 2 }],
+      ['nothing in Single when no node is left', { close: 1, expected: null, ui: { viewMode: 'single' }, nodes: [NODES[0]] }],
+    ])('selects %s', async (_name, { close, expected, ui, groups, reviews, selections, nodes, selectedMeshId = 1 }) => {
+      seedAgentNodes(nodes ?? NODES, close);
+      useAgentNodeStore.setState({ circuitOwnerships: reviews ?? {} });
+      useMeshStore.setState({ selectedMeshId });
+      useUIStore.setState(ui ?? {});
+      useNodeActivityStore.setState({ groups: groups ?? [], selections: selections ?? {} });
+      const { viewMode } = useUIStore.getState();
+
+      await useAgentNodeStore.getState().deleteAgentNode(close);
+
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(expected);
+      expect(Object.keys(focusRequests()).map(Number)).toEqual(expected === null ? [] : [expected]);
+      expect(useMeshStore.getState().selectedMeshId).toBe(selectedMeshId);
+      expect(useUIStore.getState().viewMode).toBe(viewMode);
+    });
+
+    it('moves the selection in the same update that removes the row', async () => {
+      const selectedWithoutRow: (number | null)[] = [];
+      const stop = useAgentNodeStore.subscribe((state) => {
+        if (!state.nodesById[2]) selectedWithoutRow.push(state.activeNodeId);
+      });
+
+      await useAgentNodeStore.getState().deleteAgentNode(2);
+      stop();
+
+      expect(new Set(selectedWithoutRow)).toEqual(new Set([3]));
+    });
+
+    it('uses the order at the moment the row disappears, not at the click', async () => {
+      let resolveSafety!: (safety: WorktreeCloseSafety) => void;
+      const safety = new Promise<WorktreeCloseSafety>((resolve) => { resolveSafety = resolve; });
+      mockInvoke.mockImplementation((cmd: string) =>
+        cmd === 'get_worktree_close_safety' ? safety : Promise.resolve(undefined));
+
+      const close = useAgentNodeStore.getState().deleteAgentNode(2);
+      useAgentNodeStore.getState().removeAgentNode(3);
+      resolveSafety(makeSafety());
+      await close;
+
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(4);
+    });
+
+    it.each([
+      ['closing a node that is not active', 4, 'remove' as const],
+      ['cancelling the close of the active node', 2, 'cancel' as const],
+    ])('leaves the selection and the focus alone when %s', async (_name, id, action) => {
+      mockDeleteFlow(makeSafety({ has_uncommitted: true }));
+      setWorktreeCloseActionResolverForTests(vi.fn().mockResolvedValue(action));
+
+      await useAgentNodeStore.getState().deleteAgentNode(id);
+
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(2);
+      expect(focusRequests()).toEqual({});
+    });
+
+    it('selects nothing when the backend retires the active node', () => {
+      useAgentNodeStore.getState().removeAgentNode(2);
+
+      expect(useAgentNodeStore.getState().activeNodeId).toBeNull();
+      expect(focusRequests()).toEqual({});
+    });
+
+    it('keeps the new selection when the delete fails and the row returns', async () => {
+      mockInvoke.mockImplementation((cmd: string) => {
+        if (cmd === 'get_worktree_close_safety') return Promise.resolve(makeSafety());
+        if (cmd === 'delete_agent_node') return Promise.reject(new Error('db locked'));
+        return Promise.resolve(undefined);
+      });
+
+      await expect(useAgentNodeStore.getState().deleteAgentNode(2)).rejects.toThrow('db locked');
+
+      expect(useAgentNodeStore.getState().nodesById[2]).toEqual(NODES[1]);
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(3);
     });
   });
 
