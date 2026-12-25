@@ -508,9 +508,9 @@ that of a running agent that a Circuit step set to `idle`; only
 Resume or Restart changes nothing for it: the route answers `200` with the same
 node.
 
-`process_running: false` does not close the composer for any other status,
-because the value can be older than a live event that says the agent is `ready`
-again.
+`process_running: false` does not close the composer for any other status. A
+reply to a `ready` or `awaiting_input` node without a process answers `503`; the
+phone shows the error and keeps the text.
 
 Each enumerated answer to a question is a tap that prefills the reply composer
 — on the node detail screen and on the mesh's attention deck (the deck hands
@@ -855,21 +855,35 @@ The terminal socket opens for any existing node, with or without a process, and
 the server only logs input that no process can take. The phone clients
 therefore refuse the input themselves (`terminalHasNoProcess` in
 `src/mobile/nodeControls.ts` and `NodeControls.kt`). The terminal has no process
-when an `idle` node has ended by
-[the composer's rule](#mobile-node-controls-and-tap-to-answer), or when a
-`suspended`, `error`, `lost`, `pending` or `spawning` node says
-`process_running: false`. The last two are starting: the server writes
-`spawning` before it prepares the worktree and starts the process, and polls
-answer with such a row until the process exists. A missing field closes nothing
-by itself.
+when the row says `process_running: false`, whatever the status is, or when an
+`idle` node has ended by
+[the composer's rule](#mobile-node-controls-and-tap-to-answer). A missing field
+closes nothing by itself.
+
+The status alone does not say it. The server writes `spawning` before it
+prepares the worktree and starts the process, and polls answer with
+`process_running: false` until the process exists. A Circuit step can set
+`completed` or `running` on an agent without a process, and a Circuit prompt that
+cannot be delivered to one sets `awaiting_input`. An agent that a step set to
+`completed` also keeps that status after Buildmesh was closed and opened again.
+
+In the browser a live event can be newer than the row's `process_running`. When
+it says that the agent is `running`, `ready` or `awaiting_input`,
+`withLifecycleEvent` drops an older `false`, so the value is unknown until the
+next read. Android does not patch rows from events.
+
 While the terminal has no process:
 
 - No key, paste or composed text goes to the socket. Compose keeps its draft,
   and Insert and Send are off.
 - A notice above the terminal and in the Compose sheet says that the process is
   not running. It holds Resume or Restart by the same rules as the detail
-  screen, or names the desktop once the provider list has loaded. For a starting
-  node it says "not running yet" and offers nothing.
+  screen. When it offers neither and the provider list has loaded, it names the
+  desktop for `idle`, `suspended`, `error` and `lost`: the desktop starts an
+  `idle` agent when it shows its terminal, and draws a start button over the
+  terminal for the other three. For the remaining statuses it names nothing.
+  Until a starting node has a process it says "not running yet" in neutral
+  colours.
 - The socket stays open. The restart route starts a process at the default
   terminal size, and a resize without a process is dropped, so the client sends
   its size when the terminal takes input again and when `process_running` becomes

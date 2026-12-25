@@ -2707,11 +2707,16 @@ field then stays on and a reply reaches the agent; **Resume agent** or
 
 The terminal of an agent without a process takes no input. It says **This
 agent's process is not running.** and offers **Resume agent** or **Restart
-agent**, or sends you to the desktop. While an agent starts, it says **This
-agent's process is not running yet.** A text you wrote in **Compose** stays
-there, and you can send it once the notice is gone. Leaving the terminal screen
-discards it. The phone learns of an ended process a moment later, usually
-within five seconds, and text sent before that is lost.
+agent**, or sends you to the desktop. Until a starting agent has a process, it
+says **This agent's process is not running yet.** A text you wrote in
+**Compose** stays there, and you can send it once the notice is gone. Leaving
+the terminal screen discards it. The phone learns of an ended process a moment
+later, usually within five seconds, and text sent before that is lost.
+
+A Circuit can leave an agent at **PR opened**, **Running** or **Needs
+attention** without a process. The notice then names no way on. To start such an
+agent, open its **Agent node actions** menu on the desktop and choose
+**Regenerate**, then **Current**.
 
 **Settings → Background notifications** makes the phone tell you when an
 agent needs you while the app is closed. Turn it on once; the phone then keeps
