@@ -35,7 +35,8 @@ badge and the existing Regenerate action. Its message tells the user to use
 Regenerate to start a new conversation; it does not imply that another restart
 will retry an already completed startup. No fresh conversation is silently
 substituted. Suspended Autopilot nodes without an ID are excluded from historic
-recovery and this badge because they may be awaiting sandbox approval.
+recovery and this badge because they may be awaiting sandbox approval. A plain
+Terminal has no badge either: it has no conversation to lose.
 
 Limits: legacy regenerated nodes have no durable last-launch timestamp; records
 outside the bounded window, unknown AGY workspaces, missing files, and ambiguous

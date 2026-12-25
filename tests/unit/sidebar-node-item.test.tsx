@@ -213,6 +213,12 @@ describe('NodeItem', () => {
     expect(screen.queryByText('No session')).toBeNull();
   });
 
+  it('shows no missing session warning on a suspended Terminal', () => {
+    useAgentNodeStore.setState({ circuitOwnerships: {} });
+    render(<NodeItem node={makeNode({ status: 'suspended', cli_session_id: null, provider: 'terminal' })} meshColor={meshColor} onSelectNode={() => {}} onDeleteNode={() => {}} />);
+    expect(screen.queryByRole('img', { name: 'Missing session ID' })).toBeNull();
+  });
+
   it('uses the same waiting and failure presentations as the canvas header', () => {
     useAgentNodeStore.setState({ circuitOwnerships: {10: { node_id: 10, run_id: 2, circuit_id: 3, circuit_name: 'Review', state: 'running', parent_node_id: null }} });
     const { container, rerender } = render(<NodeItem node={makeNode({ status: 'awaiting_input' })} meshColor={meshColor} onSelectNode={() => {}} onDeleteNode={() => {}} />);

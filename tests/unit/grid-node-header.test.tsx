@@ -729,6 +729,13 @@ describe('GridNodeHeader resume affordance', () => {
     expect(queryByTestId('grid-resume-button')).toBeNull();
   });
 
+  it('shows no lost-conversation badge on a suspended Terminal', () => {
+    const node = { ...NODE, status: 'suspended' as const, cli_session_id: null, provider: 'terminal' };
+    seedAgentNodes([node], node.id);
+    render(<GridNodeHeader nodeId={node.id} onBuildRun={vi.fn()} />);
+    expect(screen.queryByRole('img', { name: 'Missing session ID' })).toBeNull();
+  });
+
   it('does not suppress lost-conversation recovery for terminal Circuit history', () => {
     const node = { ...NODE, status: 'suspended' as const, cli_session_id: '' };
     seedAgentNodes([node], node.id);
