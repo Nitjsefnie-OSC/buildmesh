@@ -25,11 +25,9 @@ fn on_disk(path: &Path) -> Option<std::fs::Metadata> {
     std::fs::symlink_metadata(path).ok()
 }
 
-fn is_in_head(repo: &git2::Repository, path: &Path) -> bool {
-    repo.head()
-        .ok()
-        .and_then(|head| head.peel_to_tree().ok())
-        .is_some_and(|tree| tree.get_path(path).is_ok())
+fn kind_in_head(repo: &git2::Repository, path: &Path) -> Option<git2::ObjectType> {
+    let tree = repo.head().ok()?.peel_to_tree().ok()?;
+    tree.get_path(path).ok()?.kind()
 }
 
 /// Stage one file (by repo-relative path) into the index.
@@ -56,7 +54,7 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
 
     let mut index = repo.index().map_err(|e| e.to_string())?;
     if on_disk(&abs).is_some() {
-        if !is_in_head(&repo, rel) {
+        if kind_in_head(&repo, rel).is_none() {
             if let Some(old_path) = renamed_from(&repo, rel)? {
                 index.remove_path(&old_path).map_err(|e| {
                     format!("failed to stage deletion of {}: {}", old_path.display(), e)
@@ -71,7 +69,7 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
         index
             .remove_path(rel)
             .map_err(|e| format!("failed to stage deletion of {}: {}", file_path, e))?;
-        if index.len() == entries && !is_in_head(&repo, rel) {
+        if index.len() == entries && kind_in_head(&repo, rel).is_none() {
             return Err(format!("failed to stage {}: no such file", file_path));
         }
     }
@@ -190,8 +188,24 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<Option<String>, S
     assert_inside_repo(root, rel)?;
 
     let file = on_disk(&abs);
+    let head_kind = kind_in_head(&repo, rel);
 
-    if is_in_head(&repo, rel) {
+    if file.as_ref().is_some_and(|file| file.is_dir()) {
+        if on_disk(&abs.join(".git")).is_some() {
+            return Err(format!(
+                "cannot revert {file_path}: it is a Git repository of its own, such as a \
+                 submodule. Nothing was changed. Use Git in a terminal instead."
+            ));
+        }
+        let is_empty = std::fs::read_dir(&abs).is_ok_and(|mut files| files.next().is_none());
+        if head_kind.is_none() || (head_kind == Some(git2::ObjectType::Commit) && !is_empty) {
+            return Err(format!(
+                "cannot revert {file_path}: it is a folder, not a file"
+            ));
+        }
+    }
+
+    if head_kind.is_some() {
         if file.is_some_and(|file| file.file_type().is_symlink()) {
             std::fs::remove_file(&abs)
                 .map_err(|e| format!("failed to replace {}: {}", file_path, e))?;
