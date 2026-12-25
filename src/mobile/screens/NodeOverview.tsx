@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentNode, Provider, closeNode, isAuthError, listNodes, listProviders, renameNode, restartNode, sendNodeKeys } from "../api";
 import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, lifecycleNodePatch, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
-import { canRestartNode, canResumeNode } from "../nodeControls";
+import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded } from "../nodeControls";
 import { StatusGlyph } from "../components/StatusGlyph";
 import { AppBar } from "../ui";
 import { useVisibilityPolling } from "../useVisibilityPolling";
@@ -176,11 +176,11 @@ export default function NodeOverview({
   // The HTTP input endpoint caps the entire encoded JSON body at 1 KiB.
   const seq = `${draft.trim()}\r`;
   const fits = new TextEncoder().encode(JSON.stringify({ seq })).length <= 1024;
-  const canReply =
-    !missing && (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input");
+  const canReply = !missing && acceptsReply(node);
   const request = nodeInputRequest(node);
   const showRestart = canRestartNode(node, providers);
   const showResume = canResumeNode(node, providers);
+  const endedText = !missing && processHasEnded(node) ? endedReplyText(node, providers) : undefined;
   function startRename() {
     setRenameValue(node.name);
     setControlError("");
@@ -579,7 +579,7 @@ export default function NodeOverview({
             disabled={busy || !canReply}
             aria-describedby="agent-reply-hint"
             onChange={(e) => updateDraft(e.target.value)}
-            placeholder={canReply ? "Tell the agent what to do next…" : "Available when Ready or Idle"}
+            placeholder={canReply ? "Tell the agent what to do next…" : endedText ?? "Available when Ready"}
           />
           <button
             className="btn-primary"
@@ -591,7 +591,9 @@ export default function NodeOverview({
         <p id="agent-reply-hint" className="visually-hidden">
           {canReply
             ? "Sends text followed by Enter to this agent's terminal."
-            : "Replies become available when the status is Ready, Idle or Needs attention."}
+            : endedText
+              ? `This agent's process has ended. ${endedText}.`
+              : "Replies become available when the status is Ready or Needs attention."}
         </p>
       </form>
     </div>

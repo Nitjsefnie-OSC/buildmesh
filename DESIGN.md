@@ -1326,7 +1326,10 @@ action button on either client.
   and Circuit run and pull request panels follow. The reply composer is pinned
   under the scrolling page with one accent-filled Send button; when the agent
   is busy or the screen is not accepting a reply, the composer stays visible
-  and disabled with the copy "Available when Ready or Idle".
+  and disabled with the copy "Available when Ready". When the node says
+  that its process has ended, the copy names the way on instead: "Resume the
+  agent to reply", "Restart the agent to reply", or "Start it on the desktop"
+  when the phone offers neither control.
 - **Buttons.** One accent-filled primary per region: the screen's main action,
   plus Send in a pinned reply composer. It rests at `--accent-rest` and presses
   deeper, as the desktop's does. Secondary buttons (`btn-ghost` / tonal

@@ -24,10 +24,29 @@ fun providerForNode(node: JsonObject, providers: List<JsonObject>): JsonObject? 
 fun supportsResumeForNode(node: JsonObject, providers: List<JsonObject>): Boolean =
     providerForNode(node, providers)?.objectAt("capabilities")?.flag("supports_resume") == true
 
+fun processHasEnded(node: JsonObject): Boolean {
+    val lifecycle = node.objectAt("lifecycle") ?: return false
+    return node.text("status") == "idle" && lifecycle.text("status") == "idle" &&
+        lifecycle.text("kind") in setOf("session_exited", "process_idle")
+}
+
+fun acceptsReply(node: JsonObject): Boolean =
+    node.text("status") in setOf("idle", "ready", "awaiting_input") && !processHasEnded(node)
+
+fun replyUnavailableText(node: JsonObject, providers: List<JsonObject>): String = when {
+    !processHasEnded(node) -> "Available when Ready"
+    canResumeNode(node, providers) -> "Resume the agent to reply"
+    canRestartNode(node, providers) -> "Restart the agent to reply"
+    else -> "Start it on the desktop"
+}
+
+private fun hasCapturedSession(node: JsonObject): Boolean = node.text("cli_session_id").isNotBlank()
+
 fun canRestartNode(node: JsonObject, providers: List<JsonObject>): Boolean =
-    node.text("status") == "error" && supportsResumeForNode(node, providers)
+    (node.text("status") == "error" || node.text("status") == "idle" && !hasCapturedSession(node)) &&
+        supportsResumeForNode(node, providers)
 
 fun canResumeNode(node: JsonObject, providers: List<JsonObject>): Boolean =
-    node.text("status") == "suspended" &&
-        node.text("cli_session_id").trim().isNotEmpty() &&
+    node.text("status") in setOf("suspended", "idle") &&
+        hasCapturedSession(node) &&
         supportsResumeForNode(node, providers)
