@@ -5,6 +5,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { MeshCreateModal } from '../../src/components/Mesh/MeshCreateModal';
 import { CloneProgressModal } from '../../src/components/Mesh/CloneProgressModal';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
+import type { AgentNode } from '../../src/types/generated/AgentNode';
 import { useToastStore } from '../../src/stores/toastStore';
 import { useCloneActivityStore } from '../../src/stores/cloneActivityStore';
 import { joinDisplayPath, normalizeRepoInput, repoNameFromInput } from '../../src/lib/githubRepo';
@@ -25,15 +27,6 @@ const DEFAULT_HANDLERS: Record<string, (args?: unknown) => unknown> = {
   list_providers: () => [],
   get_app_preferences: () => ({ default_provider: 'claude' }),
   can_cut_worktrees: () => true,
-  detect_ai_context: () => ({
-    claude_md_exists: false,
-    agents_md_exists: false,
-    skills_dir_exists: false,
-    skill_count: 0,
-    agents_skills_exists: false,
-    gitignore_has_agent_patterns: false,
-  }),
-  check_gh_auth: () => false,
   log_frontend: () => null,
 };
 
@@ -845,15 +838,6 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     routeInvoke();
   });
 
-  const NEEDS_PORTING = {
-    claude_md_exists: true,
-    agents_md_exists: false,
-    skills_dir_exists: true,
-    skill_count: 2,
-    agents_skills_exists: false,
-    gitignore_has_agent_patterns: true,
-  };
-
   it('states what a mesh is and where agents write before a repository is chosen', () => {
     render(<MeshCreateModal onClose={() => {}} />);
 
@@ -1011,118 +995,6 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     });
   });
 
-  it('offers the portability PR only when there is something to port and gh is signed in', async () => {
-    routeInvoke({
-      pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
-      detect_ai_context: () => NEEDS_PORTING,
-      check_gh_auth: () => false,
-    });
-    render(<MeshCreateModal onClose={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
-    await screen.findByText('/repos/app');
-    await waitFor(() =>
-      expect((screen.getByLabelText('Isolated worktrees') as HTMLInputElement).disabled).toBe(false)
-    );
-    expect(screen.queryByLabelText('Open a portability pull request now')).toBeNull();
-  });
-
-  it('offers no portability PR for a folder that is not a repository', async () => {
-    routeInvoke({
-      pick_mesh_folder: () => ({ path: '/notes', name: 'notes' }),
-      can_cut_worktrees: () => false,
-      detect_ai_context: () => NEEDS_PORTING,
-      check_gh_auth: () => true,
-    });
-    render(<MeshCreateModal onClose={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
-    await screen.findByText('/notes');
-    await waitFor(() =>
-      expect(screen.getByText(/no Git repository to cut worktrees from/i)).toBeTruthy()
-    );
-
-    expect(screen.queryByLabelText('Open a portability pull request now')).toBeNull();
-    expect(
-      mockInvoke.mock.calls.filter(([cmd]) => cmd === 'detect_ai_context')
-    ).toHaveLength(0);
-  });
-
-  it('stays quiet when the repository is already portable', async () => {
-    routeInvoke({
-      pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
-      detect_ai_context: () => ({
-        claude_md_exists: true,
-        agents_md_exists: true,
-        skills_dir_exists: true,
-        skill_count: 2,
-        agents_skills_exists: true,
-        gitignore_has_agent_patterns: true,
-      }),
-      check_gh_auth: () => true,
-    });
-    render(<MeshCreateModal onClose={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
-    await screen.findByText('/repos/app');
-    await waitFor(() =>
-      expect((screen.getByLabelText('Isolated worktrees') as HTMLInputElement).disabled).toBe(false)
-    );
-    expect(screen.queryByLabelText('Open a portability pull request now')).toBeNull();
-  });
-
-  it('opens the portability PR after the mesh exists and reports its URL', async () => {
-    routeInvoke({
-      pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
-      create_mesh: () => ({ ...CLONED_MESH, id: 9, name: 'app', path: '/repos/app' }),
-      detect_ai_context: () => NEEDS_PORTING,
-      check_gh_auth: () => true,
-      create_ai_context_portability_pr: () => 'https://github.com/o/r/pull/12',
-    });
-    const onClose = vi.fn();
-    render(<MeshCreateModal onClose={onClose} />);
-    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
-    await screen.findByText('/repos/app');
-
-    const offer = await screen.findByLabelText('Open a portability pull request now');
-    expect(screen.getByText(/AGENTS\.md/)).toBeTruthy();
-    fireEvent.click(offer);
-    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(mockInvoke).toHaveBeenCalledWith('create_ai_context_portability_pr', { meshId: 9 });
-    expect(
-      useToastStore
-        .getState()
-        .toasts.some((t) => /pull\/12/.test(t.message) && t.severity === 'success')
-    ).toBe(true);
-  });
-
-  it('reports a portability PR with nothing to port as information, not a failure', async () => {
-    routeInvoke({
-      pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
-      create_mesh: () => ({ ...CLONED_MESH, id: 9, name: 'app', path: '/repos/app' }),
-      detect_ai_context: () => NEEDS_PORTING,
-      check_gh_auth: () => true,
-      create_ai_context_portability_pr: () => {
-        throw new Error(
-          'Nothing to port: AGENTS.md and .agents/skills already exist, or no CLAUDE.md / .claude/skills was found.',
-        );
-      },
-    });
-    const onClose = vi.fn();
-    render(<MeshCreateModal onClose={onClose} />);
-    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
-    await screen.findByText('/repos/app');
-
-    fireEvent.click(await screen.findByLabelText('Open a portability pull request now'));
-    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const toasts = useToastStore.getState().toasts;
-    expect(
-      toasts.some((t) => /no portability changes/i.test(t.message) && t.severity === 'info')
-    ).toBe(true);
-    expect(toasts.some((t) => t.severity === 'error')).toBe(false);
-  });
-
   it('announces a mesh created while the dialog was dismissed during the settings phase', async () => {
     let releaseSettings: () => void = () => {};
     routeInvoke({
@@ -1161,57 +1033,6 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
     );
   });
 
-  it('says the settings were not applied when the cloned mesh is missing from the store', async () => {
-    const repo = 'alondero/buildmesh';
-    const parentDir = 'D:\\repos';
-    useCloneActivityStore.setState({
-      operations: [
-        {
-          id: 'clone-seed',
-          repoKey: normalizeRepoInput(repo),
-          repo,
-          parentDir,
-          destination: joinDisplayPath(parentDir, repoNameFromInput(repo)),
-          color: null,
-          status: 'running',
-          startedAt: Date.now(),
-          finishedAt: null,
-          meshId: null,
-          meshName: null,
-          error: null,
-        },
-      ],
-    });
-    routeInvoke({ pick_mesh_folder: () => ({ path: parentDir, name: 'repos' }) });
-    const onClose = vi.fn();
-    render(<MeshCreateModal onClose={onClose} />);
-    await fillCloneForm(repo);
-    fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
-
-    useCloneActivityStore.setState((state) => ({
-      operations: state.operations.map((op) =>
-        op.id === 'clone-seed'
-          ? {
-              ...op,
-              status: 'succeeded' as const,
-              finishedAt: Date.now(),
-              meshId: 99,
-              meshName: 'ghost',
-            }
-          : op
-      ),
-    }));
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(
-      useToastStore
-        .getState()
-        .toasts.some(
-          (t) => /settings could not be applied/i.test(t.message) && t.severity === 'error'
-        )
-    ).toBe(true);
-  });
-
   it('reports a setting that could not be applied without losing the mesh', async () => {
     routeInvoke({
       pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
@@ -1237,22 +1058,6 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
         .getState()
         .toasts.some((t) => /not every setting was applied/i.test(t.message) && t.severity === 'error')
     ).toBe(true);
-  });
-
-  it('offers worktrees and a conditional portability PR in clone mode', () => {
-    render(<MeshCreateModal onClose={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /clone from github/i }));
-
-    const toggle = screen.getByLabelText('Isolated worktrees') as HTMLInputElement;
-    expect(toggle.disabled).toBe(false);
-    expect(toggle.checked).toBe(true);
-    expect(worktreeNote()).toBe(WORKTREES_ON_NOTE);
-    const offer = screen.getByLabelText('Open a portability pull request now');
-    expect(offer).toBeTruthy();
-    const note = offer.getAttribute('aria-describedby');
-    const noteText = note ? document.getElementById(note)?.textContent ?? '' : '';
-    expect(noteText).toMatch(/AGENTS\.md/);
-    expect(noteText).toMatch(/\.gitignore/);
   });
 
   it('subordinates the colour picker to the repository decision', () => {
@@ -1337,5 +1142,142 @@ describe('explaining the mesh before asking for a repository (issue #2988)', () 
           cmd === 'update_mesh_column' && (args as { column?: string }).column === 'worktree_mode',
       ),
     ).toHaveLength(0);
+  });
+});
+
+describe('running the setup agent for a new mesh', () => {
+  const LABEL = 'Run the setup agent when the mesh is ready';
+  const AGENT = {
+    id: 'codex', label: 'Codex', harness_id: 'codex', group_key: 'codex', provider_id: null,
+    is_proxied: false, color: '', icon: '', resumable: true,
+    capabilities: { accepts_initial_prompt: true },
+  };
+  const checkbox = () => screen.getByLabelText(LABEL) as HTMLInputElement;
+  const createAgentNode = vi.fn();
+  const spawnAgent = vi.fn();
+  const armed = () => mockInvoke.mock.calls.filter(([cmd]) => cmd === 'arm_mesh_setup_node');
+
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    resetMeshStore();
+    resetCloneActivity();
+    useToastStore.setState({ toasts: [] });
+    createAgentNode.mockReset().mockImplementation(async (meshId: number) => {
+      const node = { id: 51, mesh_id: meshId, name: 'setup', provider: 'codex', status: 'idle' } as AgentNode;
+      useAgentNodeStore.setState({ nodesById: { 51: node }, nodeIds: [51] });
+      return node;
+    });
+    spawnAgent.mockReset().mockResolvedValue(undefined);
+    useAgentNodeStore.setState({ nodesById: {}, nodeIds: [], activeNodeId: null, createAgentNode, spawnAgent });
+  });
+
+  function routeWithAgent(handlers: Handlers = {}) {
+    routeInvoke({
+      list_providers: () => [AGENT],
+      pick_mesh_folder: () => ({ path: '/repos/app', name: 'app' }),
+      create_mesh: () => ({ ...CLONED_MESH, id: 9, name: 'app', path: '/repos/app', use_worktree: true }),
+      ...handlers,
+    });
+  }
+
+  async function openFolder(onClose = vi.fn()) {
+    const view = render(<MeshCreateModal onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: /choose folder/i }));
+    await screen.findByText('/repos/app');
+    await waitFor(() => expect(checkbox().disabled).toBe(false));
+    return { ...view, onClose };
+  }
+
+  it('is on for a Git repository and starts the agent in the new mesh with focus', async () => {
+    routeWithAgent();
+    await openFolder();
+    await waitFor(() => expect(checkbox().checked).toBe(true));
+    expect(document.getElementById('mesh-create-setup-agent-note')?.textContent).toMatch(/Starts Codex/);
+    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
+
+    await waitFor(() => expect(useAgentNodeStore.getState().activeNodeId).toBe(51));
+    expect(createAgentNode.mock.calls[0].slice(0, 6)).toEqual([9, 'app', '/repos/app', 'main', 'codex', true]);
+    expect(armed()).toEqual([['arm_mesh_setup_node', { nodeId: 51 }]]);
+    expect(spawnAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the agent without a worktree when worktrees were turned off', async () => {
+    routeWithAgent();
+    await openFolder();
+    await waitFor(() => expect(checkbox().checked).toBe(true));
+    fireEvent.click(screen.getByLabelText('Isolated worktrees'));
+    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
+
+    await waitFor(() => expect(createAgentNode).toHaveBeenCalled());
+    expect(createAgentNode.mock.calls[0][5]).toBe(false);
+  });
+
+  it('starts nothing when it is unticked', async () => {
+    routeWithAgent();
+    const { onClose } = await openFolder();
+    await waitFor(() => expect(checkbox().checked).toBe(true));
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(createAgentNode).not.toHaveBeenCalled();
+  });
+
+  it('is off, but available, for a folder without a Git repository', async () => {
+    routeWithAgent({ can_cut_worktrees: () => false });
+    await openFolder();
+    await screen.findByText(/no Git repository to cut worktrees from/i);
+    expect(checkbox().checked).toBe(false);
+  });
+
+  it('is unavailable, with the reason, when no agent CLI is installed', async () => {
+    routeWithAgent({ list_providers: () => [{ ...AGENT, id: 'terminal', harness_id: 'terminal', capabilities: { accepts_initial_prompt: false } }] });
+    render(<MeshCreateModal onClose={() => {}} />);
+    await screen.findByText(/No agent CLI was found/);
+    fireEvent.click(screen.getByRole('button', { name: /clone from github/i }));
+    expect(checkbox().disabled).toBe(true);
+    expect(checkbox().checked).toBe(false);
+  });
+
+  it('keeps the mesh and says why when the agent cannot start', async () => {
+    routeWithAgent();
+    spawnAgent.mockRejectedValue(new Error('codex exited'));
+    await openFolder();
+    await waitFor(() => expect(checkbox().checked).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
+
+    await waitFor(() => expect(useToastStore.getState().toasts.map(t => t.message).join()).toMatch(/app\. codex exited/));
+    expect(useMeshStore.getState().selectedMeshId).toBe(9);
+  });
+
+  it('starts the agent after a clone, in the mesh the dialog opens', async () => {
+    routeWithAgent({ clone_mesh_repo: () => ({ ...CLONED_MESH, use_worktree: true }) });
+    render(<MeshCreateModal onClose={() => {}} />);
+    await waitFor(() => expect(checkbox().disabled).toBe(false));
+    await fillCloneForm();
+    expect(checkbox().checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
+
+    await waitFor(() => expect(useAgentNodeStore.getState().activeNodeId).toBe(51));
+    expect(useMeshStore.getState().selectedMeshId).toBe(7);
+    expect(createAgentNode).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the settings and starts the agent without taking focus after the clone dialog is hidden', async () => {
+    const clone = pendingClone();
+    routeWithAgent({ clone_mesh_repo: clone.handler });
+    const { unmount } = render(<MeshCreateModal onClose={() => {}} />);
+    await waitFor(() => expect(checkbox().disabled).toBe(false));
+    await fillCloneForm();
+    fireEvent.click(screen.getByLabelText('Isolated worktrees'));
+    fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
+    unmount();
+    clone.resolveClone({ ...CLONED_MESH, use_worktree: true });
+
+    await waitFor(() => expect(useToastStore.getState().toasts.some(t => /setup agent is running in buildmesh/.test(t.message))).toBe(true));
+    expect(mockInvoke).toHaveBeenCalledWith('update_mesh_use_worktree', { meshId: 7, useWorktree: false });
+    expect(createAgentNode.mock.calls[0][5]).toBe(false);
+    expect(useAgentNodeStore.getState().activeNodeId).toBeNull();
+    expect(useMeshStore.getState().selectedMeshId).toBeNull();
   });
 });

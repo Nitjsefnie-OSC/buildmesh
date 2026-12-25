@@ -49,7 +49,6 @@ programs for you.
 - [Open web pages in Buildmesh](#open-web-pages-in-buildmesh)
 - [Remote access](#remote-access)
   - [Using Buildmesh on your phone](#using-buildmesh-on-your-phone)
-- [AI context portability](#ai-context-portability)
 - [Data, backup, and restore](#data-backup-and-restore)
   - [Check your stored state](#check-your-stored-state)
   - [Back up](#back-up)
@@ -218,11 +217,11 @@ keep working normally in other applications.
    and without one agents work directly in the folder you pick. **Project
    settings** are offered at the same moment — **Isolated worktrees**, an
    **Advanced worktree options** disclosure for the starting point and worktree
-   mode, the **Default provider** new agents start with, and, when the repository
-   has Claude context that is not fully mirrored yet — `AGENTS.md`,
-   `.agents/skills` or the agent-harness `.gitignore` block — and `gh` is signed
-   in, an opt-in **Open a portability pull request now**. Each of these is the same setting
-   Project Settings owns, so it can be changed later in the same place. A folder
+   mode, and the **Default provider** new agents start with. Each of these is the
+   same setting Project Settings owns, so it can be changed later in the same
+   place. **Run the setup agent when the mesh is ready** starts an agent that
+   [sets up the Mesh](#let-an-agent-set-up-a-mesh); it is ticked for a Git
+   repository and for a clone, and names the agent it will use. A folder
    with no Git repository behind it is still a usable Mesh: **Isolated
    worktrees** is offered only for a folder that can cut them, so it starts off
    and agents work in that folder itself.
@@ -1757,7 +1756,7 @@ kind of change you are making:
 | Tab | Use it for |
 |---|---|
 | General | Agent setup (an agent proposes this project's settings), the project's display name and its directory on disk, plus the danger zone for deleting the project |
-| Agents | The default provider, the Reviewer provider override, whether agents run sandboxed, and AI context portability |
+| Agents | The default provider, the Reviewer provider override, and whether agents run sandboxed |
 | Commands | Build and Run commands, optional Root overrides, project presets, and custom mesh commands |
 | Worktrees | Whether new nodes get a worktree, the starting point and mode, the pre-spawn warm pool, the worktree directory, and the worktree environment (setup command and per-node variables) |
 
@@ -1809,9 +1808,14 @@ that keep parallel worktrees from sharing ports, the starting branch, the
 worktree directory, the pre-spawn pool size and the Circuit run capacity.
 Start it from any of these:
 
+- **Run the setup agent when the mesh is ready** in the **New mesh** dialog. It
+  uses the default provider chosen there, or the first installed agent that can
+  take a prompt when that one cannot run it. If you hide the dialog while a clone
+  runs, the agent still starts when the clone finishes, without taking you away
+  from what you are doing. The box is unavailable until an agent CLI is installed.
 - **Set up this Mesh with an agent** on the canvas of a Mesh that has no
   agents yet, including a Mesh you have just added. It uses the Mesh's
-  default agent.
+  default agent, or another installed agent when that one is not installed.
 - **Project Settings → General → Agent setup**. The arrow beside the button
   offers the usual agent, Launch Configuration and login choices. Run it again
   later to check a Mesh that is partly set up or whose project has changed.
@@ -1840,6 +1844,15 @@ The agent may also suggest changes to the project itself, such as making a
 port that is written into a config file read an environment variable. It asks
 before editing project files, and its edits stay in its checkout for you to
 review.
+
+The agent also checks whether other agents can read the project's Claude
+context. If `AGENTS.md`, `.agents/skills` or the `.gitignore` rules for agent
+runtime files are missing, it says so and offers to open a pull request that adds
+them: the first two as Git links to `CLAUDE.md` and `.claude/skills`, so there is
+one copy to maintain. Opening the pull request needs `gh` to be signed in. On
+Windows without Developer Mode, Git checks such links out as small text files
+that hold the target path. Treat these files as code: review the pull request
+before merging, and never put secrets in them.
 
 The setup agent's access ends when you delete or archive it, after 24 hours,
 or when Buildmesh restarts. It can read this Mesh's settings and propose
@@ -2744,19 +2757,6 @@ The **Coordinator Read API** is a separate, read-only surface for an external
 coordinator. It is off by default and uses its own capability-scoped token; it
 is not the phone pairing credential. Use your own authenticated tunnel for
 access outside the local machine or trusted LAN.
-
-## AI context portability
-
-Buildmesh can help a repository share `CLAUDE.md`, `.claude/skills`, and related
-context with other supported agent tools through `AGENTS.md` and
-`.agents/skills` links. Treat those files as code: review the diff before
-committing and never put secrets in them. The project-level context for this
-repository is described in [CONTEXT.md](../CONTEXT.md).
-
-The portability PR also adds runtime ignore patterns to `.gitignore`, including
-`.worktrees/`. Repositories with an older portability block receive just the
-missing worktree addition; repeating the action does not duplicate that block.
-Custom worktree containers are excluded locally when Buildmesh creates them.
 
 ## Data, backup, and restore
 

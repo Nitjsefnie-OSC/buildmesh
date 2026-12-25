@@ -1,3 +1,5 @@
+mod ai_context;
+mod ai_context_gitignore;
 pub mod catalog;
 pub mod grants;
 
@@ -88,6 +90,7 @@ pub fn snapshot(mesh_id: i64) -> Result<Value, String> {
         json!({
             "project": crate::commands::project_detect::detect_in_dir(folder),
             "worktree_environment": crate::services::worktree_env::detect::detect(folder),
+            "missing_for_other_agents": ai_context::missing(folder),
         })
     } else {
         json!({ "unavailable": format!("The Mesh folder {} cannot be read", folder.display()) })
@@ -127,6 +130,8 @@ pub const CHECKLIST: &[&str] = &[
     "Check a command before proposing it when that is quick and safe: confirm the script exists, or run a build or check that does not modify the repository. Do not start long-running servers or install global tools.",
     "Double every backslash of a Windows path when you write JSON, and use raw strings or forward slashes when code builds the request. An unescaped backslash before a, b or t turns into a control character and the proposal is refused.",
     "Custom commands and worktree variables replace the whole list, so keep the existing entries that are still right.",
+    "If detected.missing_for_other_agents is not empty, other agents (Codex, OpenCode, Antigravity) cannot read all of this repository's CLAUDE.md and .claude/skills, or their runtime files would show up in git status. Send your settings proposal first, then tell the user what is missing and offer to open a pull request that adds those entries. Do nothing for it until they agree.",
+    "If the user agrees to that pull request, do the work in a temporary Git worktree outside the repository, on a new branch cut from the freshly fetched default branch. Leave the user's current branch, index and files as they are. detected.missing_for_other_agents describes the Mesh folder, which may be on another branch, so check each entry again in the temporary worktree: skip a path that already exists there, skip a link whose target does not exist there, and append only the .gitignore lines that are not there yet, without changing existing lines. Commit each symlink_to entry as a Git symlink (mode 120000) whose blob is the target with no trailing newline, using git hash-object -w and git update-index --add --cacheinfo inside the temporary worktree so that it also works on Windows. Commit only these entries, push the branch, open the pull request against the default branch, then remove the temporary worktree and keep the branch. If gh is missing or not signed in, say so and leave the branch for the user.",
     "A fix that needs a project change, such as a port hard-coded in a config file, is follow-up work: describe it, and change project files only after the user agrees.",
 ];
 

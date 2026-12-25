@@ -4,10 +4,10 @@ import type { MeshCreateBaseRef, MeshCreateWorktreeMode } from '../../lib/meshCr
 
 const SECTION_LABEL = 'text-micro uppercase tracking-wide text-text-muted mb-1.5';
 
-export type PortabilityOffer =
-  | { kind: 'none' }
-  | { kind: 'available'; summary: string }
-  | { kind: 'unknown' };
+export type SetupAgentOffer =
+  | { kind: 'checking' }
+  | { kind: 'no-agent' }
+  | { kind: 'available'; agentLabel: string };
 
 interface MeshCreateSettingsProps {
   canCutWorktrees: boolean | null;
@@ -21,9 +21,9 @@ interface MeshCreateSettingsProps {
   defaultProvider: string;
   onDefaultProviderChange: (next: string) => void;
   appWideDefaultLabel: string;
-  portability: PortabilityOffer;
-  openPortabilityPr: boolean;
-  onPortabilityChange: (next: boolean) => void;
+  setupAgent: SetupAgentOffer;
+  runSetupAgent: boolean;
+  onRunSetupAgentChange: (next: boolean) => void;
   disabled: boolean;
 }
 
@@ -49,9 +49,9 @@ export function MeshCreateSettings({
   defaultProvider,
   onDefaultProviderChange,
   appWideDefaultLabel,
-  portability,
-  openPortabilityPr,
-  onPortabilityChange,
+  setupAgent,
+  runSetupAgent,
+  onRunSetupAgentChange,
   disabled,
 }: MeshCreateSettingsProps) {
   const worktreesAvailable = canCutWorktrees === true;
@@ -63,6 +63,14 @@ export function MeshCreateSettings({
         : useWorktree
           ? 'Each agent gets its own checkout of this repository. In the project folder, Buildmesh adds .claude/settings.local.json and, by default, a .worktrees folder for the checkouts.'
           : 'Agents work directly in the project folder. Buildmesh also adds .claude/settings.local.json to it.';
+
+  const setupAvailable = setupAgent.kind === 'available';
+  const setupNote =
+    setupAgent.kind === 'available'
+      ? `Starts ${setupAgent.agentLabel} as this mesh\u2019s first agent, using your normal usage. It reads the project, proposes build, run and worktree settings for you to review, and offers a pull request if other agents cannot read its CLAUDE.md or skills.`
+      : setupAgent.kind === 'checking'
+        ? 'Checking which agents are installed\u2026'
+        : 'No agent CLI was found. Install and sign in to one, restart Buildmesh, then run the setup agent from the empty mesh or Project Settings.';
 
   return (
     <div className="mb-4 space-y-3" data-testid="mesh-create-settings">
@@ -169,29 +177,30 @@ export function MeshCreateSettings({
         </p>
       </div>
 
-      {portability.kind !== 'none' && (
-        <div className="flex items-start gap-2">
-          <input
-            id="mesh-create-portability"
-            type="checkbox"
-            checked={openPortabilityPr}
-            disabled={disabled}
-            onChange={(e) => onPortabilityChange(e.target.checked)}
-            aria-describedby="mesh-create-portability-note"
-            className="mt-0.5 accent-accent-cyan"
-          />
-          <div className="min-w-0">
-            <label htmlFor="mesh-create-portability" className="text-micro text-text-primary cursor-pointer">
-              Open a portability pull request now
-            </label>
-            <p id="mesh-create-portability-note" className="text-micro text-text-secondary">
-              {portability.kind === 'available'
-                ? portability.summary
-                : 'If the cloned repository needs it, Buildmesh opens a pull request on its origin adding AGENTS.md, .agents/skills and an agent-harness block in .gitignore.'}
-            </p>
-          </div>
+      <div className="flex items-start gap-2">
+        <input
+          id="mesh-create-setup-agent"
+          type="checkbox"
+          checked={setupAvailable && runSetupAgent}
+          disabled={disabled || !setupAvailable}
+          onChange={(e) => onRunSetupAgentChange(e.target.checked)}
+          aria-describedby="mesh-create-setup-agent-note"
+          className="mt-0.5 accent-accent-cyan disabled:opacity-50"
+        />
+        <div className="min-w-0">
+          <label
+            htmlFor="mesh-create-setup-agent"
+            className={`text-micro ${
+              setupAvailable ? 'text-text-primary cursor-pointer' : 'text-text-muted'
+            }`}
+          >
+            Run the setup agent when the mesh is ready
+          </label>
+          <p id="mesh-create-setup-agent-note" className="text-micro text-text-secondary">
+            {setupNote}
+          </p>
         </div>
-      )}
+      </div>
     </div>
   );
 }

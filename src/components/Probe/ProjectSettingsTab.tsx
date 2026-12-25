@@ -1,57 +1,5 @@
 import { PROBE_TAB_DEFINITIONS } from '../../lib/probeContext';
 import { useProbeResource, type ProbeLoadContext } from '../../lib/probeResource';
-/**
- * ProjectSettingsTab — the Probe Panel's Project Settings destination
- * (issue #1460; formerly `MeshPropertiesTab`).
- *
- * This is the **configuration** half of the old Worktree Manager / Mesh
- * Properties pair. Issue #1460's premise was that those two surfaces mixed
- * preferences, strategy, maintenance, and project deletion in one place, so
- * the risk level of any given control was unclear and changing an ordinary
- * setting meant entering a maintenance-heavy surface. The split:
- *
- *   • **Project Settings** (this file) — identity and directory, agent
- *     runtime and harness defaults, build and run, and worktree strategy
- *     (use-worktree, base ref, mode, warm pool, worktree directory). The
- *     worktree-strategy block moved here from the Worktree Manager, because
- *     "where do new agent worktrees get cut" is a strategy decision, not a
- *     maintenance action.
- *   • **Repository** (`RepositoryTab`) — health, recovery, branch/worktree
- *     cleanup, remote-tracking prune. Nothing there writes configuration.
- *
- * Sections are the point of this rewrite, not decoration: each `ProbeSection`
- * heading tells the user whether the controls under it are identity, runtime,
- *     commands, or strategy. Delete Mesh lives in an explicitly labelled danger
- *     zone that states its impact and recovery story *before* the confirmation
- *     (the old inline red button said neither).
- *
- * Fields carried over from the legacy `MeshPropertiesPanel` (deleted in
- * #380; `AiContextSection` moved into the Probe directory in #410):
- *   - Display name (auto-save on blur, syncs the meshStore)
- *   - Directory (read-only, derived from the mesh row)
- *   - AI context portability (delegated to `<AiContextSection>`)
- *   - Default provider, sandbox toggle (developer-gated, issue #2034)
- *   - Project preset (auto-fill build / run)
- *   - Build / run commands, plus the per-context root overrides
- *
- * Legacy Autopilot policy was removed from the application; Circuit settings
- * live in the Circuits destination.
- *
- * **This component holds no settings state.** The per-Mesh editing session —
- * the form drafts, the worktree-strategy drafts, the load, the auto-save
- * writes, the save-status machine and the mesh-switch guard that drops a write
- * whose Mesh the user has left — lives in `stores/meshSettingsStore.ts`
- * (issue #2242). This file keeps only what is genuinely local to the render:
- * the provider catalogue, the app-wide default label, the sandbox
- * availability probe, the `gh auth` flag, and the delete confirmation.
- *
- * Reactivity model matches the legacy panel: text fields save on blur,
- * selects, radios, and toggles save on change. Two error channels, both
- * pre-existing: the destination-level `saveStatus` banner (issue #729) for
- * the text/select fields, and a section-local message for the worktree
- * strategy controls, whose failure text names the column that refused the
- * write. Neither reverts the user's input on failure.
- */
 
 import { useEffect, useState, useCallback } from 'react';
 import { deleteMeshWithCleanup } from '../../lib/meshLifecycle';
@@ -62,7 +10,6 @@ import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useUIStore, type ProjectSettingsView } from '../../stores/uiStore';
 import { useMeshSettingsStore, meshSettingsReady } from '../../stores/meshSettingsStore';
 import { useProbeContext } from '../../hooks/useProbeContext';
-import { useAsyncEffect } from '../../hooks/useAsyncEffect';
 import { usePoolChanged } from '../../hooks/usePoolChanged';
 import { useProviderList } from '../../hooks/useProviderList';
 import {
@@ -71,12 +18,10 @@ import {
 } from '../../lib/streams/worktreeDirectoryStream';
 import { temporaryMeshDeleteMessage } from '../../lib/temporaryMesh';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
-import { AiContextSection } from './AiContextSection';
 import { SaveIndicator } from '../shared/SaveIndicator';
 import { SpawnOptionPicker, useSpawnOptionLabel } from '../Providers/SpawnOptionPicker';
 import { blocksReviewCircuit } from '../Circuits/harnessReviewEligibility';
 import {
-  checkGhAuth,
   getAppPreferences,
   sandboxDevModeEnabled,
 } from '../../lib/tauri';
@@ -149,13 +94,6 @@ export function ProjectSettingsTab() {
   const resource = useProbeResource(PROBE_TAB_DEFINITIONS.properties.load, {
     meshId: activeMeshId, meshPath: activeMeshPath, fallbackName: mesh?.name,
   }, `${activeMeshId}:${activeMeshPath}`);
-  // `MeshHealth` does not surface `gh auth` status (it's about branch /
-  // drift / dirty, not the GitHub CLI login state), but `<AiContextSection>`
-  // needs to know whether to render the "Run gh auth login first" prompt
-  // versus the "Make portable" button. A single `checkGhAuth` round-trip
-  // per mesh is cheap and avoids pulling in the heavy `useMeshGitStatus`
-  // hook (which also fetches the file list and repo-ness).
-  const [isGhAuthenticated, setIsGhAuthenticated] = useState(false);
   // Delete-Mesh confirm dialog. The trigger lives in the danger zone; the
   // dialog uses the shared `<ConfirmDialog>` shape.
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -182,23 +120,6 @@ export function ProjectSettingsTab() {
         // the spawn path resolves it the same way.
       });
   }, []);
-
-  // Lightweight `gh auth status` probe per active mesh. The result is
-  // local to the section that needs it, so we don't need to share it via
-  // a store or a global cache.
-  useAsyncEffect((signal) => {
-    if (activeMeshId === null) {
-      setIsGhAuthenticated(false);
-      return;
-    }
-    checkGhAuth()
-      .then((ok) => {
-        if (!signal.aborted) setIsGhAuthenticated(ok);
-      })
-      .catch(() => {
-        if (!signal.aborted) setIsGhAuthenticated(false);
-      });
-  }, [activeMeshId]);
 
   // Sandbox availability is a property of the running process, not of the
   // selected Mesh, so it is read once on mount rather than inside the
@@ -500,17 +421,6 @@ export function ProjectSettingsTab() {
                     </div>
                   )}
                 </ProbeSection>
-
-                {/* AI context portability — surfaces when the repo has Claude
-              context worth mirroring. Kept in Project Settings because it is
-              about project configuration, not Git maintenance. It renders
-              its own status-tinted card, so it sits between sections rather
-              than nested inside one. */}
-                <AiContextSection
-                  meshId={activeMeshId}
-                  meshPath={activeMeshPath}
-                  isAuthenticated={isGhAuthenticated}
-                />
               </>
             )}
 

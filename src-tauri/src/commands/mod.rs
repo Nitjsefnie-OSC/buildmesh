@@ -23,8 +23,6 @@ pub mod agent_node;
 pub mod agent_node_discovery;
 #[cfg(test)]
 pub mod agent_tests;
-pub mod ai_context;
-pub mod ai_context_gitignore;
 pub mod app;
 pub mod attention;
 pub mod browser;

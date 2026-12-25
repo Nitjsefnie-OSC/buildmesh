@@ -3,9 +3,10 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   applyMeshCreateSettings,
   DEFAULT_MESH_CREATE_SETTINGS,
-  portabilityWork,
+  setupAgentOption,
   type MeshCreateSettings,
 } from '../../src/lib/meshCreateSettings';
+import type { ProviderInfo } from '../../src/types/generated/ProviderInfo';
 
 const mockInvoke = invoke as ReturnType<typeof vi.fn>;
 
@@ -26,11 +27,7 @@ describe('applyMeshCreateSettings', () => {
   it('writes nothing when every choice matches what creation decided', async () => {
     const outcome = await applyMeshCreateSettings(9, settings());
 
-    expect(outcome).toEqual({
-      failures: [],
-      portabilityPrUrl: null,
-      portabilityPrSkipped: false,
-    });
+    expect(outcome).toEqual([]);
     expect(commands()).toEqual([]);
   });
 
@@ -97,7 +94,7 @@ describe('applyMeshCreateSettings', () => {
       }),
     );
 
-    expect(outcome.failures).toEqual([]);
+    expect(outcome).toEqual([]);
     expect(commands()).not.toContain('update_worktree_base_ref');
     expect(
       mockInvoke.mock.calls.filter(
@@ -144,103 +141,28 @@ describe('applyMeshCreateSettings', () => {
     expect(commands()).toContain('update_mesh_pool_size');
     expect(commands()).toContain('update_mesh_column');
     expect(commands()).toContain('update_worktree_base_ref');
-    expect(outcome.failures).toHaveLength(1);
-    expect(outcome.failures[0]).toMatch(/Isolated worktrees/);
-    expect(outcome.failures[0]).toMatch(/database is locked/);
+    expect(outcome).toHaveLength(1);
+    expect(outcome[0]).toMatch(/Isolated worktrees/);
+    expect(outcome[0]).toMatch(/database is locked/);
   });
 
-  it('opens the portability PR only when it was asked for', async () => {
-    const withoutPr = await applyMeshCreateSettings(9, settings());
-    expect(withoutPr.portabilityPrUrl).toBeNull();
-    expect(commands()).not.toContain('create_ai_context_portability_pr');
-
-    mockInvoke.mockClear();
-    mockInvoke.mockImplementation(async () => 'https://github.com/o/r/pull/3');
-    const withPr = await applyMeshCreateSettings(9, settings({ openPortabilityPr: true }));
-    expect(mockInvoke).toHaveBeenCalledWith('create_ai_context_portability_pr', { meshId: 9 });
-    expect(withPr.portabilityPrUrl).toBe('https://github.com/o/r/pull/3');
-  });
-
-  it('treats nothing-to-port as an outcome rather than a failed setting', async () => {
-    mockInvoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'create_ai_context_portability_pr') {
-        throw new Error(
-          'Nothing to port: AGENTS.md and .agents/skills already exist, or no CLAUDE.md / .claude/skills was found.',
-        );
-      }
-      return null;
-    });
-
-    const outcome = await applyMeshCreateSettings(9, settings({ openPortabilityPr: true }));
-    expect(outcome.portabilityPrUrl).toBeNull();
-    expect(outcome.portabilityPrSkipped).toBe(true);
-    expect(outcome.failures).toEqual([]);
-  });
-
-  it('reports a portability PR that could not be opened', async () => {
-    mockInvoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'create_ai_context_portability_pr') throw new Error('gh: not authenticated');
-      return null;
-    });
-
-    const outcome = await applyMeshCreateSettings(9, settings({ openPortabilityPr: true }));
-    expect(outcome.portabilityPrUrl).toBeNull();
-    expect(outcome.portabilityPrSkipped).toBe(false);
-    expect(outcome.failures).toHaveLength(1);
-    expect(outcome.failures[0]).toMatch(/Portability PR/);
-  });
 });
 
-describe('portabilityWork', () => {
-  const base = {
-    claude_md_exists: false,
-    agents_md_exists: false,
-    skills_dir_exists: false,
-    skill_count: 0,
-    agents_skills_exists: false,
-    gitignore_has_agent_patterns: false,
-  };
+describe('setupAgentOption', () => {
+  const row = (id: string, acceptsPrompt: boolean, extra: Partial<ProviderInfo> = {}) =>
+    ({ id, label: id, harness_id: id, capabilities: { accepts_initial_prompt: acceptsPrompt }, ...extra }) as ProviderInfo;
 
-  it('reports nothing to port for a repository without Claude context', () => {
-    expect(portabilityWork(base).needed).toBe(false);
+  it('uses the preferred agent when it can take a prompt', () => {
+    expect(setupAgentOption([row('claude', true), row('codex', true)], 'codex')?.id).toBe('codex');
   });
 
-  it('reports nothing to port when the mirrors already exist', () => {
-    const status = {
-      ...base,
-      claude_md_exists: true,
-      agents_md_exists: true,
-      skills_dir_exists: true,
-      agents_skills_exists: true,
-      gitignore_has_agent_patterns: true,
-    };
-    expect(portabilityWork(status).needed).toBe(false);
+  it('falls back to an installed agent when the preferred one is missing or cannot take a prompt', () => {
+    const rows = [row('terminal', false), row('codex', true)];
+    expect(setupAgentOption(rows, 'claude')?.id).toBe('codex');
+    expect(setupAgentOption(rows, 'terminal')?.id).toBe('codex');
   });
 
-  it('names what the PR would add', () => {
-    const status = {
-      ...base,
-      claude_md_exists: true,
-      skills_dir_exists: true,
-      skill_count: 3,
-      gitignore_has_agent_patterns: true,
-    };
-    const work = portabilityWork(status);
-    expect(work.needed).toBe(true);
-    expect(work.summary).toMatch(/AGENTS\.md/);
-    expect(work.summary).toMatch(/\.agents\/skills/);
-    expect(work.summary).not.toMatch(/gitignore/);
-  });
-
-  it('treats a missing agent-harness gitignore block as work on its own', () => {
-    const status = {
-      ...base,
-      claude_md_exists: true,
-      agents_md_exists: true,
-      gitignore_has_agent_patterns: false,
-    };
-    const work = portabilityWork(status);
-    expect(work.needed).toBe(true);
-    expect(work.summary).toMatch(/gitignore/);
+  it('finds none when only a terminal or an unavailable agent is listed', () => {
+    expect(setupAgentOption([row('terminal', false), row('codex', true, { unavailable_reason: 'gone' })], 'codex')).toBeNull();
   });
 });

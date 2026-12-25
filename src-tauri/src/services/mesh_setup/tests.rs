@@ -548,6 +548,7 @@ fn the_snapshot_shows_current_values_and_what_the_repository_detects() {
     )
     .unwrap();
     std::fs::write(repo.path().join("package-lock.json"), "{}").unwrap();
+    crate::env::test_helpers::init_repo_with_commit(repo.path(), &[("CLAUDE.md", "# context")]);
     let mesh = crate::db::create_mesh("snapshot", &repo.path().to_string_lossy()).unwrap();
     crate::commands::mesh_properties::update_mesh_column(
         mesh.id,
@@ -571,6 +572,10 @@ fn the_snapshot_shows_current_values_and_what_the_repository_detects() {
         "npm ci"
     );
     assert!(snapshot["detected"]["project"].is_object());
+    assert_eq!(
+        snapshot["detected"]["missing_for_other_agents"][0]["path"],
+        "AGENTS.md"
+    );
     assert!(snapshot["checklist"]
         .as_array()
         .is_some_and(|items| !items.is_empty()));
@@ -582,5 +587,105 @@ fn a_base_ref_alias_is_shown_as_the_ref_the_setter_stores() {
     for (alias, stored) in [("fresh", "origin/main"), ("head", "HEAD")] {
         let change = catalog::parse(&mesh, "base_ref", &json!(alias)).unwrap();
         assert_eq!(change.value(), json!(stored), "{alias}");
+    }
+}
+
+fn missing_paths(files: &[(&str, &str)]) -> Vec<Value> {
+    let repo = tempfile::tempdir().unwrap();
+    crate::env::test_helpers::init_repo_with_commit(repo.path(), files);
+    ai_context::missing(repo.path())
+}
+
+#[test]
+fn a_repository_with_only_claude_context_is_missing_links_and_ignore_rules() {
+    let missing = missing_paths(&[
+        ("CLAUDE.md", "# context"),
+        (".claude/skills/foo/SKILL.md", "x"),
+        (".gitignore", "node_modules/\n"),
+    ]);
+
+    assert_eq!(
+        missing,
+        vec![
+            json!({ "path": "AGENTS.md", "symlink_to": "CLAUDE.md" }),
+            json!({ "path": ".agents/skills", "symlink_to": "../.claude/skills" }),
+            json!({ "path": ".gitignore", "append": ai_context_gitignore::BLOCK }),
+        ]
+    );
+}
+
+#[test]
+fn a_repository_other_agents_can_already_read_is_missing_nothing() {
+    let missing = missing_paths(&[
+        ("CLAUDE.md", "# context"),
+        ("AGENTS.md", "CLAUDE.md"),
+        (".claude/skills/foo/SKILL.md", "x"),
+        (".agents/skills/foo/SKILL.md", "x"),
+        (".gitignore", ai_context_gitignore::BLOCK),
+    ]);
+
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn an_older_ignore_block_is_missing_only_the_worktree_rule() {
+    let older = ai_context_gitignore::BLOCK.replace(".worktrees/\n", "");
+    let missing = missing_paths(&[
+        ("CLAUDE.md", "# context"),
+        ("AGENTS.md", "CLAUDE.md"),
+        (".gitignore", &older),
+    ]);
+
+    assert_eq!(missing.len(), 1);
+    let added = missing[0]["append"].as_str().unwrap();
+    assert!(added.contains(".worktrees/"));
+    assert!(!added.contains(ai_context_gitignore::HEADER));
+
+    let anchored = format!("{older}/.worktrees/\n");
+    assert!(missing_paths(&[
+        ("CLAUDE.md", "# context"),
+        ("AGENTS.md", "CLAUDE.md"),
+        (".gitignore", &anchored),
+    ])
+    .is_empty());
+}
+
+#[test]
+fn nothing_is_missing_without_claude_context_or_without_a_repository() {
+    assert!(missing_paths(&[("README.md", "readme")]).is_empty());
+
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("CLAUDE.md"), "# context").unwrap();
+    assert!(ai_context::missing(folder.path()).is_empty());
+}
+
+#[test]
+fn a_mesh_in_a_repository_subfolder_is_offered_no_links() {
+    let repo = tempfile::tempdir().unwrap();
+    crate::env::test_helpers::init_repo_with_commit(
+        repo.path(),
+        &[("packages/app/CLAUDE.md", "# context")],
+    );
+    let folder = repo.path().join("packages").join("app");
+
+    assert!(crate::git::project::can_cut_worktrees(
+        &folder.to_string_lossy()
+    ));
+    assert!(ai_context::missing(&folder).is_empty());
+}
+
+#[test]
+fn the_portability_step_protects_the_checkout_and_existing_files() {
+    let step = CHECKLIST
+        .iter()
+        .find(|item| item.starts_with("If the user agrees to that pull request"))
+        .unwrap();
+    for rule in [
+        "temporary Git worktree",
+        "Leave the user's current branch, index and files as they are",
+        "skip a path that already exists there",
+        "skip a link whose target does not exist there",
+    ] {
+        assert!(step.contains(rule), "missing {rule:?}");
     }
 }

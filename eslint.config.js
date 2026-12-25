@@ -93,7 +93,6 @@ const legacyTauriImporters = [
   "src/components/FileTree/FileTree.tsx",
   "src/components/Mesh/MeshCreateModal.tsx",
   "src/components/Probe/AgentChangedFilesList.tsx",
-  "src/components/Probe/AiContextSection.tsx",
   "src/components/Probe/ArchivedNodesTab.tsx",
   "src/components/Probe/CircuitRunCapacity.tsx",
   "src/components/Probe/CircuitRunCard.tsx",

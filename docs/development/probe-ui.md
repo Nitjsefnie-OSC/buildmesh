@@ -587,17 +587,21 @@ user who changes their mind edits the same setting in the same place later.
   write `.claude/settings.json` into a folder no Agent Node worktree will ever
   use. Picking a folder that cannot cut worktrees returns those two choices to
   their defaults as well.
-- **The portability PR is offered only when it can succeed**: the folder can cut
-  worktrees (a PR pushes a branch), `portabilityWork` finds something to mirror,
-  and `check_gh_auth` is true. The clone flow has no repository on disk to
-  inspect before the clone lands, so its opt-in says what it depends on rather
-  than pretending to know — and it names every file the PR can add, because
-  `gitignore_update_for_portability` also writes an agent-harness `.gitignore`
-  block when HEAD has none.
-- **"Nothing to port" is an outcome, not a failed setting.** The opt-in is
-  conditional, and `create_ai_context_portability_pr` rejects an empty commit
-  with that message; the dialog reports it as information
-  (`portabilityPrSkipped`) instead of telling the user a setting failed.
+- **The setup agent is a launch choice, not a setting.** `setupAgentOption` picks
+  the chosen or app-wide default when it accepts a prompt, otherwise the first
+  installed agent that does, because a new user's default can name a CLI they do
+  not have. The box follows the folder (on for a repository or a clone) until the
+  user touches it, and is disabled with the reason when no agent qualifies. A
+  launch failure is a toast, because the mesh already exists. The empty canvas
+  button falls back the same way when the default is not installed, but refuses a
+  default that cannot take a prompt, such as Terminal. When a failed launch left a node behind,
+  retry from that node or from Project Settings. `startMeshSetup` refuses a second
+  start in a mesh while the first is still creating its node.
+- **What other agents are missing** (`services/mesh_setup/ai_context.rs`) is
+  reported only when the mesh folder is the repository root, because the links are
+  committed at root paths. `.gitignore` is read from `HEAD`, so an uncommitted
+  edit does not hide a change the pull request still needs. The link targets must
+  match the ones `git/ai_context_runtime.rs` repairs on Windows.
 - **Head writes into the folder.** `update_worktree_base_ref` stores the choice
   in `.claude/settings.json` under the mesh root, so the disclosure under
   **Starting point** says so rather than letting the explanation's "agents do
@@ -605,14 +609,14 @@ user who changes their mind edits the same setting in the same place later.
 - **A refused write does not abandon the rest.** The mesh already exists, so every
   setting is attempted and each failure is reported as a partial success
   (`attempts every setting even when one fails, and reports each failure`).
-- The clone flow outlives the dialog, so its completion path reads the committed
-  settings from a ref rather than from a stale render's closure, and acts on each
-  operation's outcome once, guarded by a per-operation ref.
+- The clone flow outlives the dialog, so `cloneActivityStore` carries the
+  submitted settings, applies them and starts the setup agent
+  (`src/lib/newMeshSetup.ts`); the dialog only enters the new mesh. A joined
+  clone keeps the settings it started with. The setup agent takes focus only while
+  the user is looking at the new mesh and has not opened another node, so a background clone never moves them.
 - **A created mesh is always announced.** Dismissing the dialog while the
-  settings are still being applied (the portability push alone can take minutes)
-  must not leave an unexplained mesh in the sidebar, so the completion path
-  toasts the result; the clone fallback for a mesh the store does not hold says
-  that the settings were not applied.
+  settings are still being applied must not leave an unexplained mesh in the
+  sidebar, so the completion path toasts the result.
 - The colour picker stays, subordinated to one optional row after the decisions it
   does not affect. The dialog is bounded at 85vh with a single owned body
   scroller, so the primary action stays reachable on a short window.

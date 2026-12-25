@@ -225,14 +225,6 @@ function mockBackend(
         return Promise.resolve(poolCount);
       case 'detect_mesh_project':
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      case 'detect_ai_context':
-        return Promise.resolve({
-          claude_md_exists: false,
-          agents_md_exists: false,
-          skills_dir_exists: false,
-          skill_count: 0,
-          agents_skills_exists: false,
-        });
       case 'update_mesh_column':
         return Promise.resolve();
       case 'update_mesh_use_worktree':
