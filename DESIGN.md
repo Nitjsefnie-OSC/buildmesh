@@ -1332,7 +1332,8 @@ action button on either client.
   when the phone offers neither control.
 - **Terminal without a process.** A banner in the warning colours says "This
   agent's process is not running." and holds `Resume agent` or `Restart agent`,
-  or adds "Start it on the desktop." It is drawn above the terminal and, because
+  or adds "Start it on the desktop." While the agent starts it says "This agent's
+  process is not running yet." and holds no button. It is drawn above the terminal and, because
   the Compose sheet covers that place, in the sheet above Insert and Send, which
   are disabled. The composed text stays.
 - **Buttons.** One accent-filled primary per region: the screen's main action,

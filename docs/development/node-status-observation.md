@@ -17,7 +17,7 @@ working, and terminal silence is not proof that it finished.
 | Needs an answer / Needs permission | A structured human request is outstanding | A matching reply is needed |
 | Needs attention | A generic yield, failure, or degraded observation needs review | Inspect its reason and signal health |
 | Completed | Automation recorded its completion outcome | Distinct from ordinary turn completion |
-| Idle / Suspended / Lost / Error | No live process, interrupted process, lost work, or a failure | A late hook cannot resurrect the node |
+| Idle / Suspended / Lost / Error | Usually no live process, interrupted process, lost work, or a failure | A late hook cannot resurrect the node |
 
 Whether a process runs is a separate fact. A Circuit step can set a running
 agent to Idle, so the status alone does not say. The process registry knows it:

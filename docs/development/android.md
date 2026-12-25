@@ -530,8 +530,10 @@ off, as they are while the socket is not connected. An open sheet stays open
 with its draft, and a key from an open keyboard is dropped without the
 "Reconnect the terminal." message. `NoProcessNotice` appears above the
 terminal and in the sheet. In the sheet it also shows the app's current error,
-because the sheet covers the error banner. The pane sends its size again when
-the agent starts and when `process_running` becomes true.
+because the sheet covers the error banner. The sentence comes from
+`noProcessText`, which says "not running yet" for a starting agent. The pane
+sends its size again when it takes input again and when `process_running`
+becomes true.
 
 The terminal screen draws the desktop's semantic-turn banner directly above the
 terminal surface, where the request is read (issue #2609). The band is read

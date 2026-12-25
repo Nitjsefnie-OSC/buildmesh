@@ -857,24 +857,29 @@ therefore refuse the input themselves (`terminalHasNoProcess` in
 `src/mobile/nodeControls.ts` and `NodeControls.kt`). The terminal has no process
 when an `idle` node has ended by
 [the composer's rule](#mobile-node-controls-and-tap-to-answer), or when a
-`suspended`, `error` or `lost` node says `process_running: false`. `pending` and
-`spawning` are starting, and a missing field ends nothing by itself. While the
-terminal has no process:
+`suspended`, `error`, `lost`, `pending` or `spawning` node says
+`process_running: false`. The last two are starting: the server writes
+`spawning` before it prepares the worktree and starts the process, and polls
+answer with such a row until the process exists. A missing field closes nothing
+by itself.
+While the terminal has no process:
 
 - No key, paste or composed text goes to the socket. Compose keeps its draft,
   and Insert and Send are off.
 - A notice above the terminal and in the Compose sheet says that the process is
   not running. It holds Resume or Restart by the same rules as the detail
-  screen, or names the desktop once the provider list has loaded.
+  screen, or names the desktop once the provider list has loaded. For a starting
+  node it says "not running yet" and offers nothing.
 - The socket stays open. The restart route starts a process at the default
   terminal size, and a resize without a process is dropped, so the client sends
-  its size when the node stops being ended and again when `process_running`
-  becomes true.
+  its size when the terminal takes input again and when `process_running` becomes
+  true.
 
 In the browser, `LiveTerminal` in `src/mobile/App.tsx` owns the row that the
-terminal reads. `useLiveNode` refreshes it every five seconds and after a live
-lifecycle event for the node, and drops a read that started before a newer event
-or restart answer. `TerminalScreen` itself polls nothing.
+terminal reads. From the detail screen it starts with the row shown there.
+`useLiveNode` refreshes it every five seconds and after a live lifecycle event
+for the node, and drops a read that started before a newer event or restart
+answer. `TerminalScreen` itself polls nothing.
 
 Text is still lost when it is sent before the phone knows of the exit. The
 server notices an exit up to about half a second after it happened and then
