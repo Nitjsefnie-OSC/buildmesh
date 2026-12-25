@@ -75,6 +75,8 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by vm.state.collectAsStateWithLifecycle()
+    fun node() = state.nodes.firstOrNull { it.number("id") == nodeId }
     var status by remember(nodeId) { mutableStateOf("") }
     // The Compose sheet's draft survives closing the sheet and recreation, so
     // dismissing it by accident never loses a long prompt.
@@ -125,8 +127,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     // The node's own row is the source of the request: the desktop's
     // semantic-turn banner reads the same lifecycle, so the phone shows the
     // request the desktop shows, in the desktop's own words.
-    val state by vm.state.collectAsStateWithLifecycle()
-    val request = state.nodes.firstOrNull { it.number("id") == nodeId }?.let { nodeInputRequest(it) }
+    val request = node()?.let { nodeInputRequest(it) }
     // The same reply state the waiting deck uses, so the two surfaces cannot
     // drift apart on the labels, the keystrokes or the moment a control
     // retires.
@@ -163,7 +164,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
             // A plain tap on the terminal (not a link, not a drag) types into
             // the agent's own input box.
             @JavascriptInterface fun focusInput() { scope.launch {
-                if (status == "Connected") surface.showKeyboard()
+                if (terminalTakesInput(status == "Connected", node())) surface.showKeyboard()
             } }
             @JavascriptInterface fun modes(applicationCursorKeys: Boolean, bracketedPaste: Boolean) { scope.launch {
                 modes = TerminalInputModes(applicationCursorKeys, bracketedPaste)
@@ -203,6 +204,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     }
 
     val connected = status == "Connected"
+    val takesInput = terminalTakesInput(connected, node())
     var failed by remember(nodeId) { mutableStateOf(false) }
     LaunchedEffect(status) {
         if (connected) failed = false else if (status.startsWith("Disconnected")) failed = true
@@ -286,11 +288,11 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
         val ctrlOn = modifiers.ctrlOn
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(enabled = connected, onClick = { if (keyboardOpen) surface.hideKeyboard() else surface.showKeyboard() }) {
+            IconButton(enabled = takesInput, onClick = { if (keyboardOpen) surface.hideKeyboard() else surface.showKeyboard() }) {
                 if (keyboardOpen) Icon(Icons.Outlined.KeyboardHide, contentDescription = "Hide keyboard")
                 else Icon(Icons.Outlined.Keyboard, contentDescription = "Type into the agent")
             }
-            MeshTextButton(enabled = connected, onClick = { modifiers.consume(); surface.hideKeyboard(); composing = true }) {
+            MeshTextButton(enabled = takesInput, onClick = { modifiers.consume(); surface.hideKeyboard(); composing = true }) {
                 Icon(Icons.AutoMirrored.Outlined.Notes, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Compose")
@@ -300,16 +302,16 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
             // an agent stay on screen. The modifiers sit in front of Tab and
             // the arrows, which are the keys they change.
             val (stopKeys, editingKeys) = terminalQuickKeys.partition { it.label == "Esc" || it.interrupt }
-            stopKeys.forEach { key -> QuickKeyButton(key, connected, shiftOn, ctrlOn) { sendInput(modifiers.sequence(key, modes)) } }
+            stopKeys.forEach { key -> QuickKeyButton(key, takesInput, shiftOn, ctrlOn) { sendInput(modifiers.sequence(key, modes)) } }
             quickModifiers.forEach { held ->
-                QuickModifierButton(held.label, on = held.on(modifiers), enabled = connected, onClick = { held.toggle(modifiers) })
+                QuickModifierButton(held.label, on = held.on(modifiers), enabled = takesInput, onClick = { held.toggle(modifiers) })
             }
-            editingKeys.forEach { key -> QuickKeyButton(key, connected, shiftOn, ctrlOn) { sendInput(modifiers.sequence(key, modes)) } }
+            editingKeys.forEach { key -> QuickKeyButton(key, takesInput, shiftOn, ctrlOn) { sendInput(modifiers.sequence(key, modes)) } }
         }
     }
 
     if (composing) TerminalComposeSheet(
-        draft = draft, onDraft = { draft = it }, enabled = status == "Connected",
+        draft = draft, onDraft = { draft = it }, enabled = takesInput,
         onDismiss = { composing = false },
         onInsert = { submit ->
             if (sendInput(composePaste(draft, modes))) {

@@ -30,6 +30,8 @@ fun processHasEnded(node: JsonObject): Boolean {
         lifecycle.text("kind") in setOf("session_exited", "process_idle")
 }
 
+fun terminalTakesInput(connected: Boolean, node: JsonObject?): Boolean = connected
+
 fun acceptsReply(node: JsonObject): Boolean =
     node.text("status") in setOf("idle", "ready", "awaiting_input") && !processHasEnded(node)
 
