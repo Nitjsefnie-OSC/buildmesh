@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import "./styles.css";
-import { AgentNode, Mesh, Provider, clearStoredToken, listProviders, restoreSession } from "./api";
+import { AgentNode, Mesh, Provider, clearStoredToken, isAuthError, listProviders, restoreSession } from "./api";
 import {
   launchVisitIsCurrent,
   type LaunchVisit,
@@ -36,6 +36,8 @@ const UsageScreen = lazy(() => import("./screens/UsageScreen"));
 const SettingsScreen = lazy(() => import("./screens/SettingsScreen"));
 const JumpScreen = lazy(() => import("./screens/JumpScreen"));
 
+const PROVIDERS_TIMEOUT_MS = 15000;
+
 function LiveTerminal({
   node: initial,
   onBack,
@@ -49,12 +51,25 @@ function LiveTerminal({
 }) {
   const { node, replaceNode } = useLiveNode(initial, onAuthFailed);
   const [providers, setProviders] = useState<Provider[]>();
+  const providersRead = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    providersRead.current?.abort();
+    providersRead.current = null;
+  }, []);
   useEffect(() => {
     if (providers || isStartingStatus(node.status) || !terminalHasNoProcess(node)) return;
-    listProviders()
-      .then((rows) => { if (Array.isArray(rows)) setProviders(rows); })
-      .catch(() => undefined);
-  }, [node, providers]);
+    if (providersRead.current && !providersRead.current.signal.aborted) return;
+    const controller = new AbortController();
+    providersRead.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), PROVIDERS_TIMEOUT_MS);
+    listProviders(controller.signal)
+      .then((rows) => { if (!controller.signal.aborted && Array.isArray(rows)) setProviders(rows); })
+      .catch((e: unknown) => { if (!controller.signal.aborted && isAuthError(e)) onAuthFailed(); })
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (providersRead.current === controller) providersRead.current = null;
+      });
+  }, [node, providers, onAuthFailed]);
   return (
     <TerminalScreen
       node={node}

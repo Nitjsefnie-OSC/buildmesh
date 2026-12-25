@@ -3,10 +3,12 @@ import { isAuthError, listNodes, type AgentNode } from "./api";
 import { withLifecycleEvent } from "./nodeControls";
 import { useVisibilityPolling } from "./useVisibilityPolling";
 import { useWsEvents } from "./useWsEvents";
+import { useAsyncEffect } from "../hooks/useAsyncEffect";
 
 export function useLiveNode(initial: AgentNode, onAuthFailed: () => void) {
   const [node, setNode] = useState(initial);
   const revision = useRef(0);
+  const lifetime = useRef<AbortSignal>(undefined);
   const nodeId = initial.id;
 
   const replaceNode = useCallback((next: AgentNode) => {
@@ -27,10 +29,12 @@ export function useLiveNode(initial: AgentNode, onAuthFailed: () => void) {
     [nodeId, onAuthFailed],
   );
   useVisibilityPolling(refresh, 5000);
+  useAsyncEffect((signal) => { lifetime.current = signal; }, []);
   useWsEvents((msg) => {
     if (msg.type !== "agent-lifecycle" || msg.session_id !== nodeId) return;
     setNode((current) => withLifecycleEvent(current, msg));
-    void refresh(() => true);
+    const signal = lifetime.current;
+    void refresh(() => !signal?.aborted, signal);
   }, onAuthFailed);
 
   return { node, replaceNode };

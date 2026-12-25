@@ -894,7 +894,12 @@ In the browser, `LiveTerminal` in `src/mobile/App.tsx` owns the row that the
 terminal reads. From the detail screen it starts with the row shown there.
 `useLiveNode` refreshes it every five seconds and after a live lifecycle event
 for the node, and drops a read that started before a newer event or restart
-answer. `TerminalScreen` itself polls nothing.
+answer. `TerminalScreen` itself polls nothing. For a row without a process,
+unless the agent is starting, `LiveTerminal` also reads the harness list for the
+notice, one request at a time, until it has the list. After a failure, or after
+15 seconds without an answer, the next such row starts the read again; a refused
+session leads to Connect instead. Leaving the screen cancels its pending reads
+of the row and of the list.
 
 Text is still lost when it is sent before the phone knows of the exit. The
 server notices an exit up to about half a second after it happened and then
