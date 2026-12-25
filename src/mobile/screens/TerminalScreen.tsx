@@ -8,7 +8,7 @@ import { attachMobileTerminalLinks } from "../../components/Terminal/attachMobil
 import { QUICK_KEYS } from "./quickKeys";
 import { nodeIdentity } from "../../lib/nodeIdentity";
 import { AppBar, Sheet } from "../ui";
-import { ProcessEndedNotice } from "../components/ProcessEndedNotice";
+import { NoProcessNotice } from "../components/NoProcessNotice";
 import { terminalHasNoProcess } from "../nodeControls";
 import { loadUnicode11Widths } from "../../components/Terminal/loadUnicode11Widths";
 import { terminalThemeFor } from "../../components/Terminal/terminalConfig";
@@ -731,7 +731,7 @@ export default function TerminalScreen({
 
   const identity = nodeIdentity(node);
   const processNotice = noProcess && (
-    <ProcessEndedNotice
+    <NoProcessNotice
       node={node}
       providers={providers}
       starting={starting}

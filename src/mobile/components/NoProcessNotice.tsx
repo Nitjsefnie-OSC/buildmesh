@@ -1,7 +1,7 @@
 import type { AgentNode, Provider } from "../api";
 import { canRestartNode, canResumeNode } from "../nodeControls";
 
-export function ProcessEndedNotice({
+export function NoProcessNotice({
   node,
   providers,
   starting,
@@ -21,7 +21,7 @@ export function ProcessEndedNotice({
       : undefined;
   return (
     <>
-      <div data-testid="process-ended-notice" className="banner warn">
+      <div data-testid="no-process-notice" className="banner warn">
         <span role="status" style={{ flex: 1 }}>
           This agent's process is not running.
           {providers && !control && " Start it on the desktop."}

@@ -51,6 +51,11 @@ fun replyUnavailableText(node: JsonObject, providers: List<JsonObject>): String 
     else -> "Start it on the desktop"
 }
 
+fun noProcessText(node: JsonObject, providers: List<JsonObject>, providersLoaded: Boolean): String {
+    val offersControl = canResumeNode(node, providers) || canRestartNode(node, providers)
+    return "This agent's process is not running." + if (providersLoaded && !offersControl) " Start it on the desktop." else ""
+}
+
 private fun hasCapturedSession(node: JsonObject): Boolean = node.text("cli_session_id").isNotBlank()
 
 fun canRestartNode(node: JsonObject, providers: List<JsonObject>): Boolean =

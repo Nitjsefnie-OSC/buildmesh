@@ -528,7 +528,7 @@ When the agent has no process (`terminalHasNoProcess` in `NodeControls.kt`, see
 the keyboard button, Compose, the keys row and the sheet's Insert and Send are
 off, as they are while the socket is not connected. An open sheet stays open
 with its draft, and a key from an open keyboard is dropped without the
-"Reconnect the terminal." message. `ProcessEndedNotice` appears above the
+"Reconnect the terminal." message. `NoProcessNotice` appears above the
 terminal and in the sheet. In the sheet it also shows the app's current error,
 because the sheet covers the error banner. The pane sends its size again when
 the agent starts and when `process_running` becomes true.

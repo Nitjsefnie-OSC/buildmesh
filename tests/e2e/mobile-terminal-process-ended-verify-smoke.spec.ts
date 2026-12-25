@@ -76,9 +76,9 @@ test('the terminal of an ended agent keeps the composed text and sends it after 
   row = ended;
   events!.send(JSON.stringify(exit));
 
-  const notice = page.getByTestId('process-ended-notice');
+  const notice = page.getByTestId('no-process-notice');
   await expect(notice).toHaveCount(2);
-  const inSheet = page.getByTestId('terminal-compose-sheet').getByTestId('process-ended-notice');
+  const inSheet = page.getByTestId('terminal-compose-sheet').getByTestId('no-process-notice');
   await expect(inSheet).toContainText("This agent's process is not running.");
   await expect(inSheet.getByRole('button', { name: 'Resume agent' })).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId('terminal-compose-send')).toBeDisabled();

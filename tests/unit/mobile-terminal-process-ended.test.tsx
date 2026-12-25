@@ -64,7 +64,7 @@ const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body
 const isResize = (frame: string) => frame.startsWith('{"type":"resize"');
 const typed = () => sockets[0].sent.filter((frame) => !isResize(frame));
 const resizes = () => sockets[0].sent.filter(isResize);
-const notices = () => screen.queryAllByTestId("process-ended-notice").map((notice) => notice.textContent);
+const notices = () => screen.queryAllByTestId("no-process-notice").map((notice) => notice.textContent);
 const element = <T extends HTMLElement>(testId: string) => screen.getByTestId(testId) as T;
 const compose = (text: string) => {
   fireEvent.click(screen.getByTestId("terminal-compose"));
@@ -113,7 +113,7 @@ describe("mobile terminal of an agent without a process", () => {
     expect(screen.getByTestId("terminal-compose-insert")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("terminal-compose-send")).toHaveProperty("disabled", true);
     expect(notices()).toEqual([NOT_RUNNING, NOT_RUNNING]);
-    expect(element("terminal-compose-sheet").querySelectorAll('[data-testid="process-ended-notice"]')).toHaveLength(1);
+    expect(element("terminal-compose-sheet").querySelectorAll('[data-testid="no-process-notice"]')).toHaveLength(1);
   });
 
   it.each([

@@ -220,7 +220,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     }
 
     val processNotice: @Composable (String) -> Unit = { error ->
-        node()?.takeIf(::terminalHasNoProcess)?.let { ProcessEndedNotice(it, state, error) { vm.restartNode(nodeId) } }
+        node()?.takeIf(::terminalHasNoProcess)?.let { NoProcessNotice(it, state, error) { vm.restartNode(nodeId) } }
     }
 
     var paneHeight by remember { mutableIntStateOf(0) }

@@ -17,20 +17,19 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 
 @Composable
-fun ProcessEndedNotice(node: JsonObject, state: RemoteState, error: String = "", onStart: () -> Unit) {
+fun NoProcessNotice(node: JsonObject, state: RemoteState, error: String = "", onStart: () -> Unit) {
     val control = when {
         canResumeNode(node, state.providers) -> "Resume agent"
         canRestartNode(node, state.providers) -> "Restart agent"
         else -> null
     }
-    val desktop = if (control == null && state.loaded) " Start it on the desktop." else ""
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().background(MeshColors.amber.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("This agent's process is not running.$desktop", style = MaterialTheme.typography.bodySmall,
+            Text(noProcessText(node, state.providers, state.loaded), style = MaterialTheme.typography.bodySmall,
                 color = MeshColors.text, modifier = Modifier.weight(1f))
             if (control != null) {
                 OutlinedButton(colors = buildmeshSecondaryButtonColors(), shape = MaterialTheme.shapes.small,
