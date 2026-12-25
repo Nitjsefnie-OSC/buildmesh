@@ -1818,7 +1818,8 @@ is applied or dismissed.
 agent's reason. Clear the boxes for changes you do not want, then choose
 **Apply** to write the rest, or **Reject selected** or **Dismiss proposal** to
 discard them. A change that can no longer be applied, for example a worktree
-directory in another environment, says why and cannot be selected. A newer
+directory in another environment or a path with a control character in it, says
+why and cannot be selected. A newer
 proposal from another setup run replaces the pending one. Apply and Dismiss act
 only on the proposal you are looking at: if a newer one arrived meanwhile,
 nothing changes and Agent setup shows the newer proposal instead.

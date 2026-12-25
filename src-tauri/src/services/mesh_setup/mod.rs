@@ -125,6 +125,7 @@ pub const CHECKLIST: &[&str] = &[
     "Check the branch new worktrees should start from against the repository's real default branch.",
     "Decide whether worktrees inside the repository would disturb its tooling, how many pre-spawn worktrees are worth their disk space, and how many Circuit runs this machine can build at once.",
     "Check a command before proposing it when that is quick and safe: confirm the script exists, or run a build or check that does not modify the repository. Do not start long-running servers or install global tools.",
+    "Double every backslash of a Windows path when you write JSON, and use raw strings or forward slashes when code builds the request. An unescaped backslash before a, b or t turns into a control character and the proposal is refused.",
     "Custom commands and worktree variables replace the whole list, so keep the existing entries that are still right.",
     "A fix that needs a project change, such as a port hard-coded in a config file, is follow-up work: describe it, and change project files only after the user agrees.",
 ];

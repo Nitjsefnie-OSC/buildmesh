@@ -7,6 +7,7 @@ mod blocking;
 pub mod circuit;
 mod commands;
 mod companion;
+mod control_chars;
 mod coordinator;
 mod db;
 mod diagnostics;

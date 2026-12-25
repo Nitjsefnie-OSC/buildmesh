@@ -118,6 +118,7 @@ pub fn update_mesh_column(mesh_id: i64, column: String, value: String) -> Result
     if !db::mesh_properties::WRITABLE_COLUMNS.contains(&column.as_str()) {
         return Err(format!("unknown mesh column: {}", column));
     }
+    crate::control_chars::reject(&column, &value, crate::control_chars::TEXT_LAYOUT)?;
     let value = if column == "reviewer_provider" {
         let normalized = value.trim().to_string();
         crate::circuit::compatibility::validate_reviewer_provider_id(&normalized)?;

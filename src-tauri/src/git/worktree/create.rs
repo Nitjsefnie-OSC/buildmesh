@@ -336,6 +336,10 @@ pub(super) fn create_git_worktree_at_root(
         }
     }
 
+    crate::control_chars::reject("The worktree path", &host_path.to_string_lossy(), &[]).map_err(
+        |e| format!("{e}. Correct the Worktree directory in Project settings, or the Mesh folder, and try again"),
+    )?;
+
     // Ensure parent directory exists
     if let Some(parent) = host_path.parent() {
         std::fs::create_dir_all(parent)

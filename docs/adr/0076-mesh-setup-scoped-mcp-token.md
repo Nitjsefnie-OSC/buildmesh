@@ -42,7 +42,8 @@ and every Mesh.
   Mesh id: the grant decides the Mesh.
 - **The agent proposes; the user applies.** `propose_mesh_setup` validates
   every change with the settings commands' rules, plus a stricter Git-ref
-  check for the starting point, and stores one
+  check for the starting point and a refusal of any control character (an
+  unescaped Windows backslash such as `\a` arrives as one), and stores one
   pending proposal per Mesh in `meshes.setup_proposal` (schema v56). It
   changes no setting. A new proposal replaces the pending one. Project
   settings shows each change as current and proposed values with the agent's

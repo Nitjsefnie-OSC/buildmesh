@@ -738,6 +738,7 @@ const FORBIDDEN_WORKTREE_SEGMENT_CHARS: &[char] = &[':', '*', '?', '"', '<', '>'
 /// `..`, `../..`, `../../etc`, `.`, and `sub/../..` alike) nor contain
 /// forbidden characters. Returns the canonical stored form.
 pub fn normalize_relative_worktree_dir(value: &str) -> Result<String, String> {
+    crate::control_chars::reject("worktree directory", value.trim(), &[])?;
     let stripped = value.trim().trim_matches(['/', '\\']);
     if stripped.is_empty() {
         return Err(format!(
@@ -887,6 +888,7 @@ pub fn validate_worktree_directory(
     let Some(trimmed) = normalize_worktree_directory(value) else {
         return Ok(None);
     };
+    crate::control_chars::reject("worktree directory", &trimmed, &[])?;
     if is_drive_relative_worktree_path(&trimmed) {
         return Err(format!(
             "worktree directory '{trimmed}' starts with a single backslash (drive-relative) — \
