@@ -567,10 +567,10 @@ export default function App() {
           }
           onBack={goBack}
           onAuthFailed={handleAuthFailedForActiveScreen}
-          onTerminal={() =>
+          onTerminal={(node) =>
             navigate({
               kind: "terminal",
-              node: screen.node,
+              node,
               fromOverview: true,
               ...preserveWorkState(screen),
             })

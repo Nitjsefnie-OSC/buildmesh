@@ -36,7 +36,7 @@ export default function NodeOverview({
   node: AgentNode;
   visitId: number;
   onBack: () => void;
-  onTerminal: () => void;
+  onTerminal: (node: AgentNode) => void;
   onTerminalNode?: (node: AgentNode) => void;
   onActionBusyChange?: (busy: boolean) => void;
   onChanges: () => void;
@@ -525,7 +525,7 @@ export default function NodeOverview({
           </section>
         )}
         <div className="action-grid">
-          <button className="btn-primary" onClick={onTerminal} disabled={missing}>
+          <button className="btn-primary" onClick={() => onTerminal(node)} disabled={missing}>
             Open terminal
           </button>
           <button
@@ -538,7 +538,7 @@ export default function NodeOverview({
           {!missing && node.provider !== 'terminal' && <StartReview key={node.id} nodeId={node.id} onAuthFailed={onAuthFailed} onBusyChange={onActionBusyChange} />}
         </div>
         {!missing && <NodeCircuitRunPanel nodeId={node.id} onAuthFailed={onAuthFailed} onBusyChange={onActionBusyChange} onOpenTerminal={(targetId) => {
-          if (targetId === undefined || targetId === node.id) { onTerminal(); return; }
+          if (targetId === undefined || targetId === node.id) { onTerminal(node); return; }
           void listNodes().then((nodes) => {
             if (!active.current) return;
             const target = nodes.find((candidate) => candidate.id === targetId);
