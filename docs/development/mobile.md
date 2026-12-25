@@ -484,24 +484,33 @@ Android swipe:
   an Android shortcut to the same confirmation.
 
 The reply composer accepts text for `ready`, `awaiting_input` and `idle` nodes,
-except an `idle` node whose `lifecycle` snapshot says that the process ended:
-status `idle` and kind `session_exited` (a clean exit) or `process_idle` (a
-kill). `POST /api/nodes/{id}/input` would answer `503` there. The disabled
-composer then names the control the screen offers, or the desktop when it offers
-none. The rule is `processHasEnded` and `acceptsReply` in
-`src/mobile/nodeControls.ts` and `NodeControls.kt`.
+except an `idle` node whose process has ended. `POST /api/nodes/{id}/input`
+would answer `503` there. The disabled composer then names the control the
+screen offers, or the desktop when it offers none. The rule is
+`processHasEnded` and `acceptsReply` in `src/mobile/nodeControls.ts` and
+`NodeControls.kt`. An `idle` node has ended when one of these holds:
 
-An `idle` node without that snapshot keeps its composer open, but the missing
-snapshot does not prove that a process is running. There are two common causes:
+- Its row says `process_running: false`. `GET /api/nodes` and the rename and
+  restart answers fill this field from `PROCESS_REGISTRY.is_alive`. Every other
+  read, and an older desktop, leaves it out, which means unknown. It is not the
+  lifecycle kind of the same name.
+- Its `lifecycle` snapshot has status `idle` and kind `session_exited` (a clean
+  exit) or `process_idle` (a kill). In the browser a live event patches this
+  snapshot into the row, whose `process_running` keeps its older value until the
+  next read. An older desktop sends only the snapshot.
 
-- A Circuit step set `idle`, which leaves the process alone. A reply works while
-  the agent still runs. Resume or Restart changes nothing then: the route answers
-  `200` with the same node.
-- The process ended while a question, a permission request or background work was
-  the last harness report. `commit_agent_lifecycle_inner` then keeps that older
-  snapshot, and the node row omits it because its status and timestamp no longer
-  match. A reply answers `503`; Resume or Restart is the way on. After an exit,
-  the live event closes the browser's composer and the next poll opens it again.
+The snapshot alone does not cover an agent that ended while a question, a
+permission request or background work was its last harness report.
+`commit_agent_lifecycle_inner` then keeps that older snapshot, and the node row
+omits it because its status and timestamp no longer match. The row looks like
+that of a running agent that a Circuit step set to `idle`; only
+`process_running` tells them apart. The running agent keeps its composer open.
+Resume or Restart changes nothing for it: the route answers `200` with the same
+node.
+
+`process_running: false` does not close the composer for any other status,
+because the value can be older than a live event that says the agent is `ready`
+again.
 
 Each enumerated answer to a question is a tap that prefills the reply composer
 — on the node detail screen and on the mesh's attention deck (the deck hands
@@ -554,7 +563,8 @@ The shared constructors settle several rules that are easy to get wrong:
   competes with the agent's own text, and **Reconnect** offered during a first attempt
   reads as a fault the user is expected to fix, so the status is drawn only while the pane
   is connecting or disconnected, with the wait centred in the space the terminal will
-  take. **Latest** keeps its place whenever the viewport is panned back into the
+  take. The notice about a missing process describes the agent, not the connection, and
+  also shows while connected. **Latest** keeps its place whenever the viewport is panned back into the
   scrollback, connected or not: that control is how a phone returns to the live tail, and
   it is the one thing this row exists for. The pane publishes its connection state as
   `stateDescription` on the focusable terminal surface while live and on the visible
@@ -841,6 +851,36 @@ of batching a whole line in Buildmesh first. Accepted input writes also record
 terminal-writer input activity, so a small echo still takes the interactive
 output fast path.
 
+The terminal socket opens for any existing node, with or without a process, and
+the server only logs input that no process can take. The phone clients
+therefore refuse the input themselves (`terminalHasNoProcess` in
+`src/mobile/nodeControls.ts` and `NodeControls.kt`). The terminal has no process
+when an `idle` node has ended by
+[the composer's rule](#mobile-node-controls-and-tap-to-answer), or when a
+`suspended`, `error` or `lost` node says `process_running: false`. `pending` and
+`spawning` are starting, and a missing field ends nothing by itself. While the
+terminal has no process:
+
+- No key, paste or composed text goes to the socket. Compose keeps its draft,
+  and Insert and Send are off.
+- A notice above the terminal and in the Compose sheet says that the process is
+  not running. It holds Resume or Restart by the same rules as the detail
+  screen, or names the desktop once the provider list has loaded.
+- The socket stays open. The restart route starts a process at the default
+  terminal size, and a resize without a process is dropped, so the client sends
+  its size when the node stops being ended and again when `process_running`
+  becomes true.
+
+In the browser, `LiveTerminal` in `src/mobile/App.tsx` owns the row that the
+terminal reads. `useLiveNode` refreshes it every five seconds and after a live
+lifecycle event for the node, and drops a read that started before a newer event
+or restart answer. `TerminalScreen` itself polls nothing.
+
+Text is still lost when it is sent before the phone knows of the exit. The
+server notices an exit up to about half a second after it happened and then
+publishes an event. A kill publishes none, so the phone learns of it from its
+next poll.
+
 Long or dictated text belongs in the **Compose** sheet rather than the former
 footer line composer. Insert writes the text as one paste, using
 bracketed-paste markers when the terminal has enabled that mode; Send inserts
@@ -850,6 +890,10 @@ client uses. Regression coverage lives in
 `tests/unit/mobile-terminal-input-screen.test.tsx`, and the real-browser
 `tests/e2e/mobile-terminal-input-verify-smoke.spec.ts`, which also asserts that
 replayed device-attribute and cursor-position queries produce no input frame.
+A terminal without a process is covered by
+`tests/unit/mobile-terminal-process-ended.test.tsx`,
+`tests/unit/mobile-app-terminal-row.test.tsx` and
+`tests/e2e/mobile-terminal-process-ended-verify-smoke.spec.ts`.
 
 ## The phone's terminal bounds unparsed output
 

@@ -2695,17 +2695,22 @@ request and unsent reply remain available while you inspect changes or the
 terminal. Back returns through the screen you came from.
 
 An agent that exited or was stopped is normally **Idle**, and no process is left
-to read a reply. The reply field is then normally off and names the way on.
+to read a reply. The reply field is then off and names the way on.
 **Resume agent** continues the same conversation; **Restart agent** starts a new
 one when there is no saved conversation. A plain terminal, or a tool that
 Buildmesh cannot resume, has neither button on the phone: open it on the
 desktop, which starts it again.
 
-The reply field can also stay on for an Idle agent. If the agent ended while it
-waited for an answer, a permission or background work, a reply fails: use
-**Resume agent** or **Restart agent** instead. If a Circuit step set the agent
-to Idle, it may still be running: a reply then reaches it, and the button
-changes nothing.
+A Circuit step can set an agent to Idle while it is still running. The reply
+field then stays on and a reply reaches the agent; **Resume agent** or
+**Restart agent** changes nothing.
+
+The terminal of an agent without a process takes no input. It says **This
+agent's process is not running.** and offers **Resume agent** or **Restart
+agent**, or sends you to the desktop. A text you wrote in **Compose** stays
+there, and you can send it when the agent runs again. Leaving the terminal
+screen discards it. The phone learns of an ended process a moment later,
+usually within five seconds, and text sent before that is lost.
 
 **Settings → Background notifications** makes the phone tell you when an
 agent needs you while the app is closed. Turn it on once; the phone then keeps

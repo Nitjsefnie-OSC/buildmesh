@@ -1330,6 +1330,11 @@ action button on either client.
   that its process has ended, the copy names the way on instead: "Resume the
   agent to reply", "Restart the agent to reply", or "Start it on the desktop"
   when the phone offers neither control.
+- **Terminal without a process.** A banner in the warning colours says "This
+  agent's process is not running." and holds `Resume agent` or `Restart agent`,
+  or adds "Start it on the desktop." It is drawn above the terminal and, because
+  the Compose sheet covers that place, in the sheet above Insert and Send, which
+  are disabled. The composed text stays.
 - **Buttons.** One accent-filled primary per region: the screen's main action,
   plus Send in a pinned reply composer. It rests at `--accent-rest` and presses
   deeper, as the desktop's does. Secondary buttons (`btn-ghost` / tonal

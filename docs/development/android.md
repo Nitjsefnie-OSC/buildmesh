@@ -338,8 +338,8 @@ follow. `Create pull request` is Android-only on node detail; the browser's
 node pull request panel is read-only. The reply composer is pinned under the
 scrolling page with one accent-filled **Send reply** button; when the agent is
 busy or the screen is not accepting a reply, the composer stays visible and
-disabled with the copy "Available when Ready". For an Idle agent whose
-lifecycle says that its process ended (`processHasEnded` in `NodeControls.kt`, see
+disabled with the copy "Available when Ready". For an Idle agent whose process
+has ended (`processHasEnded` in `NodeControls.kt`, see
 [mobile node controls](mobile.md#mobile-node-controls-and-tap-to-answer)) the
 copy is "Resume the agent to reply", "Restart the agent to reply", or "Start it
 on the desktop" when neither control is offered. Each enumerated answer is an outlined button that fills that composer
@@ -522,6 +522,16 @@ the agent has bracketed paste on so that newlines stay in the draft. **Send**
 pastes, then sends Enter as its own frame after `COMPOSE_SUBMIT_GAP_MS`: 1s,
 the desktop's ordinary paste gap, because an Enter in the same burst as a
 paste can be read as part of it. The draft survives dismissing the sheet.
+
+When the agent has no process (`terminalHasNoProcess` in `NodeControls.kt`, see
+[the phone types into the agent](mobile.md#the-phone-types-into-the-agent-not-into-a-separate-line-box)),
+the keyboard button, Compose, the keys row and the sheet's Insert and Send are
+off, as they are while the socket is not connected. An open sheet stays open
+with its draft, and a key from an open keyboard is dropped without the
+"Reconnect the terminal." message. `ProcessEndedNotice` appears above the
+terminal and in the sheet. In the sheet it also shows the app's current error,
+because the sheet covers the error banner. The pane sends its size again when
+the agent starts and when `process_running` becomes true.
 
 The terminal screen draws the desktop's semantic-turn banner directly above the
 terminal surface, where the request is read (issue #2609). The band is read

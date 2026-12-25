@@ -19,6 +19,13 @@ working, and terminal silence is not proof that it finished.
 | Completed | Automation recorded its completion outcome | Distinct from ordinary turn completion |
 | Idle / Suspended / Lost / Error | No live process, interrupted process, lost work, or a failure | A late hook cannot resurrect the node |
 
+Whether a process runs is a separate fact. A Circuit step can set a running
+agent to Idle, so the status alone does not say. The process registry knows it:
+the desktop asks through `is_agent_running`, and phone clients read
+`process_running` on the rows of `GET /api/nodes` and in the rename and restart
+answers. The field is not stored, and a row without it says nothing about the
+process.
+
 Signal health is separate: `unverified` means provisioning has not yet been
 confirmed by an observation; `ok` means an accepted observation was received;
 `degraded` means its meaning could not be established; `unavailable` means
