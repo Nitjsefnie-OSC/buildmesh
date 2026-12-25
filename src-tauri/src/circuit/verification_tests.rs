@@ -24,6 +24,7 @@ fn wrapup_test_node() -> crate::models::AgentNode {
         head_repo_clone_url: None,
         source_pr_pinned_sha: None,
         lifecycle: None,
+        process_running: None,
         signal_health: None,
         position: 0,
         created_at: chrono::Utc::now(),

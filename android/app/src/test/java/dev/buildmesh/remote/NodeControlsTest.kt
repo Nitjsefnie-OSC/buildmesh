@@ -72,6 +72,64 @@ class NodeControlsTest {
         )
     }
 
+    private fun JsonObject.withProcess(running: Boolean) = JsonObject(this + ("process_running" to JsonPrimitive(running)))
+
+    @Test fun anIdleAgentWithoutAProcessTakesNoReplyAndNamesTheWayOn() {
+        fun ended(provider: String, session: String?) = node(provider, "idle", session).withProcess(false)
+        for (session in listOf("session-1", null)) assertFalse(acceptsReply(ended("claude", session)))
+        assertEquals("Resume the agent to reply", replyUnavailableText(ended("claude", "session-1"), providers))
+        assertEquals("Restart the agent to reply", replyUnavailableText(ended("claude", null), providers))
+        assertEquals("Start it on the desktop", replyUnavailableText(ended("terminal", null), providers))
+        val stillReported = node("claude", "idle", lifecycle = lifecycle("signal_unavailable")).withProcess(false)
+        assertFalse(acceptsReply(stillReported))
+    }
+
+    @Test fun theReplyBoxReadsTheProcessAndTheStatusTogether() {
+        for (status in listOf("ready", "awaiting_input")) assertTrue(status, acceptsReply(node("claude", status).withProcess(false)))
+        assertTrue(acceptsReply(node("claude", "idle").withProcess(true)))
+        for (ending in endings) assertFalse("$ending", acceptsReply(node("claude", "idle", lifecycle = ending).withProcess(true)))
+    }
+
+    private val statuses = listOf(
+        "idle", "suspended", "error", "lost", "completed", "running", "ready", "awaiting_input", "pending", "spawning",
+    )
+
+    @Test fun theTerminalTakesNoInputWithoutAProcess() {
+        for (ending in endings) {
+            assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending)))
+            assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending).withProcess(true)))
+        }
+        for (status in statuses) {
+            assertFalse(status, terminalTakesInput(true, node("claude", status).withProcess(false)))
+        }
+    }
+
+    @Test fun theNoticeNamesTheDesktopWhereItOffersAStart() {
+        fun text(status: String, session: String?, rows: List<JsonObject> = providers, loaded: Boolean = true) =
+            noProcessText(node("claude", status, session).withProcess(false), rows, loaded)
+        assertEquals("This agent's process is not running.", text("idle", "session-1"))
+        assertEquals("This agent's process is not running.", text("idle", "session-1", emptyList(), loaded = false))
+        for (status in listOf("idle", "suspended", "error", "lost")) {
+            assertEquals(status, "This agent's process is not running. Start it on the desktop.", text(status, null, emptyList()))
+        }
+        for (status in listOf("completed", "running", "ready", "awaiting_input")) {
+            assertEquals(status, "This agent's process is not running.", text(status, "session-1"))
+        }
+        for (status in listOf("pending", "spawning")) for (loaded in listOf(true, false)) {
+            assertEquals(status, "This agent's process is not running yet.", text(status, "session-1", loaded = loaded))
+        }
+    }
+
+    @Test fun theTerminalTakesInputWhereTheProcessIsNotKnownToBeGone() {
+        for (status in statuses) {
+            assertTrue(status, terminalTakesInput(true, node("claude", status)))
+            assertTrue(status, terminalTakesInput(true, node("claude", status).withProcess(true)))
+        }
+        assertTrue(terminalTakesInput(true, null))
+        assertFalse(terminalTakesInput(false, null))
+        assertFalse(terminalTakesInput(false, node("claude", "ready").withProcess(true)))
+    }
+
     @Test fun anIdleAgentIsOfferedResumeOrRestartButNeverBoth() {
         for (ending in endings + null) {
             val captured = node("claude", "idle", "session-1", lifecycle = ending)

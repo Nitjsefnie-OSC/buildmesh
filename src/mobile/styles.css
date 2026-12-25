@@ -723,6 +723,11 @@ button {
   color: var(--amber-strong);
   border-bottom: 1px solid var(--amber-border);
 }
+.banner.neutral {
+  background: var(--surface-2);
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+}
 .banner.error {
   background: var(--red-dim);
   color: var(--red-strong);

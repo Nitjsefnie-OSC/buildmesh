@@ -447,6 +447,9 @@ pub struct AgentNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lifecycle: Option<crate::agent::session_lifecycle::LifecycleChangedPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub process_running: Option<bool>,
     #[ts(as = "i32")]
     pub position: i64, // grid order within the mesh (drag-to-reorder); lower = earlier
     pub created_at: DateTime<Utc>,

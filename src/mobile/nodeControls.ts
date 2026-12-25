@@ -1,4 +1,6 @@
 import type { AgentNode, Provider } from "./api";
+import type { LifecycleChangedPayload } from "../types/generated/LifecycleChangedPayload";
+import { isStartingStatus, lifecycleNodePatch } from "../lib/status";
 
 export function providerForNode(
   node: Pick<AgentNode, "provider" | "launch_configuration">,
@@ -31,15 +33,37 @@ export function supportsResumeForNode(
   return providerForNode(node, providers)?.capabilities?.supports_resume === true;
 }
 
-export function processHasEnded(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
-  return (
-    node.status === "idle" &&
+type ProcessState = Pick<AgentNode, "status" | "lifecycle" | "process_running">;
+
+export function processHasEnded(node: ProcessState): boolean {
+  const reportedEnd =
     node.lifecycle?.status === "idle" &&
-    (node.lifecycle.kind === "session_exited" || node.lifecycle.kind === "process_idle")
-  );
+    (node.lifecycle.kind === "session_exited" || node.lifecycle.kind === "process_idle");
+  return node.status === "idle" && (node.process_running === false || reportedEnd);
 }
 
-export function acceptsReply(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
+export function terminalHasNoProcess(node: ProcessState): boolean {
+  return node.process_running === false || processHasEnded(node);
+}
+
+export function withLifecycleEvent(node: AgentNode, event: LifecycleChangedPayload): AgentNode {
+  const next = { ...node, ...lifecycleNodePatch(event) };
+  const saysItWorks =
+    event.kind !== "signal_unavailable" &&
+    (event.status === "running" || event.status === "ready" || event.status === "awaiting_input");
+  return saysItWorks && !node.process_running ? { ...next, process_running: undefined } : next;
+}
+
+export function noProcessText(node: AgentNode, providers: readonly Provider[] | undefined): string {
+  if (isStartingStatus(node.status)) return "This agent's process is not running yet.";
+  const desktopOffersStart =
+    node.status === "idle" || node.status === "suspended" || node.status === "error" || node.status === "lost";
+  const offersControl = canResumeNode(node, providers) || canRestartNode(node, providers);
+  const text = "This agent's process is not running.";
+  return providers && desktopOffersStart && !offersControl ? `${text} Start it on the desktop.` : text;
+}
+
+export function acceptsReply(node: ProcessState): boolean {
   return (
     (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input") &&
     !processHasEnded(node)

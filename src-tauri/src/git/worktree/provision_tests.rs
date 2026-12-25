@@ -71,6 +71,7 @@ fn empty_node(root: &Path, worktree_name: Option<&str>) -> AgentNode {
         head_repo_clone_url: None,
         source_pr_pinned_sha: None,
         lifecycle: None,
+        process_running: None,
         signal_health: None,
         position: 0,
         created_at: chrono::Utc::now(),

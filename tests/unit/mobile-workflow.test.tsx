@@ -607,6 +607,93 @@ describe("mobile work details", () => {
     expect(box.placeholder).toBe(text);
   });
 
+  it.each([
+    ["Resume", { cli_session_id: "sess-1" }, "Resume the agent to reply"],
+    ["Restart", {}, "Restart the agent to reply"],
+    ["Resume, whatever its last report said", { cli_session_id: "sess-1", lifecycle: { ...cleanExit, kind: "signal_unavailable" } }, "Resume the agent to reply"],
+  ])("closes the reply box of an Idle agent without a process and names %s", async (_way, patch, text) => {
+    const { box, fetcher } = showReplyBox({ ...node, process_running: false, ...patch } as AgentNode, [provider]);
+    await providersLoaded(fetcher);
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toBe(text);
+    expect(replyHint()).toBe(`This agent's process has ended. ${text}.`);
+  });
+
+  it.each([
+    ["the agent is Ready again", { status: "ready", process_running: false }, false],
+    ["the agent needs attention", { status: "awaiting_input", process_running: false }, false],
+    ["the process runs", { status: "idle", process_running: true }, false],
+    ["the process runs, but its exit was reported", { status: "idle", process_running: true, lifecycle: cleanExit }, true],
+  ])("reads the process and the status together when %s", (_case, patch, closed) => {
+    const { box } = showReplyBox({ ...node, ...patch } as AgentNode, [provider]);
+    expect(box.disabled).toBe(closed);
+  });
+
+  it("keeps the reply box closed when a poll follows the live exit of an agent that waited for a permission", async () => {
+    const sockets: Array<{ onmessage?: (event: { data: string }) => void }> = [];
+    vi.stubGlobal("WebSocket", class {
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      close() {}
+    });
+    const waiting = { ...node, status: "awaiting_input", cli_session_id: "sess-1", process_running: true } as AgentNode;
+    const { box, fetcher } = showReplyBox(waiting, [provider]);
+    await providersLoaded(fetcher);
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    expect(box.disabled).toBe(false);
+    const data = JSON.stringify({ type: "agent-lifecycle", ...cleanExit });
+    act(() => sockets.forEach((socket) => socket.onmessage?.({ data })));
+    expect(box.disabled).toBe(true);
+
+    const polled = { ...waiting, name: "Polled again", status: "idle", process_running: false };
+    fetcher.mockImplementation((url) => Promise.resolve(response(url === "/api/nodes" ? [polled] : [])));
+    act(() => window.dispatchEvent(new Event("online")));
+    expect(await screen.findByRole("heading", { name: "Polled again" })).toBeTruthy();
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toBe("Resume the agent to reply");
+  });
+
+  it("opens the terminal with the row that Resume answered with", async () => {
+    const onTerminal = vi.fn();
+    const ended = { ...node, cli_session_id: "sess-1", process_running: false } as AgentNode;
+    const resumed = { ...ended, status: "spawning", process_running: true };
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(response(
+      url === "/api/nodes" ? [ended] : url === "/api/providers" ? [provider] : url === "/api/nodes/7/restart" ? resumed
+        : url.includes('/pulls') ? emptyPulls : [],
+    ))));
+    render(<NodeOverview node={ended} visitId={1} onBack={vi.fn()} onTerminal={onTerminal}
+      onChanges={vi.fn()} onAuthFailed={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume agent" }));
+    await screen.findByText("Resume requested.");
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(onTerminal.mock.calls[0]?.[0]).toEqual(resumed);
+  });
+
+  it("forgets an older false when a live event says that the agent works again, not when its signal is lost", async () => {
+    const sockets: Array<{ onmessage?: (event: { data: string }) => void }> = [];
+    vi.stubGlobal("WebSocket", class {
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      close() {}
+    });
+    const report = (event: object) => act(() => sockets.forEach((socket) =>
+      socket.onmessage?.({ data: JSON.stringify({ type: "agent-lifecycle", ...cleanExit, ...event }) })));
+    const ended = { ...node, process_running: false } as AgentNode;
+    const onTerminal = vi.fn();
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(response(
+      url === "/api/nodes" ? [ended] : url === "/api/ws-ticket" ? { ticket: "test" } : url.includes('/pulls') ? emptyPulls : [],
+    ))));
+    render(<NodeOverview node={ended} visitId={1} onBack={vi.fn()} onTerminal={onTerminal}
+      onChanges={vi.fn()} onAuthFailed={vi.fn()} />);
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    report({ kind: "signal_unavailable", status: "running" });
+    expect(screen.getByLabelText("Reply or give direction")).toHaveProperty("disabled", true);
+    report({ kind: "turn_completed", status: "ready" });
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(onTerminal.mock.calls[0]?.[0]).toMatchObject({ status: "ready" });
+    expect(onTerminal.mock.calls[0]?.[0].process_running).toBeUndefined();
+  });
+
   it("does not name a control for an ended agent that has disappeared", async () => {
     const { box, fetcher } = showReplyBox(endedNode(cleanExit, { cli_session_id: "sess-1" }), [provider]);
     fetcher.mockImplementation(() => Promise.resolve(response([])));

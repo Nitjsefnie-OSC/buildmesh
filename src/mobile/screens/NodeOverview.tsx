@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentNode, Provider, closeNode, isAuthError, listNodes, listProviders, renameNode, restartNode, sendNodeKeys } from "../api";
-import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, lifecycleNodePatch, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
-import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded } from "../nodeControls";
+import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
+import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded, withLifecycleEvent } from "../nodeControls";
 import { StatusGlyph } from "../components/StatusGlyph";
 import { AppBar } from "../ui";
 import { useVisibilityPolling } from "../useVisibilityPolling";
@@ -36,7 +36,7 @@ export default function NodeOverview({
   node: AgentNode;
   visitId: number;
   onBack: () => void;
-  onTerminal: () => void;
+  onTerminal: (node: AgentNode) => void;
   onTerminalNode?: (node: AgentNode) => void;
   onActionBusyChange?: (busy: boolean) => void;
   onChanges: () => void;
@@ -141,7 +141,7 @@ export default function NodeOverview({
   useWsEvents((msg) => {
     if (msg.type === "agent-lifecycle" && msg.session_id === initial.id) {
       eventVersion.current += 1;
-      setNode((current) => ({ ...current, ...lifecycleNodePatch(msg) }));
+      setNode((current) => withLifecycleEvent(current, msg));
       if (msg.kind === 'signal_unavailable' || msg.kind === 'process_running') return;
       updateContext(
         msg.status === "awaiting_input"
@@ -525,7 +525,7 @@ export default function NodeOverview({
           </section>
         )}
         <div className="action-grid">
-          <button className="btn-primary" onClick={onTerminal} disabled={missing}>
+          <button className="btn-primary" onClick={() => onTerminal(node)} disabled={missing}>
             Open terminal
           </button>
           <button
@@ -538,7 +538,7 @@ export default function NodeOverview({
           {!missing && node.provider !== 'terminal' && <StartReview key={node.id} nodeId={node.id} onAuthFailed={onAuthFailed} onBusyChange={onActionBusyChange} />}
         </div>
         {!missing && <NodeCircuitRunPanel nodeId={node.id} onAuthFailed={onAuthFailed} onBusyChange={onActionBusyChange} onOpenTerminal={(targetId) => {
-          if (targetId === undefined || targetId === node.id) { onTerminal(); return; }
+          if (targetId === undefined || targetId === node.id) { onTerminal(node); return; }
           void listNodes().then((nodes) => {
             if (!active.current) return;
             const target = nodes.find((candidate) => candidate.id === targetId);

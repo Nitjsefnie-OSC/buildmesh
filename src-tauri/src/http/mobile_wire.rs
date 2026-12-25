@@ -571,7 +571,13 @@ fn fixtures() -> Vec<Fixture> {
         // ----- responses -------------------------------------------------
         fixture("meshes", &vec![mesh()]),
         fixture("saved_prompts", &saved_prompts()),
-        fixture("nodes", &vec![agent_node()]),
+        fixture(
+            "nodes",
+            &vec![crate::models::AgentNode {
+                process_running: Some(false),
+                ..agent_node()
+            }],
+        ),
         fixture("providers", &provider_menu()),
         fixture(
             "harness_model_catalog",

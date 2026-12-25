@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::session_lifecycle::{self, DbOnlySink, HookSignalDetail};
+use crate::agent::session_lifecycle::{self, DbOnlySink, HookSignalDetail, LifecycleKind};
 use crate::models::SessionStatus;
 
 fn request(id: i64, body: &str) -> ParsedRequest {
@@ -203,4 +203,90 @@ async fn an_agent_a_circuit_step_set_to_idle_is_listed_without_a_lifecycle() {
     let row = listed_row(node_id).await;
     assert_eq!(row["status"], "idle");
     assert!(row.get("lifecycle").is_none(), "got: {row}");
+}
+
+struct LiveAgent(i64);
+
+impl LiveAgent {
+    fn start(node_id: i64) -> Self {
+        crate::agent::process::testing::insert_standin(&PROCESS_REGISTRY, node_id);
+        Self(node_id)
+    }
+}
+
+impl Drop for LiveAgent {
+    fn drop(&mut self) {
+        PROCESS_REGISTRY.kill_session(self.0);
+    }
+}
+
+async fn assert_the_exit_is_listed_after(report: LifecycleKind, name: &str) {
+    let node_id = stored_node(name, SessionStatus::Running);
+    let detail = HookSignalDetail {
+        kind: Some(report),
+        ..Default::default()
+    };
+    let reported = match report {
+        LifecycleKind::BackgroundRunning => {
+            session_lifecycle::on_background_running(&DbOnlySink, node_id, &detail)
+        }
+        _ => session_lifecycle::on_attention_with_signal(&DbOnlySink, node_id, None, &detail),
+    };
+    assert!(reported.unwrap());
+    assert_eq!(listed_row(node_id).await["lifecycle"]["kind"], name);
+
+    session_lifecycle::on_pty_eof(&DbOnlySink, node_id).unwrap();
+
+    let row = listed_row(node_id).await;
+    assert_eq!(row["status"], "idle");
+    assert!(row.get("lifecycle").is_none(), "got: {row}");
+    assert_eq!(row["process_running"], false, "got: {row}");
+}
+
+#[tokio::test]
+async fn an_agent_that_ended_at_a_question_is_listed_without_a_running_process() {
+    let _db = db::test_support::isolated();
+    assert_the_exit_is_listed_after(LifecycleKind::QuestionRequested, "question_requested").await;
+}
+
+#[tokio::test]
+async fn an_agent_that_ended_at_a_permission_request_is_listed_without_a_running_process() {
+    let _db = db::test_support::isolated();
+    assert_the_exit_is_listed_after(LifecycleKind::PermissionRequested, "permission_requested")
+        .await;
+}
+
+#[tokio::test]
+async fn an_agent_that_ended_during_background_work_is_listed_without_a_running_process() {
+    let _db = db::test_support::isolated();
+    assert_the_exit_is_listed_after(LifecycleKind::BackgroundRunning, "background_running").await;
+}
+
+#[tokio::test]
+async fn a_running_agent_a_circuit_step_set_to_idle_is_listed_with_its_process() {
+    let _db = db::test_support::isolated();
+    let node_id = stored_node("live-idle-agent", SessionStatus::Running);
+    let _agent = LiveAgent::start(node_id);
+
+    db::update_agent_node_status_inner(&db::write_conn(), node_id, SessionStatus::Idle).unwrap();
+
+    let row = listed_row(node_id).await;
+    assert_eq!(row["status"], "idle");
+    assert_eq!(row["process_running"], true, "got: {row}");
+}
+
+#[tokio::test]
+async fn the_rename_answer_says_whether_the_process_is_running() {
+    let _db = db::test_support::isolated();
+    let node_id = stored_node("renamed-agent", SessionStatus::Idle);
+    let renamed = || async {
+        let response = rename(&request(node_id, r#"{"name":"New name"}"#)).await;
+        assert_eq!(response.status_code(), 200);
+        serde_json::from_str::<serde_json::Value>(&body_text(&response)).unwrap()
+    };
+
+    assert_eq!(renamed().await["process_running"], false);
+
+    let _agent = LiveAgent::start(node_id);
+    assert_eq!(renamed().await["process_running"], true);
 }
