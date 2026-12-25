@@ -136,6 +136,18 @@ describe("the Agent Node row of an open mobile terminal", () => {
     await waitFor(() => expect(terminal.props?.node.process_running).toBe(false), { timeout: 2000 });
   });
 
+  it("forgets an older false when a live event says that the agent works again", async () => {
+    nodes = rows(ended);
+    await openTerminal();
+    await waitFor(() => expect(terminal.props?.node.process_running).toBe(false));
+    nodes = () => new Promise(() => {});
+    report({ ...exit, kind: "signal_unavailable", status: "running" });
+    expect(terminal.props?.node.process_running).toBe(false);
+    report({ ...exit, kind: "turn_completed", status: "ready" });
+    expect(terminal.props?.node.status).toBe("ready");
+    expect(terminal.props?.node.process_running).toBeUndefined();
+  });
+
   it("takes the row a restart answered with, which a poll that started earlier does not undo", async () => {
     await openTerminal();
     let answerPoll!: () => void;

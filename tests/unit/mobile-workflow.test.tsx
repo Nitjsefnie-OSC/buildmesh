@@ -669,6 +669,31 @@ describe("mobile work details", () => {
     expect(onTerminal.mock.calls[0]?.[0]).toEqual(resumed);
   });
 
+  it("forgets an older false when a live event says that the agent works again, not when its signal is lost", async () => {
+    const sockets: Array<{ onmessage?: (event: { data: string }) => void }> = [];
+    vi.stubGlobal("WebSocket", class {
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      close() {}
+    });
+    const report = (event: object) => act(() => sockets.forEach((socket) =>
+      socket.onmessage?.({ data: JSON.stringify({ type: "agent-lifecycle", ...cleanExit, ...event }) })));
+    const ended = { ...node, process_running: false } as AgentNode;
+    const onTerminal = vi.fn();
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(response(
+      url === "/api/nodes" ? [ended] : url === "/api/ws-ticket" ? { ticket: "test" } : url.includes('/pulls') ? emptyPulls : [],
+    ))));
+    render(<NodeOverview node={ended} visitId={1} onBack={vi.fn()} onTerminal={onTerminal}
+      onChanges={vi.fn()} onAuthFailed={vi.fn()} />);
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    report({ kind: "signal_unavailable", status: "running" });
+    expect(screen.getByLabelText("Reply or give direction")).toHaveProperty("disabled", true);
+    report({ kind: "turn_completed", status: "ready" });
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(onTerminal.mock.calls[0]?.[0]).toMatchObject({ status: "ready" });
+    expect(onTerminal.mock.calls[0]?.[0].process_running).toBeUndefined();
+  });
+
   it("does not name a control for an ended agent that has disappeared", async () => {
     const { box, fetcher } = showReplyBox(endedNode(cleanExit, { cli_session_id: "sess-1" }), [provider]);
     fetcher.mockImplementation(() => Promise.resolve(response([])));

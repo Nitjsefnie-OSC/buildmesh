@@ -104,6 +104,10 @@ describe("mobile terminal of an agent without a process", () => {
     ["Suspended", { status: "suspended", process_running: false }, NOT_RUNNING],
     ["Error", { status: "error", process_running: false }, NOT_RUNNING],
     ["Lost", { status: "lost", process_running: false }, NOT_RUNNING],
+    ["Completed", { status: "completed", process_running: false }, NOT_RUNNING],
+    ["Running", { status: "running", process_running: false }, NOT_RUNNING],
+    ["Ready", { status: "ready", process_running: false }, NOT_RUNNING],
+    ["Needs attention", { status: "awaiting_input", process_running: false }, NOT_RUNNING],
     ["Pending", { status: "pending", process_running: false }, NOT_RUNNING_YET],
     ["Spawning", { status: "spawning", process_running: false }, NOT_RUNNING_YET],
   ])("keeps the composed text and says so: %s", async (_case, patch, text) => {
@@ -124,9 +128,11 @@ describe("mobile terminal of an agent without a process", () => {
     ["Spawning with a process", { status: "spawning", process_running: true }],
     ["Pending from an older desktop", { status: "pending" }],
     ["Spawning from an older desktop", { status: "spawning" }],
-    ["Running", { status: "running", process_running: false }],
-    ["Ready", { status: "ready", process_running: false }],
-    ["Needs attention", { status: "awaiting_input", process_running: false }],
+    ["Completed with a process", { status: "completed", process_running: true }],
+    ["Completed from an older desktop", { status: "completed" }],
+    ["Running from an older desktop", { status: "running" }],
+    ["Ready from an older desktop", { status: "ready" }],
+    ["Needs attention from an older desktop", { status: "awaiting_input" }],
     ["Idle with a process", { status: "idle", process_running: true }],
     ["Idle from an older desktop", { status: "idle" }],
     ["Suspended from an older desktop", { status: "suspended" }],
@@ -191,7 +197,7 @@ describe("mobile terminal of an agent without a process", () => {
     expect(resizes()).toEqual([size]);
     show(starting);
     expect(resizes()).toEqual([size]);
-    show(row({ status: "running", process_running: false }));
+    show(row({ status: "running" }));
     expect(resizes()).toEqual([size, size]);
     show(row({ status: "running", process_running: true }));
     expect(resizes()).toEqual([size, size, size]);
@@ -208,9 +214,22 @@ describe("mobile terminal of an agent without a process", () => {
     ["the desktop when the phone knows no harness", ended, [], `${NOT_RUNNING} Start it on the desktop.`],
     ["nothing before the harnesses are known", ended, undefined, NOT_RUNNING],
     ["nothing while the agent starts", starting, [provider], NOT_RUNNING_YET],
+    ["the desktop for a plain terminal that failed", row({ status: "error", process_running: false }), [], `${NOT_RUNNING} Start it on the desktop.`],
+    ["the desktop without a saved session", row({ status: "suspended", process_running: false, cli_session_id: null }), [provider], `${NOT_RUNNING} Start it on the desktop.`],
+    ["nothing for Completed", row({ status: "completed", process_running: false }), [provider], NOT_RUNNING],
+    ["nothing for Running", row({ status: "running", process_running: false }), [provider], NOT_RUNNING],
+    ["nothing for Needs attention", row({ status: "awaiting_input", process_running: false }), [provider], NOT_RUNNING],
   ])("names %s as the way on", async (_way, node, providers, text) => {
     await open(node, providers);
     expect(notices()).toEqual([text]);
+  });
+
+  it("warns about a missing process, but not about a start", async () => {
+    const { show } = await open(ended);
+    const colours = () => screen.getByTestId("no-process-notice").className;
+    expect(colours()).toBe("banner warn");
+    show(starting);
+    expect(colours()).toBe("banner neutral");
   });
 
   it("starts the agent from the notice in the sheet and hands over the answered row", async () => {
