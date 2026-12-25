@@ -501,7 +501,9 @@ export default function TerminalScreen({
     setStarting(true);
     setStartError("");
     try {
-      onNodeChange?.(await restartNode(node.id));
+      const restarted = await restartNode(node.id);
+      if (closedByUserRef.current) return;
+      onNodeChange?.(restarted);
     } catch (e) {
       if (closedByUserRef.current) return;
       if (isAuthError(e)) handleAuthFailure();
@@ -817,7 +819,7 @@ export default function TerminalScreen({
           </button>
         </div>
       )}
-      {processNotice}
+      {processNotice && <div inert={composeOpen}>{processNotice}</div>}
 
       <div
         style={{
