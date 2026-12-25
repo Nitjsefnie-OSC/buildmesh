@@ -5,6 +5,7 @@ import { CloneActivityEntry } from '../../src/components/Mesh/CloneActivityEntry
 import { CloneProgressModal } from '../../src/components/Mesh/CloneProgressModal';
 import { useCloneActivityStore } from '../../src/stores/cloneActivityStore';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { DEFAULT_MESH_CREATE_SETTINGS } from '../../src/lib/meshCreateSettings';
 import { useToastStore } from '../../src/stores/toastStore';
 import { useUIStore } from '../../src/stores/uiStore';
 
@@ -25,6 +26,7 @@ const TARGET = {
   parentDir: 'D:\\repos',
   destination: 'D:\\repos\\buildmesh',
   color: '#ff0000',
+  settings: DEFAULT_MESH_CREATE_SETTINGS,
 };
 
 function resetStores() {

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ModalCloseButton } from '../shared/Modal';
 import { MeshColorPicker } from './MeshColorPicker';
 import { MeshCreateExplainer } from './MeshCreateExplainer';
-import { MeshCreateSettings, type PortabilityOffer } from './MeshCreateSettings';
+import { MeshCreateSettings, type SetupAgentOffer } from './MeshCreateSettings';
 import { MeshCreateFailurePanel } from './MeshCreateFailurePanel';
 import { useSpawnOptionLabel } from '../Providers/SpawnOptionPicker';
 import { enterMesh } from '../../lib/navigation';
@@ -12,8 +12,6 @@ import { useCloneActivityStore } from '../../stores/cloneActivityStore';
 import { addToast } from '../../stores/toastStore';
 import {
   canCutWorktrees,
-  checkGhAuth,
-  detectAiContext,
   getAppPreferences,
   listProviders,
   pickMeshFolder,
@@ -23,12 +21,11 @@ import { defaultMeshColor } from '../../lib/meshColors';
 import { joinDisplayPath, repoNameFromInput } from '../../lib/githubRepo';
 import { classifyMeshCreateFailure } from '../../lib/meshCreateFailure';
 import {
-  applyMeshCreateSettings,
   DEFAULT_MESH_CREATE_SETTINGS,
-  portabilityWork,
+  setupAgentOption,
   type MeshCreateSettings as MeshCreateSettingsValue,
-  type MeshCreateSettingsOutcome,
 } from '../../lib/meshCreateSettings';
+import { applyNewMeshSettings, startNewMeshSetup } from '../../lib/newMeshSetup';
 import type { Mesh } from '../../types/generated/Mesh';
 import type { PickedFolder } from '../../types/generated/PickedFolder';
 
@@ -73,6 +70,8 @@ const TAB_BUTTON =
   'flex-1 rounded-md px-3 py-1.5 text-micro font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ';
 const TAB_ACTIVE = 'bg-accent-cyan/15 text-accent-cyan';
 const TAB_IDLE = 'text-text-secondary hover:text-text-primary';
+
+const NO_PROVIDERS: ProviderInfo[] = [];
 
 const EXPLAINER_ID = 'mesh-create-explainer';
 
@@ -139,21 +138,16 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
 
   const [settings, setSettings] = useState<MeshCreateSettingsValue>(DEFAULT_MESH_CREATE_SETTINGS);
   const [canCut, setCanCut] = useState<boolean | null>(null);
-  const [portability, setPortability] = useState<PortabilityOffer>({ kind: 'none' });
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [setupChoice, setSetupChoice] = useState<boolean | null>(null);
+  const [providerList, setProviders] = useState<ProviderInfo[] | null>(null);
+  const providers = providerList ?? NO_PROVIDERS;
   const [appWideDefault, setAppWideDefault] = useState('claude');
   const [finishing, setFinishing] = useState(false);
-  const settingsRef = useRef(settings);
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
   const inspectToken = useRef(0);
 
   const inspectFolder = useCallback(async (path: string) => {
     const token = ++inspectToken.current;
     setCanCut(null);
-    setPortability({ kind: 'none' });
-    setSettings((previous) => ({ ...previous, openPortabilityPr: false }));
 
     const capability = await canCutWorktrees(path).catch(() => false);
     if (inspectToken.current !== token) return;
@@ -167,15 +161,6 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
         : DEFAULT_MESH_CREATE_SETTINGS.worktreeMode,
       baseRef: capability ? previous.baseRef : DEFAULT_MESH_CREATE_SETTINGS.baseRef,
     }));
-    if (!capability) return;
-
-    const status = await detectAiContext(path).catch(() => null);
-    if (inspectToken.current !== token || !status) return;
-    const work = portabilityWork(status);
-    if (!work.needed) return;
-    const authenticated = await checkGhAuth().catch(() => false);
-    if (inspectToken.current !== token) return;
-    setPortability(authenticated ? { kind: 'available', summary: work.summary } : { kind: 'none' });
   }, []);
 
   useEffect(() => {
@@ -201,6 +186,16 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
   }, []);
 
   const appWideDefaultLabel = useSpawnOptionLabel(providers, appWideDefault) ?? appWideDefault;
+
+  const setupOption = setupAgentOption(providers, settings.defaultProvider || appWideDefault);
+  const setupAgent: SetupAgentOffer = setupOption
+    ? { kind: 'available', agentLabel: setupOption.label }
+    : { kind: providerList === null ? 'checking' : 'no-agent' };
+  const runSetupAgent = setupChoice ?? (source === 'clone' || canCut === true);
+  const chosenSettings: MeshCreateSettingsValue = {
+    ...settings,
+    setupProvider: runSetupAgent && setupOption ? setupOption.id : null,
+  };
 
   // Issue #2463: initial focus targets the folder picker, the first required
   // step of either flow. The submit button cannot take focus at mount — it is
@@ -272,7 +267,7 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
   const canSubmit = source === 'open' ? !!folder : !!repoName && !!parent;
   // The open-folder flow is a single quick IPC; the clone flow is a long
   // backend operation with its own owner.
-  const busy = source === 'open' ? creating || finishing : cloning || finishing;
+  const busy = source === 'open' ? creating || finishing : cloning;
   const primaryLabel =
     source === 'open'
       ? creating
@@ -282,9 +277,7 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
           : 'Create mesh'
       : cloning
         ? 'Cloning…'
-        : finishing
-          ? 'Applying settings…'
-          : 'Clone mesh';
+        : 'Clone mesh';
   // While a clone runs, dismissing this dialog HIDES the progress — the
   // clone keeps running. The button must not say "Cancel", because nothing
   // here cancels anything (issue #2795).
@@ -300,13 +293,11 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
     if (next === 'clone') {
       inspectToken.current += 1;
       setCanCut(true);
-      setPortability({ kind: 'unknown' });
     } else if (folder) {
       void inspectFolder(folder.path);
     } else {
       inspectToken.current += 1;
       setCanCut(null);
-      setPortability({ kind: 'none' });
     }
   };
 
@@ -336,35 +327,20 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
     }
   };
 
-  const reportSettings = useCallback((outcome: MeshCreateSettingsOutcome, meshName: string) => {
-    if (outcome.portabilityPrUrl) {
-      addToast('New mesh', 'Portability PR opened: ' + outcome.portabilityPrUrl, 'success');
-    } else if (outcome.portabilityPrSkipped) {
-      addToast('New mesh', 'No portability changes were needed for this repository.', 'info');
-    }
-    if (outcome.failures.length > 0) {
-      addToast(
-        'New mesh',
-        meshName + ' was created, but not every setting was applied: ' + outcome.failures.join('; '),
-        'error',
-      );
-    }
-  }, []);
-
   const finishSetup = useCallback(
-    async (mesh: Mesh) => {
+    async (mesh: Mesh, chosen: MeshCreateSettingsValue) => {
       setFinishing(true);
-      const outcome = await applyMeshCreateSettings(mesh.id, settingsRef.current);
-      reportSettings(outcome, mesh.name);
-      if (!stillMounted.current) {
+      await applyNewMeshSettings(mesh, chosen);
+      if (stillMounted.current) {
+        setFinishing(false);
+        enterMesh(mesh.id);
+        onClose();
+      } else {
         addToast('New mesh', 'Created ' + mesh.name, 'success');
-        return;
       }
-      setFinishing(false);
-      enterMesh(mesh.id);
-      onClose();
+      void startNewMeshSetup(mesh, chosen);
     },
-    [onClose, reportSettings],
+    [onClose],
   );
 
   const handleCreate = async () => {
@@ -372,6 +348,7 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
     // Capture the submitted target up front so the request — and the report
     // of its outcome — is pinned to exactly what the user confirmed.
     const target = folder;
+    const chosen = chosenSettings;
     createInFlight.current = true;
     setCreating(true);
     setFailure(null);
@@ -386,21 +363,13 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
       // never leave the form permanently unable to submit.
       createInFlight.current = false;
     }
-    if (!stillMounted.current) {
-      // Dismissed mid-request. The mesh may already exist, so the outcome is
-      // reported rather than dropped — the clone flow does the same, because a
-      // silent success would leave an unexplained mesh in the sidebar and a
-      // silent failure would be lost entirely (issue #2794).
-      if (created) {
-        addToast('New mesh', 'Opened ' + target.name, 'success');
-      } else {
-        addToast('New mesh', "Couldn't create the mesh: " + failureMessage, 'error');
-      }
-      return;
-    }
     setCreating(false);
     if (created) {
-      await finishSetup(created);
+      await finishSetup(created, chosen);
+      return;
+    }
+    if (!stillMounted.current) {
+      addToast('New mesh', "Couldn't create the mesh: " + failureMessage, 'error');
       return;
     }
     // The draft survives the failure: the folder and the colour stay on
@@ -426,6 +395,7 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
       parentDir: parentPath,
       destination: joinDisplayPath(parentPath, repoName),
       color,
+      settings: chosenSettings,
     };
     setFailure(null);
     // The store owns the operation. When the same clone is already running,
@@ -449,31 +419,14 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
     if (handledOperationId.current === cloneOperation.id) return;
     handledOperationId.current = cloneOperation.id;
     if (cloneOperation.status === 'succeeded') {
-      const meshId = cloneOperation.meshId;
-      if (meshId === null) {
-        onClose();
-        return;
-      }
-      void (async () => {
-        const mesh = useMeshStore.getState().meshesById.get(meshId);
-        if (mesh) {
-          await finishSetup(mesh);
-          return;
-        }
-        addToast(
-          'New mesh',
-          'The mesh was created, but its project settings could not be applied.',
-          'error',
-        );
-        enterMesh(meshId);
-        onClose();
-      })();
+      if (cloneOperation.meshId !== null) enterMesh(cloneOperation.meshId);
+      onClose();
     } else {
       // The clone failed. The backend's own message is shown in the failure
       // panel, next to the operation that failed.
       setFailure({ message: cloneOperation.error ?? 'Clone failed. See logs for details.' });
     }
-  }, [cloneOperation, onClose, finishSetup]);
+  }, [cloneOperation, onClose]);
 
   return (
     <Modal
@@ -650,11 +603,9 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
           setSettings((previous) => ({ ...previous, defaultProvider: next }))
         }
         appWideDefaultLabel={appWideDefaultLabel}
-        portability={portability}
-        openPortabilityPr={settings.openPortabilityPr}
-        onPortabilityChange={(next) =>
-          setSettings((previous) => ({ ...previous, openPortabilityPr: next }))
-        }
+        setupAgent={setupAgent}
+        runSetupAgent={runSetupAgent}
+        onRunSetupAgentChange={setSetupChoice}
         disabled={busy}
       />
 
@@ -678,7 +629,8 @@ export function MeshCreateModal({ onClose, defaultColor }: MeshCreateModalProps)
         <>
           {joinedExisting && (
             <p role="status" className="mb-1 text-micro text-text-secondary">
-              A clone of this repository into this destination is already running — this joined it.
+              A clone of this repository into this destination is already running — this joined it,
+              with the settings chosen when it started.
             </p>
           )}
           <p role="status" className="mb-3 text-micro text-text-secondary">

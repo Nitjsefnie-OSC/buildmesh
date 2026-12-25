@@ -12,7 +12,7 @@ import { useMeshStore } from '../../stores/meshStore';
 import { useMeshSettingsStore } from '../../stores/meshSettingsStore';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { PromptSpawnButton } from '../Prompts/PromptSpawnButton';
-import { startMeshSetup } from '../Prompts/startMeshSetup';
+import { startMeshSetup } from '../../lib/startMeshSetup';
 import { MESH_SETUP_PROMPT_ID } from '../../lib/promptLibrary';
 import { ProbeSection } from './ProbeSection';
 

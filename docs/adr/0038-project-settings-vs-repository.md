@@ -10,7 +10,7 @@ Accepted (2026-09-30). Implements #1460 on top of #1456 (lenses) and #1375
 Two Probe destinations mixed four different kinds of control:
 
 - **Mesh Properties** owned identity, agent defaults, build and run commands,
-  AI-context portability, and Delete Mesh.
+  and Delete Mesh.
 - **Worktree Manager** owned a worktree *configuration* card (use-worktree,
   starting point, worktree mode, pre-spawn pool, worktree directory) **and**
   the Git *maintenance* surface (health, recovery, branch/worktree cleanup,

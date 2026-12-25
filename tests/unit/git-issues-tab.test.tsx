@@ -461,9 +461,6 @@ describe('GitIssuesTab (#378)', () => {
   });
 
   it('renders the title as an anchor pointing at the issue URL', async () => {
-    // The dock has no other route to GitHub — the title IS the link.
-    // It must open in a new tab (target=_blank) with the standard
-    // noopener/noreferrer rel pair (mirrors AiContextSection.tsx:64-68).
     mockBackend();
     render(<GitIssuesTab />);
 

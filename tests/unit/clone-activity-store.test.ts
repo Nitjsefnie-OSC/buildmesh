@@ -5,6 +5,7 @@ import {
   useCloneActivityStore,
 } from '../../src/stores/cloneActivityStore';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { DEFAULT_MESH_CREATE_SETTINGS } from '../../src/lib/meshCreateSettings';
 import { useToastStore } from '../../src/stores/toastStore';
 
 const mockInvoke = invoke as ReturnType<typeof vi.fn>;
@@ -24,6 +25,7 @@ const TARGET = {
   parentDir: 'D:\\repos',
   destination: 'D:\\repos\\buildmesh',
   color: '#ff0000',
+  settings: DEFAULT_MESH_CREATE_SETTINGS,
 };
 
 function resetStores() {

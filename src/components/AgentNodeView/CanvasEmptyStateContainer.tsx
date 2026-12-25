@@ -48,7 +48,8 @@ import { getDefaultProvider } from '../../lib/tauri/provider';
 import { formatError } from '../../lib/errorUtils';
 import { addToast } from '../../stores/toastStore';
 import { startTemporaryMesh } from '../../lib/temporaryMesh';
-import { startMeshSetup } from '../Prompts/startMeshSetup';
+import { startMeshSetup } from '../../lib/startMeshSetup';
+import { setupAgentOption } from '../../lib/meshCreateSettings';
 
 interface CanvasEmptyStateContainerProps {
   selectedMeshId: number | null;
@@ -144,7 +145,7 @@ export function CanvasEmptyStateContainer({
           if (option && !(option.capabilities?.accepts_initial_prompt ?? option.harness_id !== 'terminal')) {
             throw new Error('The default agent for this Mesh cannot take a prompt. Choose an agent under Project settings, Agent setup.');
           }
-          await startMeshSetup(mesh, { providerId });
+          await startMeshSetup(mesh, { providerId: setupAgentOption(providerList, providerId)?.id ?? providerId });
         } catch (cause) {
           addToast('Mesh setup', formatError(cause), 'error');
         }

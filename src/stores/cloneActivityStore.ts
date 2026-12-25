@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { formatError } from '../lib/errorUtils';
 import { normalizeRepoInput } from '../lib/githubRepo';
+import type { MeshCreateSettings } from '../lib/meshCreateSettings';
+import { applyNewMeshSettings, startNewMeshSetup } from '../lib/newMeshSetup';
+import type { Mesh } from '../types/generated/Mesh';
 import { useMeshStore } from './meshStore';
 import { addToast } from './toastStore';
 
@@ -11,6 +14,7 @@ export interface CloneTarget {
   parentDir: string;
   destination: string;
   color: string | null;
+  settings: MeshCreateSettings;
 }
 
 export interface CloneOperation extends CloneTarget {
@@ -44,16 +48,16 @@ export function selectVisibleOperations(operations: CloneOperation[]): CloneOper
 
 export const useCloneActivityStore = create<CloneActivityState>((set, get) => {
   async function runClone(operation: CloneOperation): Promise<void> {
-    let cloned: { id: number; name: string } | null = null;
+    let cloned: Mesh | null = null;
     let failure: string | null = null;
     try {
-      const mesh = await useMeshStore
+      cloned = await useMeshStore
         .getState()
         .cloneMesh(operation.repo, operation.parentDir, operation.color);
-      cloned = { id: mesh.id, name: mesh.name };
     } catch (e) {
       failure = formatError(e);
     }
+    if (cloned) await applyNewMeshSettings(cloned, operation.settings);
     const finishedAt = Date.now();
     const succeeded = cloned !== null;
     set(state => ({
@@ -80,6 +84,7 @@ export const useCloneActivityStore = create<CloneActivityState>((set, get) => {
         succeeded ? 'success' : 'error'
       );
     }
+    if (cloned) await startNewMeshSetup(cloned, operation.settings);
   }
 
   return {
@@ -120,6 +125,7 @@ export const useCloneActivityStore = create<CloneActivityState>((set, get) => {
         parentDir: previous.parentDir,
         destination: previous.destination,
         color: previous.color,
+        settings: previous.settings,
       });
     },
 

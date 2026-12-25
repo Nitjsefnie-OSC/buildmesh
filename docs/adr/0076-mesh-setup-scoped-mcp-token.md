@@ -64,6 +64,13 @@ and every Mesh.
   comes back from `get_mesh_setup`, so the launch prompt stays within the
   Windows command-line budget and the guidance changes with the server.
 
+- **Project changes go through the agent's checkout, not a Buildmesh command**
+  (2026-12-25). `get_mesh_setup` reports what stops other agents from reading the
+  repository's `CLAUDE.md` and `.claude/skills` (`services::mesh_setup::ai_context`),
+  and the checklist has the agent offer a pull request once the user agrees. This
+  replaces the separate portability card and its command, so a new Mesh has one
+  setup flow.
+
 ## Considered alternatives
 
 - **Give the node a Coordinator token.** It would reach every node and Mesh and

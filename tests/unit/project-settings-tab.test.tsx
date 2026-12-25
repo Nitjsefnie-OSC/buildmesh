@@ -225,14 +225,6 @@ function mockBackend(
         return Promise.resolve({ worktree_directory: null, ...overrides.appPreferences });
       case 'detect_mesh_project':
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      case 'detect_ai_context':
-        return Promise.resolve({
-          claude_md_exists: false,
-          agents_md_exists: false,
-          skills_dir_exists: false,
-          skill_count: 0,
-          agents_skills_exists: false,
-        });
       case 'get_mesh_health':
         return Promise.resolve({
           is_dirty: false,
@@ -739,14 +731,6 @@ describe('ProjectSettingsTab (issue #1460)', () => {
       if (cmd === 'list_providers') return Promise.resolve([]);
       if (cmd === 'detect_mesh_project')
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context')
-        return Promise.resolve({
-          claude_md_exists: false,
-          agents_md_exists: false,
-          skills_dir_exists: false,
-          skill_count: 0,
-          agents_skills_exists: false,
-        });
       return Promise.resolve({});
     });
     openProbeDestination('properties');
@@ -1095,11 +1079,6 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
       if (cmd === 'detect_mesh_project')
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context')
-        return Promise.resolve({
-          claude_md_exists: false, agents_md_exists: false, skills_dir_exists: false,
-          skill_count: 0, agents_skills_exists: false,
-        });
       if (cmd === 'get_mesh_health')
         return Promise.resolve({
           is_dirty: false, is_drifted: false, unpushed_ahead: 0,
@@ -1221,7 +1200,6 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
       }
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
       if (cmd === 'detect_mesh_project') return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context') return Promise.resolve({ claude_md_exists: false, agents_md_exists: false, skills_dir_exists: false, skill_count: 0, agents_skills_exists: false });
       if (cmd === 'get_mesh_health') return Promise.resolve({ is_dirty: false, is_drifted: false, unpushed_ahead: 0, base_branch_holder: null, local_base_branch: 'main', current_branch: 'main', current_short_sha: 'abc1234', authenticated: false });
       if (cmd === 'list_meshes') return Promise.resolve([]);
       return Promise.resolve({});
@@ -1276,7 +1254,6 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
       if (cmd === 'list_providers') return Promise.resolve([]);
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
       if (cmd === 'detect_mesh_project') return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context') return Promise.resolve({ claude_md_exists: false, agents_md_exists: false, skills_dir_exists: false, skill_count: 0, agents_skills_exists: false });
       if (cmd === 'get_mesh_health') return Promise.resolve({ is_dirty: false, is_drifted: false, unpushed_ahead: 0, base_branch_holder: null, local_base_branch: 'main', current_branch: 'main', current_short_sha: 'abc1234', authenticated: false });
       if (cmd === 'list_meshes') return Promise.resolve([]);
       return Promise.resolve({});
@@ -1320,7 +1297,6 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
       if (cmd === 'list_providers') return Promise.resolve([]);
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
       if (cmd === 'detect_mesh_project') return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context') return Promise.resolve({ claude_md_exists: false, agents_md_exists: false, skills_dir_exists: false, skill_count: 0, agents_skills_exists: false });
       if (cmd === 'get_mesh_health') return Promise.resolve({ is_dirty: false, is_drifted: false, unpushed_ahead: 0, base_branch_holder: null, local_base_branch: 'main', current_branch: 'main', current_short_sha: 'abc1234', authenticated: false });
       if (cmd === 'list_meshes') return Promise.resolve([]);
       return Promise.resolve({});
@@ -1411,37 +1387,6 @@ describe('ProjectSettingsTab — section structure (issue #1460)', () => {
     expect(screen.getByTestId('project-settings-body').getAttribute('aria-labelledby')).toBe('project-settings-tab-general');
   });
 
-  it('renders the AI context portability card on the Agents tab when Claude context is detected', async () => {
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
-      if (cmd === 'list_providers') return Promise.resolve([]);
-      if (cmd === 'detect_mesh_project')
-        return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context')
-        return Promise.resolve({
-          claude_md_exists: true,
-          agents_md_exists: false,
-          skills_dir_exists: true,
-          skill_count: 2,
-          agents_skills_exists: false,
-        });
-      if (cmd === 'get_mesh_health')
-        return Promise.resolve({
-          is_dirty: false, is_drifted: false, unpushed_ahead: 0,
-          base_branch_holder: null, local_base_branch: 'main',
-          current_branch: 'main', current_short_sha: 'abc1234', authenticated: false,
-        });
-      return Promise.resolve({});
-    });
-    openProbeDestination('properties');
-    await screen.findByTestId('project-settings-general');
-    expect(screen.queryByTestId('ai-context-card')).toBeNull();
-
-    selectSettingsTab('Agents');
-    expect(await screen.findByTestId('ai-context-card')).toBeTruthy();
-    expect(screen.getByTestId('project-settings-runtime')).toBeTruthy();
-  });
-
   it('navigates the tablist with ArrowRight/ArrowLeft/Home/End, wrapping and moving focus', async () => {
     openProbeDestination('properties');
     await screen.findByTestId('project-settings-general');
@@ -1519,11 +1464,6 @@ describe('ProjectSettingsTab — section structure (issue #1460)', () => {
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
       if (cmd === 'detect_mesh_project')
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
-      if (cmd === 'detect_ai_context')
-        return Promise.resolve({
-          claude_md_exists: false, agents_md_exists: false, skills_dir_exists: false,
-          skill_count: 0, agents_skills_exists: false,
-        });
       if (cmd === 'get_mesh_health')
         return Promise.resolve({
           is_dirty: false, is_drifted: false, unpushed_ahead: 0,

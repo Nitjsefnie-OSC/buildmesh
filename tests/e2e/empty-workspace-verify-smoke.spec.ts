@@ -19,7 +19,7 @@ for (const width of [900, 1440]) {
     const mesh = defaultFixtures.list_meshes[0];
     await page.addInitScript(buildInitScript({
       ...fixtures, list_meshes: [], list_agent_nodes: [],
-      pick_mesh_folder: { name: mesh.name, path: mesh.path }, create_mesh: mesh,
+      pick_mesh_folder: { name: mesh.name, path: mesh.path }, create_mesh: mesh, can_cut_worktrees: true,
     }));
     await page.goto('/');
     const create = page.getByRole('button', { name: 'New mesh', exact: true });
@@ -30,6 +30,9 @@ for (const width of [900, 1440]) {
     const dialog = page.getByRole('dialog', { name: 'New mesh' });
     await expect(dialog.getByRole('button', { name: 'Choose folder…' })).toBeFocused();
     await page.keyboard.press('Enter');
+    const setup = dialog.getByRole('checkbox', { name: 'Run the setup agent when the mesh is ready' });
+    await expect(setup).toBeChecked();
+    await setup.uncheck();
     await dialog.getByRole('button', { name: 'Create mesh', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByTestId('canvas-empty-spawn-agent')).toBeVisible();
@@ -95,4 +98,38 @@ test('an empty mesh keeps Terminal available while setup is unavailable', async 
   await expect(page.getByRole('button', { name: 'Start Terminal', exact: true })).toBeEnabled();
   await page.getByTestId('canvas-empty-open-setup').click();
   await expect(page.getByRole('tab', { name: 'Providers', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a cloned repository starts with its setup agent on the canvas', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const mesh = defaultFixtures.list_meshes[0];
+  const node = {
+    ...defaultFixtures.list_agent_nodes[0],
+    id: 901, mesh_id: mesh.id, name: 'Mesh setup', status: 'running', parent_node_id: null,
+  };
+  await page.addInitScript(buildInitScript(
+    {
+      ...fixtures, list_meshes: [], list_agent_nodes: [], clone_mesh_repo: mesh,
+      pick_mesh_folder: { name: 'repos', path: '/repos' }, get_default_provider: 'claude',
+      arm_mesh_setup_node: null, setup_node: node,
+    },
+    {
+      create_agent_node: (_args, responses) => {
+        responses.list_agent_nodes = [responses.setup_node];
+        return responses.setup_node;
+      },
+      spawn_agent: () => null,
+    },
+  ));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New mesh', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New mesh' });
+  await dialog.getByRole('button', { name: 'Clone from GitHub' }).click();
+  await dialog.getByLabel('Repository').fill('owner/repo');
+  await dialog.getByRole('button', { name: 'Choose parent folder…' }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Run the setup agent when the mesh is ready' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Clone mesh', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Select Mesh setup' })).toBeVisible();
+  await expect(page.getByTestId('canvas-empty-state')).toHaveCount(0);
 });

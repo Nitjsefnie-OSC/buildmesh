@@ -3,7 +3,6 @@ import { emit } from '@tauri-apps/api/event';
 import { deleteDefaultProviderPromise, deleteDefaultReviewerProviderPromise } from '../providerCache';
 import { PROVIDER_LIST_CHANGED_EVENT } from '../streams/providerListStream';
 import type { Mesh } from '../../types/generated/Mesh';
-import type { AiContextStatus } from '../../types/generated/AiContextStatus';
 import type { MeshRow } from '../../types/generated/MeshRow';
 import type { PickedFolder } from '../../types/generated/PickedFolder';
 import type { WorktreeEnvironment } from '../../types/generated/WorktreeEnvironment';
@@ -243,15 +242,6 @@ export const setMeshScratchpad = (meshId: number, content: string): Promise<void
 
 export const detectMeshProject = (meshPath: string) =>
   _invoke<DetectedProject>('detect_mesh_project', { meshPath });
-
-// AI context portability
-export type { AiContextStatus };
-
-export const detectAiContext = (meshPath: string) =>
-  _invoke<AiContextStatus>('detect_ai_context', { meshPath });
-
-export const createAiContextPortabilityPr = (meshId: number) =>
-  _invoke<string>('create_ai_context_portability_pr', { meshId });
 
 export const armMeshSetupNode = (nodeId: number) =>
   _invoke<void>('arm_mesh_setup_node', { nodeId });

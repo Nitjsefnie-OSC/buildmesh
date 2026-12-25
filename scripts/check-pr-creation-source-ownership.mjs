@@ -63,10 +63,6 @@ export const SOURCE_RESOLVERS = [
     name: 'observe_wrapup_git_state',
     why: 'the agent node branch observed at circuit wrap-up',
   },
-  {
-    name: 'build_portability_commit',
-    why: 'a branch the portability flow creates and pushes itself',
-  },
 ];
 
 /** The command that creates a pull request on the client. */

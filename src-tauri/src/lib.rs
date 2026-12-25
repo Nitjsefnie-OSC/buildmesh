@@ -679,9 +679,6 @@ pub fn run() {
             // Windows. Not ACL-gated, like the two window-lifecycle commands
             // above — event listening needs only `core:default`.
             commands::app::set_titlebar_maximize_metrics,
-            // AI context portability
-            commands::ai_context::detect_ai_context,
-            commands::ai_context::create_ai_context_portability_pr,
             // Remote
             commands::remote::submit_terminal_snapshot,
             // Agent Node Discovery (renamed from `session_discovery` to `agent_node_discovery`)

@@ -135,7 +135,6 @@ fn lane_for(label: &str) -> BlockingLane {
         "clone_mesh_repo"
             | "companion_create_node"
             | "cross_runtime_git"
-            | "create_ai_context_portability_pr"
             | "delete_branches"
             | "delete_worktrees"
             | "create_agent_node"

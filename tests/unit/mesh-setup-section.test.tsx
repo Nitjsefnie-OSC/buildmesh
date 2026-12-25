@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MeshSetupSection } from '../../src/components/Probe/MeshSetupSection';
 import { formatSetupValue } from '../../src/lib/meshSetupFormat';
-import { startMeshSetup } from '../../src/components/Prompts/startMeshSetup';
+import { startMeshSetup } from '../../src/lib/startMeshSetup';
 import { BUILT_IN_PROMPTS, MESH_SETUP_PROMPT_ID } from '../../src/lib/promptLibrary';
 import { getDefaultProvider } from '../../src/lib/tauri/provider';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';

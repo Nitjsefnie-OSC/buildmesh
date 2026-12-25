@@ -82,7 +82,7 @@ Buildmesh is a Tauri desktop app for orchestrating multiple AI coding agents —
 ### Power features
 - **Remote access**: pair a phone over HTTPS with a single-use QR code or pairing code. The browser remembers its device session and reconnects automatically; revoke individual phones in Authorized Devices. Disabling LAN access closes active remote connections. WebSocket PTY relay streams terminals to your phone, with port fallback (1992→1993→1994).
 - **Native Android client**: manage agents, capture tasks, triage issues and their labels (including Autopilot tags), start agents from a mesh, an issue or a pull request with the same launch menu as the desktop, browse archives, pull lists down to refresh them, inspect diffs, create pull requests and use live terminals. Pair with the desktop QR; device credentials are encrypted on the phone. A signed `Buildmesh_<version>_android.apk` is published on each [release](https://github.com/alondero/buildmesh/releases) next to the Windows installers — download and sideload it, or [build one yourself](docs/development/android.md#build-and-install).
-- **AI context portability**: share `CLAUDE.md`, `.claude/skills`, and friends with Codex, OpenCode, and Antigravity via `AGENTS.md` + `.agents/skills` git symlinks — no per-provider duplication.
+- **Agent-led Mesh setup**: tick one box when you add a repository and an agent reads it, proposes build, run and worktree settings for you to review, and offers a pull request that shares `CLAUDE.md` and `.claude/skills` with Codex, OpenCode, and Antigravity via `AGENTS.md` + `.agents/skills` git symlinks.
 - **Dev / Stable side-by-side profiles**: run an in-development build (`buildmesh-dev`) without interrupting the stable hub you orchestrate agents from.
 
 ## Reference
