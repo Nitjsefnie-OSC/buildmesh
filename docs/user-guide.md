@@ -249,7 +249,7 @@ keep working normally in other applications.
    is running joins the clone in progress instead of starting a second one.
 4. Use the provider control in the sidebar to choose a harness, then create an
    Agent Node. `Ctrl+T` (`Cmd+T` on macOS) starts one in the Mesh you are
-   looking at.
+   looking at. With no Meshes, it opens the **New mesh** dialog instead.
 5. Give the node a focused task. Watch the terminal and the node status; an
    attention badge means the harness reported that it needs input, but the
    terminal remains the authoritative place to inspect the conversation.
@@ -318,6 +318,14 @@ Closing an active node that runs in the repository root asks for confirmation.
 **Cancel** keeps the session and any scheduled prompt; **Close session** stops
 its process and removes the node while preserving repository files. Worktree
 nodes retain their separate confirmation for uncommitted or unpushed work.
+
+When you close the active node, the next card in the grid becomes active, or the
+previous one if there is no next card. In a group, the next or previous tab of
+the same card comes first. In Single, when the closed card is not in the grid
+behind it or was its only card, the node that Single shows next becomes active.
+While the Mesh Channel is open, nothing becomes active. The new node's terminal
+takes the keyboard, unless you have moved to a text field, a dialog or another
+control in the meantime.
 
 The first successful loop is: **install → configure → spawn → inspect → verify
 → integrate**. If a step does not behave as described, start with

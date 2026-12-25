@@ -26,8 +26,9 @@ export function canResumeSuspendedNode(node: Pick<AgentNode, 'status' | 'cli_ses
   );
 }
 export function hasLostConversation(
-  node: Pick<AgentNode, 'status' | 'cli_session_id'>,
+  node: Pick<AgentNode, 'status' | 'cli_session_id' | 'provider'>,
   isCircuitManaged: boolean,
 ): boolean {
-  return node.status === 'suspended' && !canResumeSuspendedNode(node) && !isCircuitManaged;
+  return node.status === 'suspended' && node.provider !== 'terminal'
+    && !canResumeSuspendedNode(node) && !isCircuitManaged;
 }

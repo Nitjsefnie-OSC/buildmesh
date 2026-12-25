@@ -102,7 +102,11 @@ export function buildFocusGridSearchBinding(isMac: boolean): {
 export async function triggerNewAgentShortcut(): Promise<void> {
   const nodeStore = useAgentNodeStore.getState();
   const meshStore = useMeshStore.getState();
-  const { viewMode } = useUIStore.getState();
+  const { viewMode, openCreateMesh } = useUIStore.getState();
+  if (meshStore.meshesById.size === 0) {
+    if (meshStore.loaded) openCreateMesh();
+    return;
+  }
   const focusedNode = viewMode === 'chat' ? null : nodeStore.getActiveNode();
   const lookingElsewhere = viewMode === 'mesh' && meshStore.selectedMeshId !== null
     && focusedNode?.mesh_id !== meshStore.selectedMeshId;

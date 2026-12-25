@@ -5,10 +5,12 @@ import * as api from '../../lib/tauri/agentNode';
 import { killAgent, cancelTerminalInput } from '../../lib/tauri/agent';
 import { disposeTerminal } from '../../components/Terminal/Terminal';
 import { hasWorktreeCloseRisk, type WorktreeCloseAction, type WorktreeCloseSafety } from '../../lib/worktreeClose';
+import { closeMayMoveFocus, nodeSelectedAfterClose } from '../../lib/closeSelection';
 import { nodeIdentity } from '../../lib/nodeIdentity';
 import { requestWorktreeCloseAction, useWorktreeClosePromptStore } from '../worktreeClosePromptStore';
 import { isActiveForExit } from '../../lib/exitGuard';
 import { isPageNode, useBrowserStore } from '../browserStore';
+import { useNodeActivityStore } from '../nodeActivityStore';
 import { addToast } from '../toastStore';
 import type { OptimisticFieldLedger } from '../../lib/optimistic';
 
@@ -31,7 +33,7 @@ type RowRemoval = Pick<
   'nodesById' | 'nodeIds' | 'activeNodeId' | 'semanticTurns' | 'nodeErrors'
 >;
 
-function withoutRow(state: AgentNodeState, id: number): RowRemoval | null {
+function withoutRow(state: AgentNodeState, id: number, nextActiveId: number | null = null): RowRemoval | null {
   if (!(id in state.nodesById)) return null;
   const nodesById = { ...state.nodesById };
   delete nodesById[id];
@@ -42,7 +44,7 @@ function withoutRow(state: AgentNodeState, id: number): RowRemoval | null {
   return {
     nodesById,
     nodeIds: state.nodeIds.filter((nodeId) => nodeId !== id),
-    activeNodeId: state.activeNodeId === id ? null : state.activeNodeId,
+    activeNodeId: state.activeNodeId === id ? nextActiveId : state.activeNodeId,
     semanticTurns,
     nodeErrors,
   };
@@ -98,13 +100,16 @@ export function createCloseSlice(set: SetAgentNodeState, get: GetAgentNodeState,
     const browsers = useBrowserStore.getState();
     const tabForRestore = browsers.tabs[id];
     const wasPage = isPageNode(id, browsers);
+    const nextActiveId = get().activeNodeId === id ? nodeSelectedAfterClose(id) : null;
+    const focusTerminal = nextActiveId !== null && closeMayMoveFocus(id);
 
     set((state) => {
       const closing = new Set(state.closingNodeIds);
       closing.delete(id);
-      const removed = withoutRow(state, id);
+      const removed = withoutRow(state, id, nextActiveId);
       return removed ? { ...removed, closingNodeIds: closing } : { closingNodeIds: closing };
     });
+    if (nextActiveId !== null) useNodeActivityStore.getState().activateNode(nextActiveId, false, undefined, focusTerminal);
     optimisticLedger.forget(id);
 
     try {

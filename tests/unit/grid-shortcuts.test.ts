@@ -1,4 +1,5 @@
 ﻿import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { toggleGridMaximize, cycleGridMode, buildFocusGridSearchBinding, triggerNewAgentShortcut } from '../../src/lib/gridShortcuts';
 import { useUIStore } from '../../src/stores/uiStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
@@ -381,5 +382,52 @@ describe('triggerNewAgentShortcut (#1253 Ctrl+T / ⌘+T new-agent)', () => {
       'minimax',
       undefined,
     );
+  });
+
+  describe('without a selected Mesh', () => {
+    const listMeshes = (answer: () => Promise<Mesh[]>) => {
+      vi.mocked(invoke).mockImplementation((cmd: string) => cmd === 'list_meshes' ? answer() : Promise.reject(new Error('refused')));
+      return useMeshStore.getState().fetchMeshes();
+    };
+    let selectSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      useUIStore.setState({ createMeshOpen: false });
+      useMeshStore.setState({ meshes: [], meshesById: new Map(), selectedMeshId: null, loading: false, loaded: false, error: null });
+      selectSpy = vi.spyOn(useAgentNodeStore.getState(), 'selectProviderForMesh').mockResolvedValue({} as AgentNode);
+      selectSpy.mockClear();
+    });
+
+    it('opens the New mesh dialog when there are no Meshes, and a second press leaves it open', async () => {
+      await listMeshes(() => Promise.resolve([]));
+
+      for (const _press of [1, 2]) {
+        await triggerNewAgentShortcut();
+        expect(useUIStore.getState().createMeshOpen).toBe(true);
+      }
+      expect(selectSpy).not.toHaveBeenCalled();
+    });
+
+    it('opens the New mesh dialog again after a Mesh could not be created', async () => {
+      await listMeshes(() => Promise.resolve([]));
+      await expect(useMeshStore.getState().createMesh('demo', '/missing')).rejects.toThrow('refused');
+
+      await triggerNewAgentShortcut();
+
+      expect(useUIStore.getState().createMeshOpen).toBe(true);
+    });
+
+    it.each([
+      ['the first list of Meshes is still loading', () => { void listMeshes(() => new Promise(() => {})); }],
+      ['the first list of Meshes failed to load', () => listMeshes(() => Promise.reject(new Error('locked')))],
+      ['Meshes exist', () => listMeshes(() => Promise.resolve([MESH]))],
+    ])('opens nothing when %s', async (_name, load) => {
+      await load();
+
+      await triggerNewAgentShortcut();
+
+      expect(useUIStore.getState().createMeshOpen).toBe(false);
+      expect(selectSpy).not.toHaveBeenCalled();
+    });
   });
 });

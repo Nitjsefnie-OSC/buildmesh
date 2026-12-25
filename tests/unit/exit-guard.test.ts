@@ -166,8 +166,8 @@ describe('exitGuard (issue #1501)', () => {
     expect(shouldConfirmExit([node({})], true)).toBe(true);
   });
 
-  it('formatExitBody uses the spec copy with singular/plural session(s)', () => {
-    expect(formatExitBody(1)).toBe('You have 1 active agent session(s) running.');
-    expect(formatExitBody(2)).toBe('You have 2 active agent session(s) running.');
+  it('formatExitBody counts one session and several', () => {
+    expect(formatExitBody(1)).toBe('You have 1 active agent session running.');
+    expect(formatExitBody(2)).toBe('You have 2 active agent sessions running.');
   });
 });
