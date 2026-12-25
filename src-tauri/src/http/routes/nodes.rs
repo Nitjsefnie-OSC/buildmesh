@@ -115,7 +115,7 @@ pub async fn rename(req: &ParsedRequest) -> Response {
             },
         );
     }
-    serialized_or_500("200 OK", &node)
+    serialized_or_500("200 OK", &with_process_running(node))
 }
 
 fn node_harness_provider(node: &crate::models::AgentNode) -> &str {
@@ -180,9 +180,9 @@ pub async fn restart(req: &ParsedRequest) -> Response {
         Ok(
             crate::agent::spawn::SpawnOutcome::Started(node)
             | crate::agent::spawn::SpawnOutcome::AlreadyActive(node),
-        ) => serialized_or_500("200 OK", &node),
+        ) => serialized_or_500("200 OK", &with_process_running(node)),
         Ok(crate::agent::spawn::SpawnOutcome::Skipped(node)) => {
-            serialized_or_500("202 Accepted", &node)
+            serialized_or_500("202 Accepted", &with_process_running(node))
         }
         Err(error) => Response::json_error("409 Conflict", &error),
     }
@@ -215,8 +215,14 @@ pub async fn list_json() -> Result<Response, Unavailable> {
             || ReadOutcome::ok_or_unavailable(db::list_agent_nodes()).into_result(),
         )
         .await?;
+    let nodes: Vec<_> = nodes.into_iter().map(with_process_running).collect();
 
     serialized("200 OK", &nodes).map_err(Unavailable::Read)
+}
+
+fn with_process_running(mut node: crate::models::AgentNode) -> crate::models::AgentNode {
+    node.process_running = Some(PROCESS_REGISTRY.is_alive(&node.id));
+    node
 }
 
 #[derive(serde::Deserialize, serde::Serialize, ts_rs::TS)]

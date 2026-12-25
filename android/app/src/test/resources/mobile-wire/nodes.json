@@ -12,6 +12,7 @@
     "name": "Created agent",
     "path": "/repo",
     "position": 0,
+    "process_running": false,
     "project_scope": null,
     "provider": "claude",
     "signal_health": null,

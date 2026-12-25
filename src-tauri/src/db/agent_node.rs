@@ -673,6 +673,7 @@ fn map_agent_node_row(row: &rusqlite::Row) -> rusqlite::Result<AgentNode> {
                     == Some(snapshot.timestamp.as_str())
                     && row.get::<_, String>(7).ok().as_deref() == Some(snapshot.status.to_db_str())
             }),
+        process_running: None,
         cli_session_id: row.get(8)?,
         worktree_name: row.get(9)?,
         project_scope,

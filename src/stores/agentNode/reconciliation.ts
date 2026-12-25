@@ -25,6 +25,7 @@ const AGENT_NODE_RECONCILE_SCHEMA: Record<ReconciledKey, true> = {
   source_pr_pinned_sha: true,
   signal_health: true,
   lifecycle: true,
+  process_running: true,
   worktree_path: true,
   project_scope: true,
   launch_configuration: true,
