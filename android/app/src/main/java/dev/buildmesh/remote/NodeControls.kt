@@ -1,6 +1,8 @@
 package dev.buildmesh.remote
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 fun providerForNode(node: JsonObject, providers: List<JsonObject>): JsonObject? {
     val configuration = node.objectAt("launch_configuration")
@@ -24,13 +26,20 @@ fun providerForNode(node: JsonObject, providers: List<JsonObject>): JsonObject? 
 fun supportsResumeForNode(node: JsonObject, providers: List<JsonObject>): Boolean =
     providerForNode(node, providers)?.objectAt("capabilities")?.flag("supports_resume") == true
 
+private fun listedWithoutProcess(node: JsonObject): Boolean =
+    (node["process_running"] as? JsonPrimitive)?.booleanOrNull == false
+
 fun processHasEnded(node: JsonObject): Boolean {
-    val lifecycle = node.objectAt("lifecycle") ?: return false
-    return node.text("status") == "idle" && lifecycle.text("status") == "idle" &&
+    val lifecycle = node.objectAt("lifecycle")
+    val reportedEnd = lifecycle != null && lifecycle.text("status") == "idle" &&
         lifecycle.text("kind") in setOf("session_exited", "process_idle")
+    return node.text("status") == "idle" && (listedWithoutProcess(node) || reportedEnd)
 }
 
-fun terminalTakesInput(connected: Boolean, node: JsonObject?): Boolean = connected
+fun terminalHasNoProcess(node: JsonObject?): Boolean = node != null &&
+    (processHasEnded(node) || node.text("status") in setOf("suspended", "error", "lost") && listedWithoutProcess(node))
+
+fun terminalTakesInput(connected: Boolean, node: JsonObject?): Boolean = connected && !terminalHasNoProcess(node)
 
 fun acceptsReply(node: JsonObject): Boolean =
     node.text("status") in setOf("idle", "ready", "awaiting_input") && !processHasEnded(node)

@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Notes
@@ -115,7 +116,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     }
     fun resize() { socket.send(buildJsonObject { put("type", "resize"); put("cols", cols); put("rows", rows) }.toString()) }
     // Input reports disconnection instead of silently queueing keystrokes.
-    fun sendInput(bytes: String): Boolean = socket.send(bytes).also {
+    fun sendInput(bytes: String): Boolean = !terminalHasNoProcess(node()) && socket.send(bytes).also {
         if (!it) vm.notice("Input was not sent. Reconnect the terminal.")
     }
     // The surface adopts the WebView as its child, so it lives exactly as long
@@ -192,7 +193,9 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
             view.destroy()
         }
     }
-    LaunchedEffect(surface, status, cols, rows) {
+    val noProcess = terminalHasNoProcess(node())
+    val processRunning = node()?.flag("process_running") == true
+    LaunchedEffect(surface, status, cols, rows, noProcess, processRunning) {
         ViewCompat.setStateDescription(surface, status)
         if (status == "Connected") resize()
     }
@@ -214,6 +217,10 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
     LaunchedEffect(nodeId, ready, openingAttempt.intValue) {
         openingTimedOut = false
         if (!ready && awaitTerminalOpeningStall({ ready }, { status })) openingTimedOut = true
+    }
+
+    val processNotice: @Composable (String) -> Unit = { error ->
+        node()?.takeIf(::terminalHasNoProcess)?.let { ProcessEndedNotice(it, state, error) { vm.restartNode(nodeId) } }
     }
 
     var paneHeight by remember { mutableIntStateOf(0) }
@@ -255,6 +262,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
             }
         }
         SemanticTurnBand(request, reply, maxHeight = bandMaxHeight)
+        processNotice("")
         if (connected) {
             AndroidView(factory = { surface }, modifier = Modifier.fillMaxWidth().weight(1f)
                 .semantics { stateDescription = status }
@@ -312,6 +320,7 @@ fun TerminalPane(api: BuildmeshApi, nodeId: Long, vm: BuildmeshViewModel) {
 
     if (composing) TerminalComposeSheet(
         draft = draft, onDraft = { draft = it }, enabled = takesInput,
+        notice = { processNotice(state.error) },
         onDismiss = { composing = false },
         onInsert = { submit ->
             if (sendInput(composePaste(draft, modes))) {
@@ -358,12 +367,12 @@ private fun QuickModifierButton(label: String, on: Boolean, enabled: Boolean, on
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TerminalComposeSheet(
-    draft: String, onDraft: (String) -> Unit, enabled: Boolean,
+    draft: String, onDraft: (String) -> Unit, enabled: Boolean, notice: @Composable () -> Unit,
     onDismiss: () -> Unit, onInsert: (submit: Boolean) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding(),
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Compose", style = MaterialTheme.typography.titleLarge)
             Text("Goes into the agent's own input box. Your keyboard's autocorrect, swipe and microphone work here.",
@@ -372,6 +381,7 @@ private fun TerminalComposeSheet(
                 label = { Text("Message to the agent") }, minLines = 3, maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = true),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus))
+            notice()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 MeshTextButton(enabled = enabled && draft.isNotBlank(), onClick = { onInsert(false) }) { Text("Insert") }
                 Button(colors = buildmeshButtonColors(), shape = MaterialTheme.shapes.small, enabled = enabled && draft.isNotBlank(), onClick = { onInsert(true) }) { Text("Send") }
