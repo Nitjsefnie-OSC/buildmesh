@@ -249,7 +249,7 @@ keep working normally in other applications.
    is running joins the clone in progress instead of starting a second one.
 4. Use the provider control in the sidebar to choose a harness, then create an
    Agent Node. `Ctrl+T` (`Cmd+T` on macOS) starts one in the Mesh you are
-   looking at.
+   looking at. With no Meshes, it opens the **New mesh** dialog instead.
 5. Give the node a focused task. Watch the terminal and the node status; an
    attention badge means the harness reported that it needs input, but the
    terminal remains the authoritative place to inspect the conversation.

@@ -43,6 +43,7 @@ interface MeshState {
   meshesById: Map<number, Mesh>;
   selectedMeshId: number | null;
   loading: boolean;
+  loaded: boolean;
   error: string | null;
   fetchMeshes: () => Promise<void>;
   refreshMeshes: () => Promise<void>;
@@ -119,7 +120,7 @@ export const useMeshStore = create<MeshState>((set, get) => {
       }
       acceptedRequestId = requestId;
       acceptedRevision = observedRevision;
-      set({ ...reconcileMeshes(get().meshesById, incoming), error: null });
+      set({ ...reconcileMeshes(get().meshesById, incoming), loaded: true, error: null });
       return { status: 'applied' };
     } catch (e) {
       if (!stillAuthoritative(requestId, observedRevision)) {
@@ -146,6 +147,7 @@ export const useMeshStore = create<MeshState>((set, get) => {
   meshesById: new Map(),
   selectedMeshId: null,
   loading: false,
+  loaded: false,
   error: null,
 
   fetchMeshes: async () => {
