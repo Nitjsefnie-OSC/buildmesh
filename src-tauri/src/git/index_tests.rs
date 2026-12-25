@@ -803,3 +803,173 @@ fn revert_path_names_the_file_it_brought_back() {
     );
     assert_eq!(revert_path(&path, "f.txt"), Ok(None));
 }
+
+const IS_A_REPOSITORY: &str = "it is a Git repository of its own, such as a submodule. \
+                               Nothing was changed. Use Git in a terminal instead.";
+const IS_A_FOLDER: &str = "it is a folder, not a file";
+
+fn put_repository(root: &Path, name: &str) {
+    init_repo_with_commit(&root.join(name), &[("code.txt", "one\n")]);
+}
+
+fn put_submodule(root: &Path, name: &str) {
+    put_repository(root, name);
+    let git_dir = root.join(".git/modules").join(name);
+    fs::create_dir_all(git_dir.parent().expect("parent")).expect("mkdir");
+    fs::rename(root.join(name).join(".git"), git_dir).expect("move the git folder");
+    fs::write(
+        root.join(name).join(".git"),
+        format!("gitdir: ../.git/modules/{name}\n"),
+    )
+    .expect("write the .git file");
+    stage_path(&root.to_string_lossy(), name).expect("stage the submodule");
+}
+
+fn repo_with_submodule() -> (TestDir, String) {
+    let (dir, path) = repo_with_commit();
+    put_submodule(dir.path(), "vendor");
+    let repo = Repository::open(dir.path()).expect("reopen repo");
+    commit_file(&repo, dir.path(), "g.txt", "one\n");
+    (dir, path)
+}
+
+fn move_submodule(root: &Path) {
+    let inside = root.join("vendor");
+    let repo = Repository::open(&inside).expect("open the submodule");
+    commit_file(&repo, &inside, "code.txt", "two\n");
+}
+
+fn assert_revert_refuses(name: &str, reason: &str, change: fn(&Path)) {
+    let (dir, path) = repo_with_submodule();
+    change(dir.path());
+    let inside = dir.path().join(name);
+    fs::write(inside.join("code.txt"), "edited\n").expect("edit");
+    fs::write(inside.join("loose.txt"), "mine\n").expect("write");
+    let head_inside = || -> Option<git2::Oid> {
+        let repo = Repository::open(&inside).ok()?;
+        let head = repo.head().ok()?;
+        head.target()
+    };
+    let index_before = index_entries(dir.path());
+    let head_before = head_inside();
+
+    let result = revert_path(&path, name);
+
+    assert!(result.is_err(), "reverting {name:?} must stop");
+    assert_eq!(index_entries(dir.path()), index_before);
+    assert_eq!(head_inside(), head_before);
+    assert_eq!(text(&inside, "code.txt").as_deref(), Some("edited\n"));
+    assert_eq!(text(&inside, "loose.txt").as_deref(), Some("mine\n"));
+    assert_eq!(result, Err(format!("cannot revert {name}: {reason}")));
+}
+
+#[test]
+fn revert_path_refuses_a_submodule_on_another_commit() {
+    assert_revert_refuses("vendor", IS_A_REPOSITORY, move_submodule);
+}
+
+#[test]
+fn revert_path_refuses_a_submodule_whose_other_commit_is_staged() {
+    assert_revert_refuses("vendor", IS_A_REPOSITORY, |root| {
+        move_submodule(root);
+        stage_path(&root.to_string_lossy(), "vendor").expect("stage the move");
+    });
+}
+
+#[test]
+fn revert_path_refuses_a_submodule_with_edits_only() {
+    assert_revert_refuses("vendor", IS_A_REPOSITORY, |_| {});
+}
+
+#[test]
+fn revert_path_refuses_an_added_submodule() {
+    assert_revert_refuses("added", IS_A_REPOSITORY, |root| {
+        put_submodule(root, "added");
+    });
+}
+
+#[test]
+fn revert_path_refuses_an_untracked_repository() {
+    assert_revert_refuses("nested/", IS_A_REPOSITORY, |root| {
+        put_repository(root, "nested");
+    });
+}
+
+#[test]
+fn revert_path_refuses_a_repository_that_took_the_place_of_a_file() {
+    assert_revert_refuses("f.txt", IS_A_REPOSITORY, |root| {
+        fs::remove_file(root.join("f.txt")).expect("remove the file");
+        put_repository(root, "f.txt");
+    });
+}
+
+#[test]
+fn revert_path_refuses_an_added_submodule_that_is_a_plain_folder_now() {
+    assert_revert_refuses("added", IS_A_FOLDER, |root| {
+        put_submodule(root, "added");
+        fs::remove_file(root.join("added/.git")).expect("remove the .git file");
+    });
+}
+
+#[test]
+fn revert_path_refuses_an_added_submodule_whose_folder_is_empty() {
+    let (dir, path) = repo_with_commit();
+    put_submodule(dir.path(), "added");
+    fs::remove_dir_all(dir.path().join("added")).expect("remove the folder");
+    fs::create_dir(dir.path().join("added")).expect("create the folder");
+    let before = index_entries(dir.path());
+
+    let result = revert_path(&path, "added");
+
+    assert_eq!(index_entries(dir.path()), before);
+    assert_eq!(result, Err(format!("cannot revert added: {IS_A_FOLDER}")));
+}
+
+#[test]
+fn revert_path_refuses_a_plain_folder_that_took_the_place_of_a_submodule() {
+    assert_revert_refuses("vendor", IS_A_FOLDER, |root| {
+        fs::remove_file(root.join("vendor/.git")).expect("remove the .git file");
+        let repo = Repository::open(root).expect("reopen repo");
+        let mut index = repo.index().expect("index");
+        index.remove_path(Path::new("vendor")).expect("remove");
+        index.write().expect("write index");
+    });
+}
+
+#[test]
+fn revert_path_unstages_the_other_commit_of_a_submodule_that_is_not_checked_out() {
+    for keep_an_empty_folder in [false, true] {
+        let (dir, path) = repo_with_submodule();
+        let committed = index_entries(dir.path());
+        move_submodule(dir.path());
+        stage_path(&path, "vendor").expect("stage the move");
+        assert_ne!(index_entries(dir.path()), committed);
+        fs::remove_dir_all(dir.path().join("vendor")).expect("remove the folder");
+        if keep_an_empty_folder {
+            fs::create_dir(dir.path().join("vendor")).expect("create the folder");
+        }
+
+        assert_eq!(revert_path(&path, "vendor"), Ok(None));
+
+        assert_eq!(
+            index_entries(dir.path()),
+            committed,
+            "index, empty folder: {keep_an_empty_folder}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn revert_path_removes_a_link_to_a_submodule_and_not_the_submodule() {
+    let (dir, path) = repo_with_submodule();
+    std::os::unix::fs::symlink("vendor", dir.path().join("link")).expect("link");
+
+    assert_eq!(revert_path(&path, "link"), Ok(None));
+
+    assert!(fs::symlink_metadata(dir.path().join("link")).is_err());
+    assert_eq!(
+        text(dir.path(), "vendor/code.txt").as_deref(),
+        Some("one\n")
+    );
+}
