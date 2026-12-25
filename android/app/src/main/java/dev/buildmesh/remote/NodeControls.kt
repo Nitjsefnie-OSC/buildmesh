@@ -38,11 +38,8 @@ fun processHasEnded(node: JsonObject): Boolean {
 
 private fun isStarting(node: JsonObject): Boolean = node.text("status") in setOf("pending", "spawning")
 
-fun terminalHasNoProcess(node: JsonObject?): Boolean {
-    if (node == null) return false
-    val stopped = node.text("status") in setOf("suspended", "error", "lost")
-    return processHasEnded(node) || (stopped || isStarting(node)) && listedWithoutProcess(node)
-}
+fun terminalHasNoProcess(node: JsonObject?): Boolean =
+    node != null && (listedWithoutProcess(node) || processHasEnded(node))
 
 fun terminalTakesInput(connected: Boolean, node: JsonObject?): Boolean = connected && !terminalHasNoProcess(node)
 
@@ -58,8 +55,10 @@ fun replyUnavailableText(node: JsonObject, providers: List<JsonObject>): String 
 
 fun noProcessText(node: JsonObject, providers: List<JsonObject>, providersLoaded: Boolean): String {
     if (isStarting(node)) return "This agent's process is not running yet."
+    val desktopOffersStart = node.text("status") in setOf("idle", "suspended", "error", "lost")
     val offersControl = canResumeNode(node, providers) || canRestartNode(node, providers)
-    return "This agent's process is not running." + if (providersLoaded && !offersControl) " Start it on the desktop." else ""
+    val text = "This agent's process is not running."
+    return if (providersLoaded && desktopOffersStart && !offersControl) "$text Start it on the desktop." else text
 }
 
 private fun hasCapturedSession(node: JsonObject): Boolean = node.text("cli_session_id").isNotBlank()
