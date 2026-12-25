@@ -1,4 +1,5 @@
 import type { AgentNode, Provider } from "../api";
+import { isStartingStatus } from "../../lib/status";
 import { canRestartNode, canResumeNode, noProcessText } from "../nodeControls";
 
 export function NoProcessNotice({
@@ -21,7 +22,7 @@ export function NoProcessNotice({
       : undefined;
   return (
     <>
-      <div data-testid="no-process-notice" className="banner warn">
+      <div data-testid="no-process-notice" className={`banner ${isStartingStatus(node.status) ? "neutral" : "warn"}`}>
         <span role="status" style={{ flex: 1 }}>
           {noProcessText(node, providers)}
         </span>

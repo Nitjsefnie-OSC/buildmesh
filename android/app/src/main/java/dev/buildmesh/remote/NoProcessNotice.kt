@@ -23,20 +23,21 @@ fun NoProcessNotice(node: JsonObject, state: RemoteState, error: String = "", on
         canRestartNode(node, state.providers) -> "Restart agent"
         else -> null
     }
+    val starting = isStarting(node)
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().background(MeshColors.amber.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().background(if (starting) MeshColors.surface else MeshColors.amber.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(noProcessText(node, state.providers, state.loaded), style = MaterialTheme.typography.bodySmall,
-                color = MeshColors.text, modifier = Modifier.weight(1f))
+                color = if (starting) MeshColors.secondary else MeshColors.text, modifier = Modifier.weight(1f))
             if (control != null) {
                 OutlinedButton(colors = buildmeshSecondaryButtonColors(), shape = MaterialTheme.shapes.small,
                     enabled = !state.busy, onClick = onStart) { Text(control) }
             }
         }
-        HorizontalDivider(color = MeshColors.amber.copy(alpha = 0.35f), thickness = 1.dp)
+        HorizontalDivider(color = if (starting) MeshColors.borderDefault else MeshColors.amber.copy(alpha = 0.35f), thickness = 1.dp)
         if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall, color = MeshColors.redStrong,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     }

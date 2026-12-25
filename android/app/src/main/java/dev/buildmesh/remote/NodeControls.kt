@@ -36,7 +36,7 @@ fun processHasEnded(node: JsonObject): Boolean {
     return node.text("status") == "idle" && (listedWithoutProcess(node) || reportedEnd)
 }
 
-private fun isStarting(node: JsonObject): Boolean = node.text("status") in setOf("pending", "spawning")
+fun isStarting(node: JsonObject): Boolean = node.text("status") in setOf("pending", "spawning")
 
 fun terminalHasNoProcess(node: JsonObject?): Boolean =
     node != null && (listedWithoutProcess(node) || processHasEnded(node))
