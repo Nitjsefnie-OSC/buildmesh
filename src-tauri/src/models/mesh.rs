@@ -29,6 +29,9 @@ pub fn validate_mesh_custom_commands(commands: &[MeshCommand]) -> Result<Vec<Mes
         if shell_command.contains('\n') || shell_command.contains('\r') {
             return Err("Custom commands must be a single line".to_string());
         }
+        let layout = crate::control_chars::TEXT_LAYOUT;
+        crate::control_chars::reject("A custom command name", &name, layout)?;
+        crate::control_chars::reject(&format!("Custom command {name}"), &shell_command, layout)?;
         if !names.insert(name.to_lowercase()) {
             return Err(format!("Custom command names must be unique: {name}"));
         }

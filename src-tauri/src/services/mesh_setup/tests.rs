@@ -193,6 +193,68 @@ fn the_worktree_environment_uses_the_existing_validation() {
     );
 }
 
+#[test]
+fn a_backslash_lost_to_an_escape_sequence_is_refused_in_every_setting() {
+    let sent: Value = serde_json::from_str(
+        r#"[
+            { "setting": "worktree_directory", "value": "..\u0007erogauge-worktrees", "reason": "sibling" },
+            { "setting": "worktree_environment", "value": { "setup_command": "copy F:\\src\u0007erogauge\\rom.z64 .", "variables": [] }, "reason": "rom" },
+            { "setting": "build_command", "value": "\tools\\build.cmd", "reason": "leading" },
+            { "setting": "custom_commands", "value": [{ "name": "Test", "command": "C:\\x\u0008in\\t.cmd" }], "reason": "tests" }
+        ]"#,
+    )
+    .expect("the corrupted request is still valid JSON");
+    let error = validate(sent).expect_err("no corrupted value may be saved");
+    for expected in [
+        r"worktree_directory contains the control character U+0007 (what an unescaped \a becomes)",
+        r"worktree_environment contains the control character U+0007",
+        r"F:\src<U+0007>erogauge\rom.z64",
+        r"build_command contains the control character U+0009",
+        r"custom_commands contains the control character U+0008",
+    ] {
+        assert!(error.contains(expected), "missing {expected:?} in {error}");
+    }
+
+    validate(json!([
+        { "setting": "worktree_environment", "value": { "setup_command": r"copy F:\src\aerogauge\rom.z64 .", "variables": [] }, "reason": "rom" }
+    ]))
+    .expect("a correctly escaped Windows path is accepted");
+}
+
+#[test]
+fn a_corrupted_proposal_saved_by_an_older_version_cannot_be_applied() {
+    let _db = test_support::isolated();
+    let mesh_id = mesh_row("corrupted-pending");
+    let proposal = MeshSetupProposal {
+        summary: String::new(),
+        proposed_at: "2026-12-17T00:00:00Z".into(),
+        node_id: None,
+        changes: vec![ProposedMeshSetting {
+            setting: "worktree_directory".into(),
+            value: json!("..\u{7}erogauge-worktrees"),
+            reason: "sibling".into(),
+        }],
+    };
+    store_proposal(mesh_id, Some(&proposal)).unwrap();
+
+    let pending = review(mesh_id).unwrap().unwrap();
+    assert!(pending.items[0]
+        .problem
+        .as_deref()
+        .is_some_and(|problem| problem.contains("U+0007")));
+    let writer = RecordingWriter::default();
+    let result = apply(
+        mesh_id,
+        &pending.proposed_at,
+        &["worktree_directory".to_string()],
+        &writer,
+    )
+    .unwrap();
+    assert!(result.applied.is_empty());
+    assert!(result.failed[0].error.contains("U+0007"));
+    assert!(writer.written.borrow().is_empty());
+}
+
 #[derive(Default)]
 struct RecordingWriter {
     written: RefCell<Vec<SetupChange>>,

@@ -122,7 +122,7 @@ fn single_line(what: &str, text: &str) -> Result<(), String> {
     if text.len() > MAX_TEXT_LENGTH {
         return Err(format!("{what} is limited to {MAX_TEXT_LENGTH} characters"));
     }
-    Ok(())
+    crate::control_chars::reject(what, text, crate::control_chars::TEXT_LAYOUT)
 }
 
 pub fn validate(environment: &WorktreeEnvironment) -> Result<WorktreeEnvironment, String> {

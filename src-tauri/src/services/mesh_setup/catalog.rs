@@ -93,7 +93,7 @@ fn base_ref_schema() -> Value {
 }
 
 fn worktree_directory_schema() -> Value {
-    json!({ "type": ["string", "null"], "description": "Relative to the Mesh folder, or an absolute path in the same environment as the Mesh. null or an empty string inherits the application default." })
+    json!({ "type": ["string", "null"], "description": "A path inside the Mesh folder, relative to it and without . or .. segments, or an absolute path in the same environment as the Mesh. A sibling folder needs the absolute form. null or an empty string inherits the application default." })
 }
 
 fn pool_size_schema() -> Value {
@@ -298,7 +298,21 @@ fn integer_in(
         })
 }
 
+fn reject_control_characters(key: &str, value: &Value) -> Result<(), String> {
+    match value {
+        Value::String(text) => crate::control_chars::reject(key, text, &[]),
+        Value::Array(items) => items
+            .iter()
+            .try_for_each(|item| reject_control_characters(key, item)),
+        Value::Object(fields) => fields
+            .values()
+            .try_for_each(|field| reject_control_characters(key, field)),
+        _ => Ok(()),
+    }
+}
+
 pub fn parse(mesh: &Mesh, key: &str, value: &Value) -> Result<SetupChange, String> {
+    reject_control_characters(key, value)?;
     match key {
         "build_command" => optional_command(key, value).map(SetupChange::BuildCommand),
         "run_command" => optional_command(key, value).map(SetupChange::RunCommand),

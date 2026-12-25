@@ -41,3 +41,30 @@ fn default_reviewer_provider_prefers_mesh_override_then_default_chain() {
         "cline"
     );
 }
+
+#[test]
+fn a_command_with_a_control_character_is_not_stored() {
+    let _db = crate::db::test_support::isolated();
+    let mesh = crate::db::create_mesh("control-chars", "C:/control-chars").unwrap();
+    let error = update_mesh_column(mesh.id, "build_command".into(), "F:\\src\x07pi".into())
+        .expect_err("a BEL is a mangled path");
+    assert!(error.contains("U+0007"), "{error}");
+    assert_eq!(
+        crate::db::get_mesh_by_id(mesh.id).unwrap().build_command,
+        None
+    );
+}
+
+#[test]
+fn a_command_keeps_its_tabs_and_line_breaks() {
+    let _db = crate::db::test_support::isolated();
+    let mesh = crate::db::create_mesh("layout", "C:/layout").unwrap();
+    update_mesh_column(mesh.id, "build_command".into(), "a\tb\nc".into()).unwrap();
+    assert_eq!(
+        crate::db::get_mesh_by_id(mesh.id)
+            .unwrap()
+            .build_command
+            .as_deref(),
+        Some("a\tb\nc")
+    );
+}

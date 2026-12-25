@@ -141,7 +141,7 @@ const TOOLS: &[Tool] = &[
         name: "propose_mesh_setup",
         title: "Propose Mesh settings",
         description: concat!(
-            "Save a proposal of setting changes for the user to review. Every change is validated; if any is invalid nothing is saved and the error names each problem. Changes equal to the current value are dropped. A new proposal replaces the pending one. No setting changes until the user applies it. ",
+            "Save a proposal of setting changes for the user to review. Every change is validated; if any is invalid nothing is saved and the error names each problem. Escape the backslashes of Windows paths, or use forward slashes. Changes equal to the current value are dropped. A new proposal replaces the pending one. No setting changes until the user applies it. ",
             crate::services::mesh_setup::apply_guidance!()
         ),
         scope: Scope::Setup,
