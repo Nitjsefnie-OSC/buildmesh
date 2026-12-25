@@ -267,21 +267,29 @@ describe("the Agent Node row of an open mobile terminal", () => {
     await waitFor(() => expect(terminal.props?.providers).toEqual([provider]), { timeout: 2000 });
   });
 
-  it("reads the harnesses again when 15 seconds bring no answer", async () => {
+  it("reads the harnesses again when 15 seconds bring no answer, and not before", async () => {
+    const { started, read } = pendingRead();
+    harnesses = read;
     await openTerminal();
     await settle();
     vi.useFakeTimers();
     const flush = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-    harnesses = () => new Promise(() => {});
-    nodes = rows(ended);
-    await poll();
-    await flush(0);
-    expect(terminal.props?.node.process_running).toBe(false);
-    nodes = () => new Promise(() => {});
-    await flush(15_000);
-    harnesses = json([provider]);
-    nodes = rows(ended);
-    await poll();
+    const showRow = async (name: string) => {
+      nodes = rows({ ...ended, name });
+      await poll();
+      await flush(0);
+      expect(terminal.props?.node.name).toBe(name);
+      nodes = () => new Promise(() => {});
+    };
+    await showRow("at the start");
+    expect(started).toHaveLength(1);
+    await flush(14_999);
+    await showRow("just before the limit");
+    expect(started).toHaveLength(1);
+    await flush(1);
+    await showRow("at the limit");
+    expect(started).toHaveLength(2);
+    started[1].answer(json([provider])());
     await flush(0);
     expect(terminal.props?.providers).toEqual([provider]);
   });
