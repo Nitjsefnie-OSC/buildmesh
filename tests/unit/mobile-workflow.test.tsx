@@ -10,6 +10,8 @@ import CaptureIdea from "../../src/mobile/screens/CaptureIdea";
 import NodeOverview from "../../src/mobile/screens/NodeOverview";
 import NodeList from "../../src/mobile/screens/NodeList";
 import type { AgentNode, Mesh, Provider } from "../../src/mobile/api";
+import type { LifecycleChangedPayload } from "../../src/types/generated/LifecycleChangedPayload";
+import { canRestartNode, canResumeNode } from "../../src/mobile/nodeControls";
 import { STATUS_CONFIG } from "../../src/lib/status";
 import startPending from '../../android/app/src/test/resources/mobile-wire/create_node_outcome_start_pending.json';
 import startFailed from '../../android/app/src/test/resources/mobile-wire/create_node_outcome_start_failed.json';
@@ -405,16 +407,19 @@ describe("mobile work details", () => {
       />,
     );
     const blocked = screen.getByLabelText("Reply or give direction") as HTMLTextAreaElement;
-    expect(blocked.placeholder).toBe("Available when Ready or Idle");
+    expect(blocked.placeholder).toBe("Available when Ready");
     expect(blocked.disabled).toBe(true);
     expect(document.getElementById("agent-reply-hint")?.textContent).toBe(
-      "Replies become available when the status is Ready, Idle or Needs attention.",
+      "Replies become available when the status is Ready or Needs attention.",
     );
   });
 
-  const showReplyBox = (shown: AgentNode) => {
+  const showReplyBox = (shown: AgentNode, providers: Provider[] = []) => {
     const fetcher = vi.fn((url: string) =>
-      Promise.resolve(response(url === "/api/nodes" ? [shown] : url.includes('/pulls') ? emptyPulls : [])),
+      Promise.resolve(response(
+        url === "/api/nodes" ? [shown] : url === "/api/providers" ? providers : url === "/api/ws-ticket" ? { ticket: "test" }
+          : url.includes('/pulls') ? emptyPulls : [],
+      )),
     );
     vi.stubGlobal("fetch", fetcher);
     const view = render(
@@ -444,7 +449,7 @@ describe("mobile work details", () => {
     );
   });
 
-  it("names every status whose reply box is enabled in the hint, and only such ones in the placeholder", () => {
+  it("names every status that opens the reply box, except Idle, in the hint, and only such ones in the placeholder", () => {
     const enabled: string[] = [];
     for (const status of Object.keys(STATUS_CONFIG) as AgentNode["status"][]) {
       const { box, unmount } = showReplyBox({ ...node, status });
@@ -457,10 +462,10 @@ describe("mobile work details", () => {
       return text.slice(prefix.length).replace(/\.$/, "").split(/, | or /).sort();
     };
     expect(enabled.sort()).toEqual(["Idle", "Needs attention", "Ready"]);
-    expect(named(box.placeholder, "Available when ")).toEqual(["Idle", "Ready"]);
+    expect(named(box.placeholder, "Available when ")).toEqual(["Ready"]);
     expect(
       named(document.getElementById("agent-reply-hint")?.textContent ?? "", "Replies become available when the status is "),
-    ).toEqual(enabled);
+    ).toEqual(enabled.filter((label) => label !== "Idle"));
   });
 
   it.each([
@@ -480,10 +485,136 @@ describe("mobile work details", () => {
     const { box } = showReplyBox({ ...node, ...patch } as AgentNode);
     expect(document.querySelector(".appbar-sub")?.textContent?.trim()).toBe(word);
     expect(box.disabled).toBe(true);
-    expect(box.placeholder).toBe("Available when Ready or Idle");
+    expect(box.placeholder).toBe("Available when Ready");
     expect(document.getElementById("agent-reply-hint")?.textContent).toBe(
-      "Replies become available when the status is Ready, Idle or Needs attention.",
+      "Replies become available when the status is Ready or Needs attention.",
     );
+  });
+
+  const cleanExit: LifecycleChangedPayload = {
+    session_id: 7, provider: null, kind: "session_exited", status: "idle", message: "agent process exited cleanly",
+    provider_event: null, provider_session_id: null, completion_reason: null, transcript_path: null,
+    timestamp: "2026-09-29T12:00:00.123456789+00:00", signal_health: "ok", semantic_turn: null,
+  };
+  const kill: LifecycleChangedPayload = { ...cleanExit, kind: "process_idle", message: "no live agent process" };
+  const endedNode = (lifecycle: LifecycleChangedPayload, patch: Partial<AgentNode> = {}): AgentNode => ({
+    ...node, lifecycle, status_changed_at: lifecycle.timestamp, signal_health: "ok", cli_session_id: null, ...patch,
+  });
+  const terminalProvider = {
+    ...provider, id: "terminal", harness_id: "terminal", label: "Terminal",
+    capabilities: { ...provider.capabilities, supports_resume: false, is_plain_terminal: true },
+  } as Provider;
+  const startControls = () =>
+    screen.queryAllByRole("button", { name: /^(Restart|Resume) agent$/ }).map((button) => button.textContent);
+  const replyHint = () => document.getElementById("agent-reply-hint")?.textContent;
+  const providersLoaded = async (fetcher: ReturnType<typeof showReplyBox>["fetcher"]) => {
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url === "/api/providers")).toBe(true));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+  };
+
+  describe.each([["a clean exit", cleanExit], ["a kill", kill]])("after %s ended the process", (_, lifecycle) => {
+    it.each([
+      ["Resume", { cli_session_id: "sess-1" }, [provider], ["Resume agent"], "Resume the agent to reply"],
+      ["Restart", {}, [provider], ["Restart agent"], "Restart the agent to reply"],
+      ["Restart for a blank session id", { cli_session_id: "  " }, [provider], ["Restart agent"], "Restart the agent to reply"],
+      ["the desktop for a plain terminal", { provider: "terminal" }, [terminalProvider], [], "Start it on the desktop"],
+      ["the desktop while the harness is unknown", { cli_session_id: "sess-1" }, [], [], "Start it on the desktop"],
+    ])("closes the reply box and names %s", async (_way, patch, providers, controls, text) => {
+      const { box, fetcher } = showReplyBox(endedNode(lifecycle, patch), providers);
+      expect(document.querySelector(".appbar-sub")?.textContent?.trim()).toBe("Idle");
+      expect(box.disabled).toBe(true);
+      await providersLoaded(fetcher);
+      expect(startControls()).toEqual(controls);
+      expect(box.placeholder).toBe(text);
+      expect(replyHint()).toBe(`This agent's process has ended. ${text}.`);
+      fireEvent.change(box, { target: { value: "Continue" } });
+      fireEvent.submit(box.form as HTMLFormElement);
+      expect(fetcher.mock.calls.some(([url]) => url.endsWith("/input"))).toBe(false);
+    });
+  });
+
+  it.each([
+    ["idle", "sess-1", false, true],
+    ["idle", null, true, false],
+    ["error", "sess-1", true, false],
+    ["error", null, true, false],
+    ["suspended", "sess-1", false, true],
+    ["suspended", null, false, false],
+    ["ready", "sess-1", false, false],
+  ] as const)("never allows both Restart and Resume: %s with session id %s", (status, cli_session_id, restart, resume) => {
+    const shown = { ...node, status, cli_session_id };
+    expect([canRestartNode(shown, [provider]), canResumeNode(shown, [provider])]).toEqual([restart, resume]);
+  });
+
+  it("resumes an ended agent and then waits for Ready", async () => {
+    const ended = endedNode(cleanExit, { cli_session_id: "sess-1" });
+    const { box, fetcher } = showReplyBox(ended, [provider]);
+    await waitFor(() => expect(startControls()).toEqual(["Resume agent"]));
+    fetcher.mockImplementation((url) => Promise.resolve(response(
+      url === "/api/nodes/7/restart" ? { ...ended, status: "spawning", lifecycle: undefined } : [],
+    )));
+    fireEvent.click(screen.getByRole("button", { name: "Resume agent" }));
+    expect(await screen.findByText("Resume requested.")).toBeTruthy();
+    expect(startControls()).toEqual([]);
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toBe("Available when Ready");
+  });
+
+  it.each([
+    ["Resume", { cli_session_id: "sess-1" }, "Resume agent"],
+    ["Restart", { cli_session_id: null }, "Restart agent"],
+  ])("offers %s for an Idle agent that may still run, and still takes a reply", async (_way, patch, control) => {
+    const { box, fetcher } = showReplyBox({ ...node, ...patch }, [provider]);
+    await waitFor(() => expect(startControls()).toEqual([control]));
+    expect(box.placeholder).toBe("Tell the agent what to do next…");
+    fireEvent.change(box, { target: { value: "Continue" } });
+    fireEvent.click(screen.getByText("Send reply"));
+    expect(await screen.findByText("Reply delivered to the terminal.")).toBeTruthy();
+    expect(fetcher.mock.calls.some(([url]) => url === "/api/nodes/7/input")).toBe(true);
+  });
+
+  it.each([
+    ["the agent is Ready again", { status: "ready" }],
+    ["the agent needs attention", { status: "awaiting_input" }],
+    ["the observation belongs to another status", { lifecycle: { ...cleanExit, status: "suspended" } }],
+    ["the observation does not say that the process ended", { lifecycle: { ...cleanExit, kind: "signal_unavailable" } }],
+  ])("keeps the reply box open when %s", (_case, patch) => {
+    const { box } = showReplyBox({ ...endedNode(cleanExit), ...patch } as AgentNode, [provider]);
+    expect(box.disabled).toBe(false);
+  });
+
+  it.each([
+    ["names Resume", {}, ["Resume agent"], "Resume the agent to reply"],
+    ["names Restart when the session id was cleared", { cleared_session_id: "sess-1" }, ["Restart agent"], "Restart the agent to reply"],
+  ])("closes an open reply box when a live event reports the exit, and %s", async (_way, patch, controls, text) => {
+    const sockets: Array<{ onmessage?: (event: { data: string }) => void }> = [];
+    vi.stubGlobal("WebSocket", class {
+      onmessage?: (event: { data: string }) => void;
+      constructor() { sockets.push(this); }
+      close() {}
+    });
+    const { box, fetcher } = showReplyBox({ ...node, status: "ready", cli_session_id: "sess-1" }, [provider]);
+    await providersLoaded(fetcher);
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    fireEvent.change(box, { target: { value: "Run the tests" } });
+    expect(box.disabled).toBe(false);
+    const data = JSON.stringify({ type: "agent-lifecycle", ...cleanExit, ...patch });
+    act(() => sockets.forEach((socket) => socket.onmessage?.({ data })));
+    expect(box.disabled).toBe(true);
+    expect(box.value).toBe("Run the tests");
+    expect(screen.getByText("Send reply")).toHaveProperty("disabled", true);
+    expect(startControls()).toEqual(controls);
+    expect(box.placeholder).toBe(text);
+  });
+
+  it("does not name a control for an ended agent that has disappeared", async () => {
+    const { box, fetcher } = showReplyBox(endedNode(cleanExit, { cli_session_id: "sess-1" }), [provider]);
+    fetcher.mockImplementation(() => Promise.resolve(response([])));
+    act(() => window.dispatchEvent(new Event("online")));
+    expect((await screen.findByRole("alert")).textContent).toContain("no longer available");
+    expect(startControls()).toEqual([]);
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toBe("Available when Ready");
   });
 
   it("disables replies when a refreshed agent has disappeared", async () => {
@@ -505,6 +636,7 @@ describe("mobile work details", () => {
       "textContent",
       expect.stringContaining("no longer available"),
     );
+    expect(screen.getByLabelText("Reply or give direction")).toHaveProperty("disabled", true);
     expect(screen.getByText("Send reply")).toHaveProperty("disabled", true);
   });
 

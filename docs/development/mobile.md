@@ -401,7 +401,9 @@ automatically "no changes": the mobile client consumes the generated `FileDiff` 
 screen. It distinguishes a binary file (new, changed or deleted), a rename with unchanged
 contents, a metadata-only change, and a genuinely unchanged file. A symlink's content in the
 diff is its target path as one line: the engine reads the link itself, never the file behind
-it (`NewSide` in `src-tauri/src/diff/engine.rs`). Hand-declaring these interfaces
+it (`NewSide` in `src-tauri/src/diff/engine.rs`). Outside a merge conflict, a submodule's
+content is the `Subproject commit` line from libgit2's patch, which the changed-file lists
+count too (`diff_plan` in `src-tauri/src/git/diff.rs`). Hand-declaring these interfaces
 dropped exactly those fields and collapsed all four cases into "No diff (file matches
 HEAD)" — a false claim about files that demonstrably changed.
 
@@ -467,9 +469,10 @@ Android swipe:
   `restart_refuses_non_resumable_harnesses_with_the_desktop_sentence`); a spawn
   pipeline error is also `409` with its sentence. A started agent
   answers `200` with the updated node; a skipped spawn answers `202` with the
-  node. Both clients show Restart only for a node in `error` whose provider
-  row declares `capabilities.supports_resume`, and Resume only for a
-  `suspended` node with a non-empty `cli_session_id` and the same capability.
+  node. Both clients show Restart for a node in `error`, Resume for a
+  `suspended` node with a non-empty `cli_session_id`, and for an `idle` node
+  Resume when it has that id and Restart when it does not. Every one of them
+  needs a provider row that declares `capabilities.supports_resume`.
   The lookup (`providerForNode` in `src/mobile/nodeControls.ts` and
   `NodeControls.kt`) fails closed until the provider list has the row, while
   the backend remains the authority for any direct request.
@@ -479,6 +482,26 @@ Android swipe:
   the confirmation dialog (Android) and the node stays put; the row leaves Work
   only after `POST /api/nodes/{id}/close` acknowledges it. The swipe remains
   an Android shortcut to the same confirmation.
+
+The reply composer accepts text for `ready`, `awaiting_input` and `idle` nodes,
+except an `idle` node whose `lifecycle` snapshot says that the process ended:
+status `idle` and kind `session_exited` (a clean exit) or `process_idle` (a
+kill). `POST /api/nodes/{id}/input` would answer `503` there. The disabled
+composer then names the control the screen offers, or the desktop when it offers
+none. The rule is `processHasEnded` and `acceptsReply` in
+`src/mobile/nodeControls.ts` and `NodeControls.kt`.
+
+An `idle` node without that snapshot keeps its composer open, but the missing
+snapshot does not prove that a process is running. There are two common causes:
+
+- A Circuit step set `idle`, which leaves the process alone. A reply works while
+  the agent still runs. Resume or Restart changes nothing then: the route answers
+  `200` with the same node.
+- The process ended while a question, a permission request or background work was
+  the last harness report. `commit_agent_lifecycle_inner` then keeps that older
+  snapshot, and the node row omits it because its status and timestamp no longer
+  match. A reply answers `503`; Resume or Restart is the way on. After an exit,
+  the live event closes the browser's composer and the next poll opens it again.
 
 Each enumerated answer to a question is a tap that prefills the reply composer
 — on the node detail screen and on the mesh's attention deck (the deck hands

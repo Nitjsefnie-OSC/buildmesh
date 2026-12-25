@@ -122,6 +122,26 @@ describe('buildDiffClipboardText', () => {
     expect(target(dir)).toBe('releases/v3');
   });
 
+  it('produces patches git applies to an added and a removed submodule', () => {
+    const commit = '3f1c0a7be2d94c5586a1f0e7b9d2c4a683157e90';
+    const submodule = (status: string, sign: string): FileDiff => ({
+      ...file('vendor', status, [hunk(1, 1, [`${sign}Subproject commit ${commit}`])]),
+      submodule: true,
+    });
+    const root = mkdtempSync(join(tmpdir(), 'bm-patch-'));
+    dir = root;
+    const git = (args: string[], input?: string) =>
+      execFileSync('git', args, { cwd: root, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+    git(['init', '-q']);
+    const applyToIndex = (diff: FileDiff) => {
+      git(['apply', '--cached', '-'], buildDiffClipboardText(diff.path, [diff]));
+      return git(['ls-files', '--stage']);
+    };
+
+    expect(applyToIndex(submodule('added', '+'))).toBe(`160000 ${commit} 0\tvendor\n`);
+    expect(applyToIndex(submodule('deleted', '-'))).toBe('');
+  });
+
   it.skipIf(process.platform === 'win32')('quotes names git would otherwise misread', () => {
     const name = 'a "b"\\c\td\u0001.txt';
     const root = applyTo({ [name]: 'a\n' }, file(name, 'modified', [hunk(1, 1, ['-a', '+z'])]));

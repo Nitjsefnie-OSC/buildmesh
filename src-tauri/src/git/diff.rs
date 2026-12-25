@@ -20,11 +20,6 @@ use super::state::{Baseline, GitQueryError};
 mod tests;
 
 /// One changed file in a diff, with the baseline side of its content.
-///
-/// The *new* side of the file is not carried here: it lives in the working
-/// tree, and the caller reads it from [`DiffPlan::root`]. That keeps the
-/// expensive per-file read next to the work that needs it, so a cancelled
-/// walk does not read files it will never show.
 pub struct DiffEntry {
     /// The repository-relative path of the file, as the delta names it.
     pub path: String,
@@ -34,9 +29,11 @@ pub struct DiffEntry {
     pub status: String,
     /// The file's content at the baseline. Empty for an added or untracked file.
     pub old_content: String,
+    pub new_content: Option<String>,
     /// libgit2's own binary verdict for either side of the delta.
     pub binary: bool,
     pub symlink: bool,
+    pub submodule: bool,
 }
 
 /// A resolved diff: the entries plus the working-tree root they are relative
@@ -154,13 +151,37 @@ pub(crate) fn delta_status_str(status: git2::Delta) -> &'static str {
     }
 }
 
-pub(crate) fn delta_is_symlink(delta: &git2::DiffDelta<'_>) -> bool {
+fn delta_mode(delta: &git2::DiffDelta<'_>) -> git2::FileMode {
     let side = if delta.status() == git2::Delta::Deleted {
         delta.old_file()
     } else {
         delta.new_file()
     };
-    side.mode() == git2::FileMode::Link
+    side.mode()
+}
+
+pub(crate) fn delta_is_symlink(delta: &git2::DiffDelta<'_>) -> bool {
+    delta_mode(delta) == git2::FileMode::Link
+}
+
+fn patch_sides(diff: &Diff<'_>, idx: usize) -> (String, String) {
+    let (mut old, mut new) = (String::new(), String::new());
+    if let Ok(Some(patch)) = git2::Patch::from_diff(diff, idx) {
+        for hunk in 0..patch.num_hunks() {
+            for line in 0..patch.num_lines_in_hunk(hunk).unwrap_or_default() {
+                let Ok(line) = patch.line_in_hunk(hunk, line) else {
+                    continue;
+                };
+                let side = match line.origin() {
+                    '-' => &mut old,
+                    '+' => &mut new,
+                    _ => continue,
+                };
+                side.push_str(&String::from_utf8_lossy(line.content()));
+            }
+        }
+    }
+    (old, new)
 }
 
 pub(crate) fn tree_blob_string(repo: &Repository, tree: Option<&Tree<'_>>, path: &str) -> String {
@@ -179,10 +200,6 @@ pub(crate) fn tree_blob_string(repo: &Repository, tree: Option<&Tree<'_>>, path:
 }
 
 /// Resolve a baseline into the changed files it describes.
-///
-/// This is the read behind the per-file diff view: the caller gets the
-/// baseline side of every changed file and reads the working-tree side
-/// itself, from [`DiffPlan::root`].
 pub fn diff_plan(
     host_path: &str,
     baseline: &Baseline,
@@ -212,22 +229,25 @@ pub fn diff_plan(
         } else {
             None
         };
-        let old_content = if matches!(status, "added" | "untracked") {
-            String::new()
+        let submodule = delta_mode(&delta) == git2::FileMode::Commit;
+        let (old_content, new_content) = if submodule {
+            let (old, new) = patch_sides(&diff, idx);
+            (old, Some(new))
+        } else if matches!(status, "added" | "untracked") {
+            (String::new(), None)
         } else {
-            tree_blob_string(
-                &repo,
-                base_tree.as_ref(),
-                old_path.as_deref().unwrap_or(&rel),
-            )
+            let path = old_path.as_deref().unwrap_or(&rel);
+            (tree_blob_string(&repo, base_tree.as_ref(), path), None)
         };
         entries.push(DiffEntry {
             path: rel,
             old_path,
             status: status.to_string(),
             old_content,
+            new_content,
             binary: delta.new_file().is_binary() || delta.old_file().is_binary(),
             symlink: delta_is_symlink(&delta),
+            submodule,
         });
     }
     Ok(DiffPlan { root, entries })

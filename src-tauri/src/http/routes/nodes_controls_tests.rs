@@ -1,4 +1,6 @@
 use super::*;
+use crate::agent::session_lifecycle::{self, DbOnlySink, HookSignalDetail};
+use crate::models::SessionStatus;
 
 fn request(id: i64, body: &str) -> ParsedRequest {
     ParsedRequest::test_post(&format!("/api/nodes/{id}/rename"), body.as_bytes())
@@ -127,4 +129,78 @@ async fn restart_reports_a_failed_node_read_as_unavailable() {
         .execute_batch("DROP TABLE agent_nodes")
         .unwrap();
     assert_eq!(restart(&restart_request(1)).await.status_code(), 503);
+}
+
+fn stored_node(name: &str, status: SessionStatus) -> i64 {
+    let mesh = db::create_mesh(name, "/tmp/mobile-controls").unwrap();
+    let node = make_node(mesh.id, name, "claude");
+    db::update_agent_node_status(node.id, status).unwrap();
+    node.id
+}
+
+async fn listed_row(node_id: i64) -> serde_json::Value {
+    let response = list(&ParsedRequest::test_get("/api/nodes")).await;
+    assert_eq!(response.status_code(), 200);
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&body_text(&response)).unwrap();
+    rows.into_iter()
+        .find(|row| row["id"] == node_id)
+        .expect("the node list has the node")
+}
+
+async fn assert_the_phone_sees_an_ended_agent(node_id: i64, kind: &str) {
+    let row = listed_row(node_id).await;
+    assert_eq!(row["status"], "idle");
+    assert_eq!(row["lifecycle"]["status"], "idle");
+    assert_eq!(row["lifecycle"]["kind"], kind);
+
+    let input = ParsedRequest::test_post(
+        &format!("/api/nodes/{node_id}/input"),
+        br#"{"seq":"continue\r"}"#,
+    )
+    .with_ids(Some(node_id), None);
+    let refused = post_input(&input).await;
+    assert_eq!(refused.status_code(), 503);
+    assert!(
+        body_text(&refused).contains("Agent not running"),
+        "got: {}",
+        body_text(&refused)
+    );
+}
+
+#[tokio::test]
+async fn an_agent_that_exited_cleanly_is_listed_as_ended_and_refuses_input() {
+    let _db = db::test_support::isolated();
+    let node_id = stored_node("exited-agent", SessionStatus::Ready);
+
+    session_lifecycle::on_pty_eof(&DbOnlySink, node_id).unwrap();
+
+    assert_the_phone_sees_an_ended_agent(node_id, "session_exited").await;
+}
+
+#[tokio::test]
+async fn a_killed_agent_is_listed_as_ended_and_refuses_input() {
+    let _db = db::test_support::isolated();
+    let node_id = stored_node("killed-agent", SessionStatus::Running);
+
+    crate::agent::process::kill_agent_blocking(node_id).unwrap();
+
+    assert_the_phone_sees_an_ended_agent(node_id, "process_idle").await;
+}
+
+#[tokio::test]
+async fn an_agent_a_circuit_step_set_to_idle_is_listed_without_a_lifecycle() {
+    let _db = db::test_support::isolated();
+    let node_id = stored_node("circuit-agent", SessionStatus::Running);
+    let turn = HookSignalDetail::default();
+    assert!(session_lifecycle::on_turn_completed(&DbOnlySink, node_id, &turn).unwrap());
+    assert_eq!(
+        listed_row(node_id).await["lifecycle"]["kind"],
+        "turn_completed"
+    );
+
+    db::update_agent_node_status_inner(&db::write_conn(), node_id, SessionStatus::Idle).unwrap();
+
+    let row = listed_row(node_id).await;
+    assert_eq!(row["status"], "idle");
+    assert!(row.get("lifecycle").is_none(), "got: {row}");
 }

@@ -2109,7 +2109,7 @@ fn cards(result: Result<DiffResult, crate::diff::DiffError>) -> Vec<String> {
         .map(|file| {
             let json = serde_json::to_value(file).unwrap();
             let mut card = file.status.clone();
-            for flag in ["binary", "symlink", "large"] {
+            for flag in ["binary", "symlink", "submodule", "large"] {
                 if json.get(flag) == Some(&serde_json::Value::Bool(true)) {
                     card = format!("{card} {flag}");
                 }
@@ -2367,4 +2367,164 @@ fn a_symlink_checked_out_as_a_plain_file_is_still_a_symlink() {
             &["modified symlink -base.txt<no eol> +other.txt<no eol>"],
         )],
     );
+}
+
+fn record_submodule(repo: &git2::Repository, name: &str) -> git2::Oid {
+    let path = std::path::Path::new(name);
+    let mut index = repo.index().unwrap();
+    index.add_path(path).unwrap();
+    index.write().unwrap();
+    index.get_path(path, 0).unwrap().id
+}
+
+fn create_submodule(repo: &git2::Repository, name: &str) -> git2::Oid {
+    let root = repo.workdir().unwrap().join(name);
+    init_repo_with_commit(&root, &[("lib.txt", name)]);
+    record_submodule(repo, name)
+}
+
+fn move_submodule(repo: &git2::Repository, name: &str) -> git2::Oid {
+    let root = repo.workdir().unwrap().join(name);
+    let submodule = git2::Repository::open(&root).unwrap();
+    commit_file(&submodule, &root, "lib.txt", "moved\n")
+}
+
+fn git_diff_lines(root: &str, base: &str, path: &str) -> Vec<String> {
+    let output = crate::process_util::git_command()
+        .args(["-C", root, "diff", base, "--", path])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.starts_with(['+', '-']))
+        .filter(|line| !line.starts_with("+++") && !line.starts_with("---"))
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn a_changed_submodule_shows_the_lines_git_diff_prints() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    let [committed, edited, moved, removed, replaced, staged, _] = [
+        "committed",
+        "edited",
+        "moved",
+        "removed",
+        "replaced",
+        "staged",
+        "unchanged",
+    ]
+    .map(|name| create_submodule(&repo, name));
+    let before = commit_file(&repo, &tmp, "base.txt", "before\n").to_string();
+    let committed_to = move_submodule(&repo, "committed");
+    record_submodule(&repo, "committed");
+    commit_file(&repo, &tmp, "base.txt", "after\n");
+
+    let added = create_submodule(&repo, "added");
+    std::fs::write(tmp.join("edited/lib.txt"), "changed inside\n").unwrap();
+    let moved_to = move_submodule(&repo, "moved");
+    for name in ["removed", "replaced"] {
+        std::fs::remove_dir_all(tmp.join(name)).unwrap();
+    }
+    std::fs::write(tmp.join("replaced"), "now\n").unwrap();
+    let staged_to = move_submodule(&repo, "staged");
+    record_submodule(&repo, "staged");
+
+    let from_to = |from: git2::Oid, to: String| {
+        format!("modified submodule -Subproject commit {from} +Subproject commit {to}")
+    };
+    let gone = |id: git2::Oid| format!("deleted submodule -Subproject commit {id}");
+    assert_cards_in_both_views(
+        &tmp,
+        &[
+            (
+                "added",
+                &[format!("added submodule +Subproject commit {added}").as_str()],
+            ),
+            ("committed", &[]),
+            (
+                "edited",
+                &[from_to(edited, format!("{edited}-dirty")).as_str()],
+            ),
+            ("moved", &[from_to(moved, moved_to.to_string()).as_str()]),
+            ("removed", &[gone(removed).as_str()]),
+            ("replaced", &[gone(replaced).as_str(), "added +now"]),
+            ("staged", &[from_to(staged, staged_to.to_string()).as_str()]),
+            ("unchanged", &[]),
+        ],
+    );
+
+    let root = tmp.to_str().unwrap();
+    assert_eq!(
+        cards(diff_against_base(root, &before, Some("committed"), None)),
+        [from_to(committed, committed_to.to_string())]
+    );
+    let full = diff_against_base(root, &before, None, None).unwrap();
+    for path in [
+        "added",
+        "committed",
+        "edited",
+        "moved",
+        "removed",
+        "replaced",
+        "staged",
+        "unchanged",
+    ] {
+        let shown: Vec<String> = full
+            .files
+            .iter()
+            .filter(|file| file.path == path)
+            .flat_map(|file| &file.hunks)
+            .flat_map(|hunk| &hunk.lines)
+            .map(|line| match line.line_type.as_str() {
+                "add" => format!("+{}", line.content),
+                _ => format!("-{}", line.content),
+            })
+            .collect();
+        assert_eq!(shown, git_diff_lines(root, &before, path), "{path}");
+    }
+
+    let shown: Vec<_> = full
+        .files
+        .iter()
+        .map(|file| (&file.path, &file.status, file.additions, file.deletions))
+        .collect();
+    let list = changed_files_at(root, &before);
+    let listed: Vec<_> = list
+        .iter()
+        .map(|file| (&file.path, &file.status, file.additions, file.deletions))
+        .collect();
+    assert_eq!(shown, listed);
+    let counts = diff_counts_against_base(root, &before, None).unwrap();
+    assert_eq!(
+        (counts.additions, counts.deletions),
+        full.files.iter().fold((0, 0), |total, file| (
+            total.0 + file.additions,
+            total.1 + file.deletions
+        ))
+    );
+    assert_eq!((counts.additions, counts.deletions), (7, 7));
+}
+
+#[test]
+fn a_submodule_marked_as_binary_is_binary_in_the_list_and_in_the_card() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    create_submodule(&repo, "vendor");
+    commit_file(&repo, &tmp, ".gitattributes", "vendor -diff\n");
+    move_submodule(&repo, "vendor");
+
+    let list = changed_files_at(tmp.to_str().unwrap(), "HEAD");
+    let listed: Vec<_> = list
+        .iter()
+        .map(|file| (file.path.as_str(), file.binary))
+        .collect();
+    assert_eq!(listed, [("vendor", true)]);
+    assert_cards_in_both_views(&tmp, &[("vendor", &["modified binary submodule"])]);
 }

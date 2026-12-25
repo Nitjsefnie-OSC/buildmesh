@@ -323,7 +323,8 @@ otherwise the **Right now** [Node Glance](node-glance.md) card
 (`NodeGlance.kt`) leads, read while the screen is resumed. Provider and branch
 follow, then an **Agent controls** section keeps the desktop's node actions
 visible: **Rename** with an inline name field, **Restart agent** for a failed
-node or **Resume agent** for a suspended one only where the provider row
+node, **Resume agent** for a suspended one, and for an Idle one Resume when it
+has a stored session id and Restart when it does not, each only where the provider row
 declares `supports_resume` (`NodeControls.kt`, failing closed), and **Close**
 with the same confirmation the swipe uses. The desktop's refusals — the shared
 rename validation, the unresumable-harness sentence and a failed spawn — are
@@ -337,7 +338,11 @@ follow. `Create pull request` is Android-only on node detail; the browser's
 node pull request panel is read-only. The reply composer is pinned under the
 scrolling page with one accent-filled **Send reply** button; when the agent is
 busy or the screen is not accepting a reply, the composer stays visible and
-disabled with the copy "Available when Ready or Idle". Each enumerated answer is an outlined button that fills that composer
+disabled with the copy "Available when Ready". For an Idle agent whose
+lifecycle says that its process ended (`processHasEnded` in `NodeControls.kt`, see
+[mobile node controls](mobile.md#mobile-node-controls-and-tap-to-answer)) the
+copy is "Resume the agent to reply", "Restart the agent to reply", or "Start it
+on the desktop" when neither control is offered. Each enumerated answer is an outlined button that fills that composer
 and saves the draft without sending anything; Send reply remains the only
 keystroke delivery.
 

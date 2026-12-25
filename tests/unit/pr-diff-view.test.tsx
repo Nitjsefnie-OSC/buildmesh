@@ -247,14 +247,34 @@ describe('PrDiffView (#421)', () => {
     expect(await screen.findByText('removed line')).toBeTruthy();
   });
 
-  it('renders a "Binary file not shown" placeholder for files with an empty patch', async () => {
-    // Use the renamed file — its patch is empty (GitHub omits it for
-    // renames with no content change, and our #[serde(default)] sends ""
-    // for binary files). The filePath must match the file's `filename`
-    // (the new name), not `previous_filename` (the old name).
-    const binaryCtx: DiffContext = { ...LIST_CTX, view: 'pr-file', filePath: 'src/new-name.ts' };
-    render(<CenterDiffOverlay diff={binaryCtx} />);
-    expect(await screen.findByText('Binary file not shown')).toBeTruthy();
+  const UNSENT = 'Diff not available — GitHub did not send it for this file.';
+  const NO_TEXT_DIFF =
+    'GitHub sent no text diff for this file. It may be binary or empty, or only its mode changed.';
+  it.each([
+    ['a large text change', { status: 'modified', additions: 190, deletions: 3403 }, UNSENT],
+    [
+      'a renamed file with edits',
+      { status: 'renamed', additions: 306, previous_filename: 'src/old-name.ts' },
+      UNSENT,
+    ],
+    ['a removed line', { status: 'removed', deletions: 1 }, UNSENT],
+    [
+      'a renamed file',
+      { status: 'renamed', previous_filename: 'src/old-name.ts' },
+      'Renamed from src/old-name.ts — no text lines changed.',
+    ],
+    [
+      'a renamed file without its old name',
+      { status: 'renamed' },
+      'Renamed — no text lines changed.',
+    ],
+    ['a binary file', { status: 'modified' }, NO_TEXT_DIFF],
+    ['an added empty file', { status: 'added' }, NO_TEXT_DIFF],
+  ])('says why there are no diff lines for %s', async (_name, fields, message) => {
+    const file = { ...FILES[2], additions: 0, deletions: 0, previous_filename: null, ...fields };
+    mockBackend([file]);
+    render(<CenterDiffOverlay diff={{ ...LIST_CTX, view: 'pr-file', filePath: file.filename }} />);
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it('renders a "No files changed" empty state for a PR with zero files', async () => {

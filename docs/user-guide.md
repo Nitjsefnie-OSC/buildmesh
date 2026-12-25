@@ -264,15 +264,17 @@ appears and the file is not presented as successfully reviewed.
 In the lists of changed files, `?` marks a file git does not track yet; once
 you stage it, the mark is `A`. A binary file or a symlink says `binary` or
 `symlink` where other files show their line counts, and the diff of a symlink
-shows the path it points to. **Stage File** and **Revert File** above a diff act
-on that file, and a message confirms when it is done. Revert puts the file back
-as it is in the last commit, or deletes a file that commit does not have.
-Reverting a file that is in a merge conflict ends the conflict of that file and
-leaves the conflicts of other files open. If `git diff HEAD` shows the file as
-renamed, Stage also stages the removal of the old file, and Revert deletes the
-new file and brings the old one back. If Revert cannot bring the old file back,
-for example because something else now sits at the old path, it stops with an
-error and keeps the new file.
+shows the path it points to. Outside a merge conflict, the diff of a submodule
+shows its old and new commit as `Subproject commit` lines, and the new one ends
+in `-dirty` if the submodule has uncommitted changes. **Stage File** and
+**Revert File** above a diff act on that file, and a message confirms when it is
+done. Revert puts the file back as it is in the last commit, or deletes a file
+that commit does not have. Reverting a file that is in a merge conflict ends the
+conflict of that file and leaves the conflicts of other files open. If
+`git diff HEAD` shows the file as renamed, Stage also stages the removal of the
+old file, and Revert deletes the new file and brings the old one back. If Revert
+cannot bring the old file back, for example because something else now sits at
+the old path, it stops with an error and keeps the new file.
 
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
@@ -2684,13 +2686,26 @@ Tapping an agent opens its detail screen, with current status, a **Right now**
 summary of what it is doing ([see what an agent is doing](#see-what-an-agent-is-doing)), base reference,
 **Review changes**, **Open terminal**, **Start review…**, and a reply field
 that stays at the bottom of the screen. Replies send text
-and Enter to an agent whose status is **Ready**, **Idle** or **Needs attention**,
+and Enter to an agent whose status is **Ready** or **Needs attention**,
 or that asks for an answer or permission; delivery confirmation means the text
 reached the terminal, not that the agent completed the request. Inspect the
 agent's actual request before answering it. Longer replies belong in the
 terminal. Changes still supports file diffs and pull request creation. The
 request and unsent reply remain available while you inspect changes or the
 terminal. Back returns through the screen you came from.
+
+An agent that exited or was stopped is normally **Idle**, and no process is left
+to read a reply. The reply field is then normally off and names the way on.
+**Resume agent** continues the same conversation; **Restart agent** starts a new
+one when there is no saved conversation. A plain terminal, or a tool that
+Buildmesh cannot resume, has neither button on the phone: open it on the
+desktop, which starts it again.
+
+The reply field can also stay on for an Idle agent. If the agent ended while it
+waited for an answer, a permission or background work, a reply fails: use
+**Resume agent** or **Restart agent** instead. If a Circuit step set the agent
+to Idle, it may still be running: a reply then reaches it, and the button
+changes nothing.
 
 **Settings → Background notifications** makes the phone tell you when an
 agent needs you while the app is closed. Turn it on once; the phone then keeps

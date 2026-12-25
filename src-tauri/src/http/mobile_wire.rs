@@ -400,6 +400,7 @@ fn git_diff() -> crate::models::DiffResult {
             deletions: 0,
             binary: false,
             symlink: None,
+            submodule: None,
             large: false,
             old_bytes: 0,
             new_bytes: 0,
