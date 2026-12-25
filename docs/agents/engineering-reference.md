@@ -84,7 +84,8 @@ Before handing a pushed PR back to review, run
 `npm run harness -- pr-preflight <PR URL>` from the implementation checkout.
 Add `--ci-run <id>` when citing a GitHub Actions run. The command reports the
 head, target base and available local or cited CI evidence. GitHub can report
-mergeability as unknown while computing it.
+mergeability as unknown while computing it. To wait for CI and review comments,
+use [`pr-watch`](development-harness.md#wait-for-a-pull-request).
 
 Remote CI verification — resolving the run for a pushed commit instead of trusting the `gh pr checks` rollup, and reading a PowerShell condition as an exit code — lives in the `verify` skill (`.claude/skills/verify/SKILL.md`, "Remote CI"). It loads only when the task actually involves remote state, so it is not part of every task's read cost. Required-check names and what each one covers are owned by `docs/development/releasing.md#required-checks-and-branch-protection`, not restated here.
 

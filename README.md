@@ -287,7 +287,7 @@ You do not need to build from source to install or use Buildmesh; use [Download]
 
 - **Node.js 22.22.2+ (22.x), 24.15.0+ (24.x), or 26+** and **npm**
 - **Bun 1.4.4** (the typechecker; the rest of the build still uses npm)
-- **Rust stable**
+- **Rust** through rustup, which installs the version in `rust-toolchain.toml`
 - **Platform deps** — see [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your OS
   - Windows: WebView2 runtime (preinstalled on Win 11), Microsoft C++ Build Tools
   - macOS: Xcode Command Line Tools

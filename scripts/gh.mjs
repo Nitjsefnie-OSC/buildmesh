@@ -83,6 +83,57 @@ function render(kind, item) {
   ].join('\n') + '\n';
 }
 
+const REFUSED = /GraphQL is not available/i;
+
+function rollup(runs, statuses) {
+  const nodes = [
+    ...runs.map(row => ({ __typename: 'CheckRun', name: row.name, status: row.status.toUpperCase(), conclusion: row.conclusion?.toUpperCase() ?? null })),
+    ...statuses.map(row => ({ __typename: 'StatusContext', context: row.context, state: row.state.toUpperCase() })),
+  ];
+  if (!nodes.length) return null;
+  const states = nodes.map(node => node.state ?? (node.status === 'COMPLETED' ? node.conclusion : 'PENDING'));
+  const state = states.some(value => !['SUCCESS', 'NEUTRAL', 'SKIPPED', 'PENDING'].includes(value)) ? 'FAILURE'
+    : states.includes('PENDING') ? 'PENDING' : 'SUCCESS';
+  return { state, nodes };
+}
+
+function reviewDecision(reviews) {
+  const latest = new Map();
+  for (const row of reviews) if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(row.state)) latest.set(row.user?.login, row.state);
+  const states = [...latest.values()];
+  return states.includes('CHANGES_REQUESTED') ? 'CHANGES_REQUESTED' : states.includes('APPROVED') ? 'APPROVED' : null;
+}
+
+function restItem(kind, number, read) {
+  const issue = read(`issues/${number}`);
+  if (kind === 'pr' && !issue.pull_request) throw new Error(`pr #${number} was not found or is inaccessible`);
+  const discussionNode = row => ({ author: row.user, state: row.state, body: row.body });
+  const comments = issue.comments ? read(`issues/${number}/comments?per_page=100&page=${Math.ceil(issue.comments / 100)}`) : [];
+  const item = {
+    number: issue.number, title: issue.title, url: issue.html_url, body: issue.body, state: issue.state.toUpperCase(),
+    labels: { totalCount: issue.labels.length, nodes: issue.labels.slice(0, 20) },
+    comments: { totalCount: issue.comments, nodes: comments.slice(-3).map(discussionNode) },
+  };
+  if (kind !== 'pr') return item;
+  const pr = read(`pulls/${number}`);
+  const reviews = [];
+  for (let page = 1; ; page += 1) {
+    const rows = read(`pulls/${number}/reviews?per_page=100&page=${page}`);
+    reviews.push(...rows);
+    if (rows.length < 100) break;
+  }
+  const checks = read(`commits/${pr.head.sha}/check-runs?per_page=100`);
+  const status = read(`commits/${pr.head.sha}/status?per_page=100`);
+  const result = rollup(checks.check_runs, status.statuses);
+  return {
+    ...item, state: pr.merged ? 'MERGED' : item.state, headRefName: pr.head.ref, isDraft: pr.draft, reviewDecision: reviewDecision(reviews),
+    reviews: { totalCount: reviews.length, nodes: reviews.slice(-2).map(discussionNode) },
+    commits: { nodes: [{ commit: { statusCheckRollup: result && {
+      state: result.state, contexts: { totalCount: checks.total_count + status.total_count, nodes: result.nodes.slice(0, 100) },
+    } } }] },
+  };
+}
+
 // Inject only the process boundary so offline tests exercise the actual request,
 // response handling and terminal output together.
 export function run(args, { exec = execFileSync, stdout = process.stdout, stderr = process.stderr } = {}) {
@@ -102,14 +153,23 @@ export function run(args, { exec = execFileSync, stdout = process.stdout, stderr
       ${field}(number: $number) { ${COMMON} ${kind === 'pr' ? PR : 'body'} }
     }
   }`;
-  try {
-    const response = JSON.parse(exec('gh', [
+  const gh = args => JSON.parse(exec('gh', args,
+    { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
+  const graphql = () => {
+    const response = gh([
       'api', 'graphql', '--hostname', 'github.com',
       '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${number}`,
       '-f', `query=${query}`,
-    ], { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
+    ]);
     if (response.errors?.length) throw new Error(response.errors.map(error => error.message).join('; '));
-    const item = response.data?.repository?.[field];
+    return response.data?.repository?.[field];
+  };
+  try {
+    let item;
+    try { item = graphql(); } catch (error) {
+      if (!REFUSED.test(`${error.stderr ?? ''} ${error.message}`)) throw error;
+      item = restItem(kind, number, endpoint => gh(['api', '--hostname', 'github.com', `repos/{owner}/{repo}/${endpoint}`]));
+    }
     if (!item) throw new Error(`${kind} #${number} was not found or is inaccessible`);
     stdout.write(render(kind, item));
     return 0;

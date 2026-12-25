@@ -97,10 +97,8 @@ from the desktop's own version:
 The `Android development build` workflow (`.github/workflows/android-dev.yml`)
 runs on a push to `main` that touches an input of the APK (`android/`, `src/`,
 the Android generators, the npm manifests or the workflow itself). Like
-`release.yml`, it first calls `verify.yml` at its default `full` profile on
-that pushed commit, and its `publish` job `needs` that run. `build.yml`'s
-post-merge push run uses the `light` profile, which skips the Rust graph, so it
-is not used as the gate. `publish` builds the APK, checks it with `apksigner
+`release.yml`, it first calls `verify.yml` on that pushed commit, and
+its `publish` job `needs` that run. `publish` builds the APK, checks it with `apksigner
 verify` (an unsigned `assembleRelease` would otherwise succeed), and swaps it
 into the `android-dev` prerelease: the new asset is uploaded under a temporary
 name, then renamed over the old one, so the QR target is missing only between

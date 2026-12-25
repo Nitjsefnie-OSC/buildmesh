@@ -33,6 +33,8 @@ for (const command of [
   'sleep 30; tail -n 20 "verify.log"',
   'Start-Sleep 30; Get-Content "verify.log" -Tail 10',
   'while (!(Test-Path .harness/receipt.json)) { sleep 5 }',
+  "timeout 500 bash -c 'until grep -q done verify.log; do sleep 3; done'",
+  'bash -lc "while kill -0 42; do sleep 3; done"',
 ]) {
   test(`refuses sleep polling: ${command}`, () => {
     for (const tool of ['Bash', 'PowerShell']) {
@@ -48,6 +50,9 @@ for (const command of [
 for (const command of [
   'Start-Sleep -Seconds 1',
   'sleep 0.1; echo ready',
+  'sleep 2; grep -rn "console.log" src',
+  "bash -c 'sleep 1; echo ready'",
+  "git commit -m \"docs: explain bash -c 'sleep 3; ps'\"",
   'for i in 1 2 3; do echo "$i"; sleep 1; done',
   'sleep 1; cat README.md',
   'npm run harness -- wait --max-seconds 540',

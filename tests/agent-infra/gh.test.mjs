@@ -137,6 +137,35 @@ test('missing CLI, gh failures, invalid JSON, API errors and inaccessible items 
   }
 });
 
+test('a refused GraphQL request falls back to REST and renders the same snapshot', () => {
+  const issue = { number: 7, title: 'T', html_url: 'https://x/7', body: 'Body', state: 'closed', labels: [{ name: 'bug' }], comments: 101 };
+  const verdict = (login, state) => ({ user: { login }, state, body: '' });
+  const answers = {
+    'issues/7': { ...issue, pull_request: {} }, 'issues/8': { ...issue, number: 8, comments: 0 },
+    'issues/7/comments?per_page=100&page=2': [{ user: { login: 'alice' }, body: 'Latest' }],
+    'pulls/7': { merged: true, draft: false, head: { sha: 'abc', ref: 'topic' } },
+    'pulls/7/reviews?per_page=100&page=1': [verdict('a', 'CHANGES_REQUESTED'), verdict('a', 'APPROVED'), verdict('b', 'COMMENTED')],
+    'commits/abc/check-runs?per_page=100': { total_count: 2, check_runs: [{ name: 'unit', status: 'completed', conclusion: 'success' }, { name: 'lint', status: 'in_progress', conclusion: null }] },
+    'commits/abc/status?per_page=100': { total_count: 0, statuses: [] },
+  };
+  const snapshot = args => {
+    let output = '';
+    const status = run(args, {
+      exec: (_, call) => {
+        if (call[1] === 'graphql') throw Object.assign(new Error('exit 1'), { stderr: Buffer.from('gh: GitHub GraphQL is not available from Claude Code sessions') });
+        return JSON.stringify(answers[call.at(-1).replace('repos/{owner}/{repo}/', '')]);
+      },
+      stdout: { write: text => { output += text; } }, stderr: { write: text => { output += text; } },
+    });
+    return { status, output };
+  };
+  const pr = snapshot(['pr', '7']);
+  assert.equal(pr.status, 0, pr.output);
+  for (const line of [/state: MERGED; draft: false; review: APPROVED/, /head: topic/, /checks: PENDING; 2\/2 sampled/, /IN_PROGRESS: lint/, /comments: 1\/101 \(latest\)\n@alice: Latest/, /reviews: 2\/3/]) assert.match(pr.output, line);
+  assert.match(snapshot(['issue', '8']).output, /state: CLOSED\nbody: Body/);
+  assert.equal(snapshot(['pr', '8']).status, 1, 'an issue number is not a pull request');
+});
+
 test('help and invalid arguments do not launch gh', () => {
   for (const args of [[], ['pr'], ['pr', '0'], ['issue', '-1'], ['pr', '1.5'], ['pr', '2147483648'],
     ['pr', 'x'], ['pr', '1', '--extra'], ['other', '1']]) {

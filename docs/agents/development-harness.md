@@ -30,6 +30,15 @@ npm run harness -- start --spec .tmp/task.json
 npm run harness -- status
 ```
 
+Flags do the same without a file. Repeat `--criterion`, `--planned-edit`,
+`--evidence`, `--decision` and `--blocker` for each entry; each replaces the
+whole list, as the file does:
+
+```powershell
+npm run harness -- start --goal "Preserve terminal state" --criterion "Switch away and back; the buffer remains"
+npm run harness -- update --phase review --evidence "terminal-container-reuse passed"
+```
+
 Start resolves HEAD as the immutable comparison base. Supply `base` in the spec
 when resuming work that already contains commits. Unfinished tasks cannot be
 overwritten. State lives in ignored `.harness/active-task.json` in this worktree,
@@ -429,8 +438,9 @@ until the task completes and read its output once (the task tool's blocking
 completion option, shell `wait`, or PowerShell `Wait-Process` / `Wait-Job`).
 Bounded delays without these polls remain allowed. A loop run with
 `run_in_background: true`, or as a Monitor, is allowed too: Claude Code wakes
-the agent when it exits, so it spends no turns. The guard is a heuristic:
-quoted scripts and computed commands are outside its scope. The same blocking
+the agent when it exits, so it spends no turns. The guard is a heuristic: it
+reads a script quoted after `bash -c`, but computed commands are outside its
+scope. The same blocking
 workflow applies to agents whose tool hooks do not run this guard.
 
 `wait` blocks until no harness operation holds `.harness/lock` (a verify holds it
@@ -446,6 +456,27 @@ behaves the same on every harness. Each gate also writes
 `.harness/logs/<timestamp>-<gate>.log` as it runs, so a log can be read while the
 run is still going. A killed run is recovered automatically (see the lock
 paragraph below).
+
+### Wait for a pull request
+
+```powershell
+npm run harness -- pr-watch 2699 --max-seconds 1800
+```
+
+Run `pr-watch` in the background after pushing. It checks once a minute and
+prints nothing until there is something to do, then exits with one short report:
+
+| Report | Exit | Meaning |
+|---|---|---|
+| `GREEN`, `MERGED`, `CLOSED` | 0 | Checks passed, or the pull request is finished |
+| `FAILED`, `CONFLICT`, `COMMENTS` | 1 | A job failed (reported while others still run), the branch conflicts, or someone commented |
+| `RUNNER`, `UNCLEAR`, `BLOCKED` | 2 | A required check lost its runner (the report prints the re-run command), a run ended another way, or GitHub cannot be read |
+| `TIMEOUT` | 124 | Nothing to act on yet; run it again |
+
+The first watch reports every comment since the pull request opened; later ones
+report only newer comments. Comments that carry the Claude Code footer are
+skipped. While a watch runs, end the turn on any other pull-request notification
+that needs no action.
 
 `verify` first prints the advisory [self-review prompts](self-review.md):
 formatting-only hunks inside behaviour commits, absolute claims in added
@@ -1199,13 +1230,13 @@ whose phase is already `complete` is not
 re-checked, so a later run that invalidated its recorded evidence does not
 re-block finished work; start a new task for new work instead. A first
 nonpassing stop presents the diagnostic. A recursive BLOCKED/TIMEOUT stop
-permits an incomplete handoff. Once recorded
+permits an incomplete handoff, and a session is not told the same
+BLOCKED/TIMEOUT state for the same tree twice. Once recorded
 blockers exist, the very first stop of every later turn is released, so
 the diagnostic is not repeated once per turn. A FAIL is never
 released by a written report, however many times it is repeated. For a failed
-implementation that cannot be repaired, write
-`{"phase": "blocked", "blockers": ["<why>"]}` to a JSON file and run
-`npm run harness -- update --spec <file>`; the FAIL stop message repeats this
+implementation that cannot be repaired, run
+`npm run harness -- update --phase blocked --blocker "<why>"`; the FAIL stop message repeats this
 command. Never edit `.harness/active-task.json` by hand. None of these paths
 marks the task complete. A stale receipt names the run identity that differs
 when there is one, so a block caused by a different `CARGO_TARGET_DIR` reads as

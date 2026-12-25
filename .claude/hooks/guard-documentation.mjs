@@ -251,7 +251,7 @@ function hereStringBodies(command) {
 }
 
 function heredocBodies(command) {
-  return [...String(command ?? "").matchAll(/<<-?\s*(["']?)([A-Za-z_]\w*)\1\r?\n([\s\S]*?)\r?\n[ \t]*\2(?=\s|$)/g)].map((match) => match[3]);
+  return [...String(command ?? "").matchAll(/<<-?\s*(["']?)([A-Za-z_]\w*)\1[^\n]*\n([\s\S]*?)\r?\n[ \t]*\2(?=\s|$)/g)].map((match) => match[3]);
 }
 
 export function hasDocumentationExemption(command, { cwd = process.cwd() } = {}) {
