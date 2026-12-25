@@ -276,6 +276,10 @@ old file, and Revert deletes the new file and brings the old one back. If Revert
 cannot bring the old file back, for example because something else now sits at
 the old path, it stops with an error and keeps the new file.
 
+Revert does not act on a checked-out submodule or on another Git repository
+inside this one: it stops with an error and changes nothing. Use Git in a
+terminal for those.
+
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
 arrow keys reach the rest.
