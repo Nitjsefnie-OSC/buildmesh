@@ -2716,7 +2716,8 @@ later, usually within five seconds, and text sent before that is lost.
 A Circuit can leave an agent at **PR opened**, **Running** or **Needs
 attention** without a process. The notice then names no way on. To start such an
 agent, open its **Agent node actions** menu on the desktop and choose
-**Regenerate**, then **Current**.
+**Regenerate**, then **Current**. For a **Running** agent the desktop asks
+first, because of the status: confirm with **Regenerate**.
 
 **Settings → Background notifications** makes the phone tell you when an
 agent needs you while the app is closed. Turn it on once; the phone then keeps

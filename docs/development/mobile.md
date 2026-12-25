@@ -863,9 +863,10 @@ closes nothing by itself.
 The status alone does not say it. The server writes `spawning` before it
 prepares the worktree and starts the process, and polls answer with
 `process_running: false` until the process exists. A Circuit step can set
-`completed` or `running` on an agent without a process, and a Circuit prompt that
-cannot be delivered to one sets `awaiting_input`. An agent that a step set to
-`completed` also keeps that status after Buildmesh was closed and opened again.
+`completed` or `running` on an agent without a process, and `awaiting_input`
+stays when the process ends while a Circuit delivers a follow-up prompt. An
+agent that a step set to `completed` also keeps that status after Buildmesh was
+closed and opened again.
 
 In the browser a live event can be newer than the row's `process_running`. When
 it says that the agent is `running`, `ready` or `awaiting_input`,
