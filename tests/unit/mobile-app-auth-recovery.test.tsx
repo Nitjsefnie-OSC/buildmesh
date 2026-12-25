@@ -92,7 +92,7 @@ vi.mock("../../src/mobile/screens/NodeOverview", () => ({
       visitId: number,
     ) => void;
     onChanges: () => void;
-    onTerminal: () => void;
+    onTerminal: (nextNode: typeof node) => void;
   }) => {
     appState.replyCompletion = () => {
       props.onDraftChange("", node.id, props.visitId);
@@ -143,7 +143,7 @@ vi.mock("../../src/mobile/screens/NodeOverview", () => ({
       ),
       createElement(
         "button",
-        { "data-testid": "overview-terminal", onClick: props.onTerminal },
+        { "data-testid": "overview-terminal", onClick: () => props.onTerminal(node) },
         "Open terminal",
       ),
     );

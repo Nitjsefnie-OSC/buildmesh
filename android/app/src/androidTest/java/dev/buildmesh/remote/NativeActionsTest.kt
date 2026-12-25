@@ -324,6 +324,15 @@ class NativeActionsTest {
             compose.onNodeWithText("Send").assertIsNotEnabled()
             compose.onNodeWithText("Run the tests").assertExists()
 
+            compose.runOnUiThread { vm.acceptNode(row("spawning", false)) }
+            compose.waitUntil(10000) {
+                compose.onAllNodesWithText("This agent's process is not running yet.").fetchSemanticsNodes().size == 2
+            }
+            compose.onNodeWithText("Send").assertIsNotEnabled()
+            compose.onAllNodesWithText("Resume agent").assertCountEquals(0)
+            compose.runOnUiThread { vm.acceptNode(row("idle", false)) }
+            compose.waitUntil(10000) { compose.onAllNodesWithText("Resume agent").fetchSemanticsNodes().size == 2 }
+
             compose.waitUntil(10000) { resizes() > 0 }
             val before = resizes()
             compose.onAllNodesWithText("Resume agent").onLast().performClick()

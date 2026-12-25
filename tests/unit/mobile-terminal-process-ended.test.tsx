@@ -30,6 +30,7 @@ class FakeWebSocket {
 }
 
 const NOT_RUNNING = "This agent's process is not running.";
+const NOT_RUNNING_YET = "This agent's process is not running yet.";
 
 const provider = {
   id: "claude",
@@ -57,6 +58,7 @@ const exit = {
   timestamp: "2026-09-29T12:00:00Z", signal_health: "ok", semantic_turn: null,
 };
 const ended = row({ status: "idle", process_running: false });
+const starting = row({ status: "spawning", process_running: false });
 
 const fetcher = vi.fn();
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -96,13 +98,15 @@ describe("mobile terminal of an agent without a process", () => {
   });
 
   it.each([
-    ["Idle after a reported exit", { status: "idle", lifecycle: exit }],
-    ["Idle after a reported exit, with an older value in the row", { status: "idle", lifecycle: exit, process_running: true }],
-    ["Idle without a report", { status: "idle", process_running: false }],
-    ["Suspended", { status: "suspended", process_running: false }],
-    ["Error", { status: "error", process_running: false }],
-    ["Lost", { status: "lost", process_running: false }],
-  ])("keeps the composed text and says so: %s", async (_case, patch) => {
+    ["Idle after a reported exit", { status: "idle", lifecycle: exit }, NOT_RUNNING],
+    ["Idle after a reported exit, with an older value in the row", { status: "idle", lifecycle: exit, process_running: true }, NOT_RUNNING],
+    ["Idle without a report", { status: "idle", process_running: false }, NOT_RUNNING],
+    ["Suspended", { status: "suspended", process_running: false }, NOT_RUNNING],
+    ["Error", { status: "error", process_running: false }, NOT_RUNNING],
+    ["Lost", { status: "lost", process_running: false }, NOT_RUNNING],
+    ["Pending", { status: "pending", process_running: false }, NOT_RUNNING_YET],
+    ["Spawning", { status: "spawning", process_running: false }, NOT_RUNNING_YET],
+  ])("keeps the composed text and says so: %s", async (_case, patch, text) => {
     await open(row(patch));
     compose("Run the tests");
     fireEvent.click(screen.getByTestId("terminal-compose-send"));
@@ -112,13 +116,14 @@ describe("mobile terminal of an agent without a process", () => {
     expect(screen.queryByTestId("terminal-compose-text")).toHaveProperty("value", "Run the tests");
     expect(screen.getByTestId("terminal-compose-insert")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("terminal-compose-send")).toHaveProperty("disabled", true);
-    expect(notices()).toEqual([NOT_RUNNING, NOT_RUNNING]);
+    expect(notices()).toEqual([text, text]);
     expect(element("terminal-compose-sheet").querySelectorAll('[data-testid="no-process-notice"]')).toHaveLength(1);
   });
 
   it.each([
-    ["Pending", { status: "pending", process_running: false }],
-    ["Spawning", { status: "spawning", process_running: false }],
+    ["Spawning with a process", { status: "spawning", process_running: true }],
+    ["Pending from an older desktop", { status: "pending" }],
+    ["Spawning from an older desktop", { status: "spawning" }],
     ["Running", { status: "running", process_running: false }],
     ["Ready", { status: "ready", process_running: false }],
     ["Needs attention", { status: "awaiting_input", process_running: false }],
@@ -137,8 +142,11 @@ describe("mobile terminal of an agent without a process", () => {
     expect(screen.queryByTestId("terminal-compose-sheet")).toBeNull();
   });
 
-  it("sends nothing from the keyboard, the paste menu or the keys row", async () => {
-    await open(ended);
+  it.each([
+    ["has ended", ended],
+    ["is starting", starting],
+  ])("sends nothing from the keyboard, the paste menu or the keys row while the agent %s", async (_case, node) => {
+    await open(node);
     const input = element<HTMLTextAreaElement>("terminal-key-input");
     fireEvent.input(input, { target: { value: "a" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -165,7 +173,11 @@ describe("mobile terminal of an agent without a process", () => {
     const { show } = await open(running);
     compose("Run the tests");
     show(ended);
-    expect(notices()).toHaveLength(2);
+    expect(notices()).toEqual([NOT_RUNNING, NOT_RUNNING]);
+    show(starting);
+    expect(notices()).toEqual([NOT_RUNNING_YET, NOT_RUNNING_YET]);
+    fireEvent.click(screen.getByTestId("terminal-compose-send"));
+    expect(typed()).toEqual([]);
     show(row({ status: "ready", process_running: true }));
     expect(notices()).toEqual([]);
     expect(screen.queryByTestId("terminal-compose-text")).toHaveProperty("value", "Run the tests");
@@ -177,7 +189,9 @@ describe("mobile terminal of an agent without a process", () => {
     const { show } = await open(ended);
     const [size] = resizes();
     expect(resizes()).toEqual([size]);
-    show(row({ status: "spawning", process_running: false }));
+    show(starting);
+    expect(resizes()).toEqual([size]);
+    show(row({ status: "running", process_running: false }));
     expect(resizes()).toEqual([size, size]);
     show(row({ status: "running", process_running: true }));
     expect(resizes()).toEqual([size, size, size]);
@@ -193,6 +207,7 @@ describe("mobile terminal of an agent without a process", () => {
     ["the desktop", row({ status: "lost", process_running: false }), [provider], `${NOT_RUNNING} Start it on the desktop.`],
     ["the desktop when the phone knows no harness", ended, [], `${NOT_RUNNING} Start it on the desktop.`],
     ["nothing before the harnesses are known", ended, undefined, NOT_RUNNING],
+    ["nothing while the agent starts", starting, [provider], NOT_RUNNING_YET],
   ])("names %s as the way on", async (_way, node, providers, text) => {
     await open(node, providers);
     expect(notices()).toEqual([text]);

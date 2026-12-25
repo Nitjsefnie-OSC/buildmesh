@@ -16,6 +16,7 @@ const running = {
   id: 7, mesh_id: 1, name: "node-7", path: "/repo", branch: "main", provider: "claude",
   status: "running", cli_session_id: "sess-1", created_at: "2026-06-11T00:00:00Z", process_running: true,
 } as AgentNode;
+const resumed = { ...running, status: "spawning", process_running: false } as AgentNode;
 const ended = { ...running, status: "idle", process_running: false } as AgentNode;
 const provider = { id: "claude", harness_id: "claude", label: "Claude Code" } as Provider;
 const exit = {
@@ -28,8 +29,10 @@ vi.mock("../../src/mobile/screens/NodeList", () => ({
     createElement("button", { "data-testid": "open-node", onClick: () => props.onOpenNode(running) }),
 }));
 vi.mock("../../src/mobile/screens/NodeOverview", () => ({
-  default: (props: { onTerminal: () => void }) =>
-    createElement("button", { "data-testid": "open-terminal", onClick: props.onTerminal }),
+  default: (props: { onTerminal: (node: AgentNode) => void }) => [running, resumed].map((node) =>
+    createElement("button", {
+      key: node.status, "data-testid": `open-terminal-${node.status}`, onClick: () => props.onTerminal(node),
+    })),
 }));
 vi.mock("../../src/mobile/screens/TerminalScreen", () => ({
   default: (props: NonNullable<typeof terminal.props>) => {
@@ -47,11 +50,11 @@ const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve
 let nodes: () => Promise<Response>;
 const rows = (...list: AgentNode[]) => () => Promise.resolve(new Response(JSON.stringify(list)));
 
-async function openTerminal() {
+async function openTerminal(node = running) {
   render(<App />);
   await screen.findByTestId("open-node");
   await act(async () => screen.getByTestId("open-node").click());
-  await act(async () => screen.getByTestId("open-terminal").click());
+  await act(async () => screen.getByTestId(`open-terminal-${node.status}`).click());
   await screen.findByTestId("terminal");
 }
 
@@ -91,6 +94,12 @@ describe("the Agent Node row of an open mobile terminal", () => {
     await poll();
     await settle();
     expect(terminal.props?.node).toMatchObject({ status: "idle", process_running: false });
+  });
+
+  it("opens with the row of the detail screen", async () => {
+    nodes = () => new Promise(() => {});
+    await openTerminal(resumed);
+    expect(terminal.props?.node.status).toBe("spawning");
   });
 
   it("hands over the harnesses once the agent has ended", async () => {

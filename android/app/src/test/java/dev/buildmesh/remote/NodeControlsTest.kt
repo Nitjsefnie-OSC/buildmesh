@@ -95,16 +95,27 @@ class NodeControlsTest {
             assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending)))
             assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending).withProcess(true)))
         }
-        for (status in listOf("idle", "suspended", "error", "lost")) {
+        for (status in listOf("idle", "suspended", "error", "lost", "pending", "spawning")) {
             assertFalse(status, terminalTakesInput(true, node("claude", status).withProcess(false)))
         }
     }
 
+    @Test fun theNoticeSaysThatAStartingAgentIsNotRunningYet() {
+        fun text(status: String, session: String?, rows: List<JsonObject> = providers, loaded: Boolean = true) =
+            noProcessText(node("claude", status, session).withProcess(false), rows, loaded)
+        assertEquals("This agent's process is not running.", text("idle", "session-1"))
+        assertEquals("This agent's process is not running.", text("idle", "session-1", emptyList(), loaded = false))
+        assertEquals("This agent's process is not running. Start it on the desktop.", text("lost", "session-1"))
+        for (status in listOf("pending", "spawning")) for (loaded in listOf(true, false)) {
+            assertEquals(status, "This agent's process is not running yet.", text(status, "session-1", loaded = loaded))
+        }
+    }
+
     @Test fun theTerminalTakesInputWhereTheProcessIsNotKnownToBeGone() {
-        for (status in listOf("pending", "spawning", "running", "ready", "awaiting_input")) {
+        for (status in listOf("running", "ready", "awaiting_input")) {
             assertTrue(status, terminalTakesInput(true, node("claude", status).withProcess(false)))
         }
-        for (status in listOf("idle", "suspended", "error", "lost")) {
+        for (status in listOf("idle", "suspended", "error", "lost", "pending", "spawning")) {
             assertTrue(status, terminalTakesInput(true, node("claude", status)))
             assertTrue(status, terminalTakesInput(true, node("claude", status).withProcess(true)))
         }

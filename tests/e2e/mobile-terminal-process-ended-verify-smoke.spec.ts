@@ -9,6 +9,7 @@ const wire = (name: string) => JSON.parse(readFileSync(
 ));
 const agent = { ...wire('nodes')[0], cli_session_id: 'session-1' };
 const running = { ...agent, status: 'ready', process_running: true };
+const starting = { ...agent, status: 'spawning', process_running: false };
 const ended = { ...agent, status: 'idle', process_running: false };
 const exit = {
   type: 'agent-lifecycle', session_id: agent.id, provider: null, kind: 'session_exited', status: 'idle',
@@ -38,6 +39,7 @@ test('the terminal of an ended agent keeps the composed text and sends it after 
   let row = running;
   let events: WebSocketRoute | undefined;
   let terminals = 0;
+  let finishStart = () => {};
   const frames: string[] = [];
   const typed = () => frames.filter(frame => !frame.startsWith('{"type":"resize"'));
   const sizes = () => frames.filter(frame => frame.startsWith('{"type":"resize"'));
@@ -48,7 +50,7 @@ test('the terminal of an ended agent keeps the composed text and sends it after 
     socket.onMessage(message => { frames.push(String(message)); });
     socket.send('Ready for your next task.\r\n> ');
   });
-  await page.route(url => url.pathname.startsWith('/api/'), route => {
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const { pathname } = new URL(route.request().url());
     switch (pathname) {
       case '/api/session': return route.fulfill({ status: 204 });
@@ -57,7 +59,9 @@ test('the terminal of an ended agent keeps the composed text and sends it after 
       case '/api/providers': return route.fulfill({ json: wire('providers') });
       case '/api/nodes': return route.fulfill({ json: [row] });
       case `/api/nodes/${agent.id}/restart`:
-        row = { ...agent, status: 'spawning', process_running: true };
+        row = starting;
+        await new Promise<void>(resolve => { finishStart = resolve; });
+        row = { ...starting, process_running: true };
         return route.fulfill({ json: row });
       default: return route.fulfill({ json: [] });
     }
@@ -97,6 +101,12 @@ test('the terminal of an ended agent keeps the composed text and sends it after 
   await expect(text).toHaveValue(TEXT);
   const sent = sizes().length;
   await inSheet.getByRole('button', { name: 'Resume agent' }).click();
+  await expect(notice).toHaveText(Array(2).fill("This agent's process is not running yet."));
+  await expect(page.getByTestId('terminal-compose-send')).toBeDisabled();
+  await expect(text).toHaveValue(TEXT);
+  await expectNothingCutOff(inSheet);
+  expect(typed()).toEqual([]);
+  finishStart();
   await expect(notice).toHaveCount(0);
   await expect.poll(() => sizes().length, 'the new process gets the size').toBeGreaterThan(sent);
   await page.getByTestId('terminal-compose-send').click();

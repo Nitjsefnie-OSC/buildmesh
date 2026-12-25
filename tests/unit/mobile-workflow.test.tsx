@@ -653,6 +653,22 @@ describe("mobile work details", () => {
     expect(box.placeholder).toBe("Resume the agent to reply");
   });
 
+  it("opens the terminal with the row that Resume answered with", async () => {
+    const onTerminal = vi.fn();
+    const ended = { ...node, cli_session_id: "sess-1", process_running: false } as AgentNode;
+    const resumed = { ...ended, status: "spawning", process_running: true };
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(response(
+      url === "/api/nodes" ? [ended] : url === "/api/providers" ? [provider] : url === "/api/nodes/7/restart" ? resumed
+        : url.includes('/pulls') ? emptyPulls : [],
+    ))));
+    render(<NodeOverview node={ended} visitId={1} onBack={vi.fn()} onTerminal={onTerminal}
+      onChanges={vi.fn()} onAuthFailed={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume agent" }));
+    await screen.findByText("Resume requested.");
+    fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+    expect(onTerminal.mock.calls[0]?.[0]).toEqual(resumed);
+  });
+
   it("does not name a control for an ended agent that has disappeared", async () => {
     const { box, fetcher } = showReplyBox(endedNode(cleanExit, { cli_session_id: "sess-1" }), [provider]);
     fetcher.mockImplementation(() => Promise.resolve(response([])));
