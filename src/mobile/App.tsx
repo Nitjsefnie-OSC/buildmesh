@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import "./styles.css";
-import { AgentNode, Mesh, clearStoredToken, restoreSession } from "./api";
+import { AgentNode, Mesh, Provider, clearStoredToken, listProviders, restoreSession } from "./api";
 import {
   launchVisitIsCurrent,
   type LaunchVisit,
@@ -16,6 +16,8 @@ import Connect from "./screens/Connect";
 import NodeList, { type HomeView } from "./screens/NodeList";
 import NodeOverview from "./screens/NodeOverview";
 import PullRequestsScreen from './screens/PullRequests';
+import { terminalHasNoProcess } from "./nodeControls";
+import { useLiveNode } from "./useLiveNode";
 import { useBrowserAttentionNotifications } from "./useBrowserAttentionNotifications";
 import { ScreenLoading } from "./ui";
 import { textSize } from "./textSize";
@@ -32,6 +34,37 @@ const IssuesScreen = lazy(() => import("./screens/IssuesScreen"));
 const UsageScreen = lazy(() => import("./screens/UsageScreen"));
 const SettingsScreen = lazy(() => import("./screens/SettingsScreen"));
 const JumpScreen = lazy(() => import("./screens/JumpScreen"));
+
+function LiveTerminal({
+  node: initial,
+  onBack,
+  onOpenChanges,
+  onAuthFailed,
+}: {
+  node: AgentNode;
+  onBack: () => void;
+  onOpenChanges: () => void;
+  onAuthFailed: () => void;
+}) {
+  const { node, replaceNode } = useLiveNode(initial, onAuthFailed);
+  const [providers, setProviders] = useState<Provider[]>();
+  useEffect(() => {
+    if (providers || !terminalHasNoProcess(node)) return;
+    listProviders()
+      .then((rows) => { if (Array.isArray(rows)) setProviders(rows); })
+      .catch(() => undefined);
+  }, [node, providers]);
+  return (
+    <TerminalScreen
+      node={node}
+      providers={providers}
+      onNodeChange={replaceNode}
+      onBack={onBack}
+      onOpenChanges={onOpenChanges}
+      onAuthFailed={onAuthFailed}
+    />
+  );
+}
 
 type WorkState = {
   visitId: number;
@@ -563,7 +596,8 @@ export default function App() {
             />
           }
         >
-          <TerminalScreen
+          <LiveTerminal
+            key={screen.node.id}
             node={screen.node}
             onBack={goBack}
             onAuthFailed={handleAuthFailedForActiveScreen}

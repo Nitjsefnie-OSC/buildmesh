@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { AgentNode, isAuthError, isRateLimited, terminalWsUrl } from "../api";
+import { AgentNode, Provider, isAuthError, isRateLimited, restartNode, terminalWsUrl } from "../api";
 import { attachTouchPan } from "../../components/Terminal/attachTouchPan";
 import { attachMobileTerminalLinks } from "../../components/Terminal/attachMobileTerminalLinks";
 import { QUICK_KEYS } from "./quickKeys";
 import { nodeIdentity } from "../../lib/nodeIdentity";
 import { AppBar, Sheet } from "../ui";
+import { ProcessEndedNotice } from "../components/ProcessEndedNotice";
+import { terminalHasNoProcess } from "../nodeControls";
 import { loadUnicode11Widths } from "../../components/Terminal/loadUnicode11Widths";
 import { terminalThemeFor } from "../../components/Terminal/terminalConfig";
 import { TerminalWriter } from "../../components/Terminal/TerminalWriter";
@@ -36,8 +38,16 @@ const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 const SWIPE_DISMISS_PX = 72;
 const SWIPE_DISMISS_OPACITY_FLOOR = 0.4;
 
+function sendSize(ws: WebSocket | null, term: XTerm | null) {
+  if (ws?.readyState === WebSocket.OPEN && term) {
+    ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+  }
+}
+
 type Props = {
   node: AgentNode;
+  providers?: Provider[];
+  onNodeChange?: (node: AgentNode) => void;
   onBack: () => void;
   onOpenChanges?: () => void;
   /// Called when the WS ticket mint fails auth (cookie gone/expired) — bounces
@@ -47,6 +57,8 @@ type Props = {
 
 export default function TerminalScreen({
   node,
+  providers,
+  onNodeChange,
   onBack,
   onOpenChanges,
   onAuthFailed,
@@ -77,6 +89,12 @@ export default function TerminalScreen({
   const [copied, setCopied] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeDraft, setComposeDraft] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const noProcess = terminalHasNoProcess(node);
+  const noProcessRef = useRef(noProcess);
+  noProcessRef.current = noProcess;
+  const processRunning = node.process_running === true;
 
   // Touch anchor + wrapper element for the app bar swipe-down dismiss
   // (issue #1377, post-review). The wrapper element receives a CSS custom
@@ -153,6 +171,7 @@ export default function TerminalScreen({
   };
 
   function sendToPty(data: string): boolean {
+    if (noProcessRef.current) return false;
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(data);
@@ -414,12 +433,7 @@ export default function TerminalScreen({
       term.options.theme = terminalThemeFor(effectiveDisplayTheme());
     });
 
-    term.onResize(({ cols, rows }) => {
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "resize", cols, rows }));
-      }
-    });
+    term.onResize(() => sendSize(wsRef.current, term));
 
     // Refit whenever the host box changes — covers rotation, the soft
     // keyboard shrinking --app-height, and the reconnect banner appearing.
@@ -477,6 +491,27 @@ export default function TerminalScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the mobile SPA owns the per-mount terminal lifecycle (no TerminalManager singleton here). The effect re-keys only on `node.id`; re-running on every ref / store mutation would tear down and re-open the websocket for nothing.
   }, [node.id]);
+
+  useEffect(() => {
+    if (noProcess) return;
+    setStartError("");
+    sendSize(wsRef.current, termRef.current);
+  }, [noProcess, processRunning]);
+
+  async function startAgent() {
+    if (starting) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      onNodeChange?.(await restartNode(node.id));
+    } catch (e) {
+      if (closedByUserRef.current) return;
+      if (isAuthError(e)) handleAuthFailure();
+      else setStartError((e as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }
 
   function handleAuthFailure() {
     if (authFailedRef.current) return;
@@ -580,10 +615,7 @@ export default function TerminalScreen({
       reconnectAttemptRef.current = 0;
       setReconnectIn(null);
       setRateLimited(false);
-      const term = termRef.current;
-      if (term) {
-        ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-      }
+      sendSize(ws, termRef.current);
     };
 
     ws.onmessage = (event) => {
@@ -698,6 +730,15 @@ export default function TerminalScreen({
   }
 
   const identity = nodeIdentity(node);
+  const processNotice = noProcess && (
+    <ProcessEndedNotice
+      node={node}
+      providers={providers}
+      starting={starting}
+      error={startError}
+      onStart={() => void startAgent()}
+    />
+  );
 
   return (
     <div data-testid="terminal-screen" className="screen">
@@ -778,6 +819,7 @@ export default function TerminalScreen({
           </button>
         </div>
       )}
+      {processNotice}
 
       <div
         style={{
@@ -884,11 +926,13 @@ export default function TerminalScreen({
             autoCapitalize="sentences"
             rows={5}
           />
+          {processNotice}
           <div className="input-row">
             <button
               type="button"
               className="chip-btn"
               data-testid="terminal-compose-insert"
+              disabled={noProcess}
               onClick={() => insertCompose(false)}
             >
               Insert
@@ -897,6 +941,7 @@ export default function TerminalScreen({
               type="button"
               className="btn-primary"
               data-testid="terminal-compose-send"
+              disabled={noProcess}
               onClick={() => insertCompose(true)}
             >
               Send

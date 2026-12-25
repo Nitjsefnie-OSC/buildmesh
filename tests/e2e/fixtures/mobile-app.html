@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      const [{ default: React }, { createRoot }, { default: App }, { applyDisplayPreferences }] = await Promise.all([
+        import('react'), import('react-dom/client'),
+        import('/src/mobile/App.tsx'), import('/src/mobile/displayPreferences.ts'),
+      ]);
+      applyDisplayPreferences();
+      createRoot(document.getElementById('root')).render(React.createElement(App));
+    </script>
+  </body>
+</html>

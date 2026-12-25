@@ -31,15 +31,21 @@ export function supportsResumeForNode(
   return providerForNode(node, providers)?.capabilities?.supports_resume === true;
 }
 
-export function processHasEnded(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
-  return (
-    node.status === "idle" &&
+type ProcessState = Pick<AgentNode, "status" | "lifecycle" | "process_running">;
+
+export function processHasEnded(node: ProcessState): boolean {
+  const reportedEnd =
     node.lifecycle?.status === "idle" &&
-    (node.lifecycle.kind === "session_exited" || node.lifecycle.kind === "process_idle")
-  );
+    (node.lifecycle.kind === "session_exited" || node.lifecycle.kind === "process_idle");
+  return node.status === "idle" && (node.process_running === false || reportedEnd);
 }
 
-export function acceptsReply(node: Pick<AgentNode, "status" | "lifecycle">): boolean {
+export function terminalHasNoProcess(node: ProcessState): boolean {
+  const stopped = node.status === "suspended" || node.status === "error" || node.status === "lost";
+  return processHasEnded(node) || (stopped && node.process_running === false);
+}
+
+export function acceptsReply(node: ProcessState): boolean {
   return (
     (node.status === "ready" || node.status === "idle" || node.status === "awaiting_input") &&
     !processHasEnded(node)
