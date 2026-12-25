@@ -1,16 +1,16 @@
 import type { AgentNode, Provider } from "../api";
-import { canRestartNode, canResumeNode } from "../nodeControls";
+import { canRestartNode, canResumeNode, isStarting } from "../nodeControls";
 
 export function NoProcessNotice({
   node,
   providers,
-  starting,
+  busy,
   error,
   onStart,
 }: {
   node: AgentNode;
   providers?: Provider[];
-  starting: boolean;
+  busy: boolean;
   error: string;
   onStart: () => void;
 }) {
@@ -19,15 +19,17 @@ export function NoProcessNotice({
     : canRestartNode(node, providers)
       ? "Restart agent"
       : undefined;
+  const text = isStarting(node)
+    ? "This agent's process is not running yet."
+    : `This agent's process is not running.${providers && !control ? " Start it on the desktop." : ""}`;
   return (
     <>
       <div data-testid="no-process-notice" className="banner warn">
         <span role="status" style={{ flex: 1 }}>
-          This agent's process is not running.
-          {providers && !control && " Start it on the desktop."}
+          {text}
         </span>
         {control && (
-          <button type="button" className="chip-btn" disabled={starting} onClick={onStart}>
+          <button type="button" className="chip-btn" disabled={busy} onClick={onStart}>
             {control}
           </button>
         )}

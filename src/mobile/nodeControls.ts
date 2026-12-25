@@ -40,9 +40,13 @@ export function processHasEnded(node: ProcessState): boolean {
   return node.status === "idle" && (node.process_running === false || reportedEnd);
 }
 
+export function isStarting(node: Pick<AgentNode, "status">): boolean {
+  return node.status === "pending" || node.status === "spawning";
+}
+
 export function terminalHasNoProcess(node: ProcessState): boolean {
   const stopped = node.status === "suspended" || node.status === "error" || node.status === "lost";
-  return processHasEnded(node) || (stopped && node.process_running === false);
+  return processHasEnded(node) || ((stopped || isStarting(node)) && node.process_running === false);
 }
 
 export function acceptsReply(node: ProcessState): boolean {

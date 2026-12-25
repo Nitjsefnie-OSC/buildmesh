@@ -734,7 +734,7 @@ export default function TerminalScreen({
     <NoProcessNotice
       node={node}
       providers={providers}
-      starting={starting}
+      busy={starting}
       error={startError}
       onStart={() => void startAgent()}
     />

@@ -16,7 +16,7 @@ import Connect from "./screens/Connect";
 import NodeList, { type HomeView } from "./screens/NodeList";
 import NodeOverview from "./screens/NodeOverview";
 import PullRequestsScreen from './screens/PullRequests';
-import { terminalHasNoProcess } from "./nodeControls";
+import { isStarting, terminalHasNoProcess } from "./nodeControls";
 import { useLiveNode } from "./useLiveNode";
 import { useBrowserAttentionNotifications } from "./useBrowserAttentionNotifications";
 import { ScreenLoading } from "./ui";
@@ -49,7 +49,7 @@ function LiveTerminal({
   const { node, replaceNode } = useLiveNode(initial, onAuthFailed);
   const [providers, setProviders] = useState<Provider[]>();
   useEffect(() => {
-    if (providers || !terminalHasNoProcess(node)) return;
+    if (providers || isStarting(node) || !terminalHasNoProcess(node)) return;
     listProviders()
       .then((rows) => { if (Array.isArray(rows)) setProviders(rows); })
       .catch(() => undefined);
