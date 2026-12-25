@@ -72,6 +72,47 @@ class NodeControlsTest {
         )
     }
 
+    private fun JsonObject.withProcess(running: Boolean) = JsonObject(this + ("process_running" to JsonPrimitive(running)))
+
+    @Test fun anIdleAgentWithoutAProcessTakesNoReplyAndNamesTheWayOn() {
+        fun ended(provider: String, session: String?) = node(provider, "idle", session).withProcess(false)
+        for (session in listOf("session-1", null)) assertFalse(acceptsReply(ended("claude", session)))
+        assertEquals("Resume the agent to reply", replyUnavailableText(ended("claude", "session-1"), providers))
+        assertEquals("Restart the agent to reply", replyUnavailableText(ended("claude", null), providers))
+        assertEquals("Start it on the desktop", replyUnavailableText(ended("terminal", null), providers))
+        val stillReported = node("claude", "idle", lifecycle = lifecycle("signal_unavailable")).withProcess(false)
+        assertFalse(acceptsReply(stillReported))
+    }
+
+    @Test fun theReplyBoxReadsTheProcessAndTheStatusTogether() {
+        for (status in listOf("ready", "awaiting_input")) assertTrue(status, acceptsReply(node("claude", status).withProcess(false)))
+        assertTrue(acceptsReply(node("claude", "idle").withProcess(true)))
+        for (ending in endings) assertFalse("$ending", acceptsReply(node("claude", "idle", lifecycle = ending).withProcess(true)))
+    }
+
+    @Test fun theTerminalTakesNoInputWithoutAProcess() {
+        for (ending in endings) {
+            assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending)))
+            assertFalse("$ending", terminalTakesInput(true, node("claude", "idle", lifecycle = ending).withProcess(true)))
+        }
+        for (status in listOf("idle", "suspended", "error", "lost")) {
+            assertFalse(status, terminalTakesInput(true, node("claude", status).withProcess(false)))
+        }
+    }
+
+    @Test fun theTerminalTakesInputWhereTheProcessIsNotKnownToBeGone() {
+        for (status in listOf("pending", "spawning", "running", "ready", "awaiting_input")) {
+            assertTrue(status, terminalTakesInput(true, node("claude", status).withProcess(false)))
+        }
+        for (status in listOf("idle", "suspended", "error", "lost")) {
+            assertTrue(status, terminalTakesInput(true, node("claude", status)))
+            assertTrue(status, terminalTakesInput(true, node("claude", status).withProcess(true)))
+        }
+        assertTrue(terminalTakesInput(true, null))
+        assertFalse(terminalTakesInput(false, null))
+        assertFalse(terminalTakesInput(false, node("claude", "ready").withProcess(true)))
+    }
+
     @Test fun anIdleAgentIsOfferedResumeOrRestartButNeverBoth() {
         for (ending in endings + null) {
             val captured = node("claude", "idle", "session-1", lifecycle = ending)

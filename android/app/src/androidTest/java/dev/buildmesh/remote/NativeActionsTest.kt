@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -280,6 +282,56 @@ class NativeActionsTest {
             compose.onNodeWithText("Resume agent").performScrollTo().performClick()
             compose.waitUntil(10000) { vm.state.value.notice == "Resume requested." && !vm.state.value.busy }
             compose.onNodeWithText("Available when Ready").assertIsDisplayed()
+            assertEquals(1, requests.count { it.path == "/api/nodes/9/restart" })
+        }
+    }
+
+    @Test fun theTerminalOfAnEndedAgentKeepsTheComposedTextUntilTheAgentIsResumed() {
+        fun row(status: String, running: Boolean) = JsonObject(MobileWireFixtures.obj("agent_node") + mapOf(
+            "id" to JsonPrimitive(9),
+            "provider" to JsonPrimitive("claude"),
+            "cli_session_id" to JsonPrimitive("session-9"),
+            "status" to JsonPrimitive(status),
+            "process_running" to JsonPrimitive(running),
+        ))
+        val frames = ConcurrentLinkedQueue<String>()
+        fun resizes() = frames.count { it.startsWith("{") }
+        withDesktop({ request ->
+            when (request.path) {
+                "/api/meshes" -> MockResponse().setBody(MobileWireFixtures.raw("meshes"))
+                "/api/nodes" -> MockResponse().setBody(JsonArray(listOf(row("ready", true))).toString())
+                "/api/providers" -> MockResponse().setBody(MobileWireFixtures.raw("providers"))
+                "/api/ws-ticket" -> MockResponse().setBody("""{"ticket":"ended-terminal"}""")
+                "/api/nodes/9/restart" -> MockResponse().setBody(row("spawning", true).toString())
+                else -> if (request.path.orEmpty().startsWith("/ws/terminal/")) MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) { frames.add(text) }
+                }) else MockResponse().setResponseCode(404)
+            }
+        }) { vm, requests ->
+            compose.runOnUiThread { vm.resume() }
+            compose.waitUntil(10000) { vm.state.value.providers.isNotEmpty() && vm.state.value.loaded }
+            compose.runOnUiThread { vm.pause() }
+            compose.setContent { BuildmeshTheme { TerminalPane(vm.api!!, 9, vm) } }
+            compose.waitUntil(10000) { runCatching { compose.onNodeWithText("Compose").assertIsEnabled() }.isSuccess }
+            compose.onNodeWithText("Compose").performClick()
+            compose.onNodeWithText("Message to the agent").performTextInput("Run the tests")
+
+            compose.runOnUiThread { vm.acceptNode(row("idle", false)) }
+            compose.waitUntil(10000) {
+                compose.onAllNodesWithText("This agent's process is not running.").fetchSemanticsNodes().size == 2
+            }
+            compose.onNodeWithText("Insert").assertIsNotEnabled()
+            compose.onNodeWithText("Send").assertIsNotEnabled()
+            compose.onNodeWithText("Run the tests").assertExists()
+
+            compose.waitUntil(10000) { resizes() > 0 }
+            val before = resizes()
+            compose.onAllNodesWithText("Resume agent").onLast().performClick()
+            compose.waitUntil(10000) { vm.state.value.notice == "Resume requested." && !vm.state.value.busy }
+            compose.onAllNodesWithText("This agent's process is not running.").assertCountEquals(0)
+            compose.waitUntil(10000) { resizes() > before }
+            compose.onNodeWithText("Send").assertIsEnabled().performClick()
+            compose.waitUntil(10000) { frames.any { it.contains("Run the tests") } }
             assertEquals(1, requests.count { it.path == "/api/nodes/9/restart" })
         }
     }
