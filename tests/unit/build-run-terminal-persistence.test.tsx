@@ -719,6 +719,19 @@ describe('BuildRunTerminalRegistry — persistence across remount (issue: build-
       expect(inst?.lifecycle).toBe('idle');
     });
 
+    it('is idle again for subscribers when a relaunch is rejected', async () => {
+      answers = [() => Promise.resolve(null), () => Promise.reject('Spawn the agent first')];
+      const inst = (await attachBuild())!;
+      expect(inst.commandMissing).toBe(true);
+      const notified: unknown[] = [];
+      watch(() => notified.push(inst.lifecycle));
+
+      await buildRunTerminalManager.relaunch(NODE, 'build', true);
+
+      expect(notified).toEqual(['idle']);
+      expect(inst.commandMissing).toBe(false);
+    });
+
     it('tells no subscriber about a missing command after a dispose', async () => {
       const launch = pendingAnswer();
       const attached = attachBuild();
@@ -761,6 +774,7 @@ describe('BuildRunTerminalRegistry — persistence across remount (issue: build-
       expect(later).not.toContain('idle');
       expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'close_build_run')).toHaveLength(closed);
       expect(notify).not.toHaveBeenCalled();
+      expect(inst.commandMissing).toBe(true);
     });
   });
 });
