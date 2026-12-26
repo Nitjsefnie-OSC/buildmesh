@@ -46,7 +46,7 @@ pub mod warm;
 use std::time::Duration;
 
 use git2::{Oid, Reference, Repository};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::env::to_host_path;
@@ -125,6 +125,13 @@ pub struct WorktreeCloseSafety {
     pub has_uncommitted: bool,
     pub has_unpushed: bool,
     pub is_detached: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export, export_to = "WorktreeDeleteRequest.ts")]
+pub struct WorktreeDeleteRequest {
+    pub path: String,
+    pub deleted_branches: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

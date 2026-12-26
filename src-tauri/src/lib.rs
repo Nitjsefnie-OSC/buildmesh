@@ -613,6 +613,7 @@ pub fn run() {
             commands::prune::delete_branches,
             commands::prune::delete_worktrees,
             commands::prune::get_worktree_delete_checks,
+            commands::prune::get_changed_worktrees,
             commands::prune::prune_remote_tracking,
             // File watcher (renamed from `watch_session` / `unwatch_session` in issue #490)
             commands::file_watcher::watch_agent_node,
