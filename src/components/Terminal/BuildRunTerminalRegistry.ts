@@ -332,8 +332,13 @@ export class BuildRunTerminalRegistry {
     // the replacement process or miss the late-created original.
     try {
       const backendGeneration = await api.buildRun(inst.sessionId, inst.mode);
-      this.setCommandMissing(inst, backendGeneration === null);
-      if (backendGeneration === null) return;
+      if (backendGeneration === null) {
+        if (!inst.disposed && this.instances.get(key) === inst) {
+          inst.lifecycle = 'idle';
+          this.setCommandMissing(inst, true);
+        }
+        return;
+      }
       if (typeof backendGeneration !== 'number' || !Number.isFinite(backendGeneration)) {
         throw new Error(`build_run returned an invalid generation: ${String(backendGeneration)}`);
       }
@@ -348,6 +353,7 @@ export class BuildRunTerminalRegistry {
       } else {
         inst.ptyAlive = true;
         inst.lifecycle = 'ready';
+        this.setCommandMissing(inst, false);
         const pendingExit = inst.pendingExitGeneration;
         inst.pendingExitGeneration = null;
         if (pendingExit !== null && pendingExit === backendGeneration) {
@@ -355,8 +361,9 @@ export class BuildRunTerminalRegistry {
         }
       }
     } catch (err) {
-      this.setCommandMissing(inst, false);
       if (!inst.disposed && this.instances.get(key) === inst) {
+        inst.lifecycle = 'idle';
+        this.setCommandMissing(inst, false);
         inst.term.write(`\r\nError: ${String(err)}\r\n`);
       }
     }
