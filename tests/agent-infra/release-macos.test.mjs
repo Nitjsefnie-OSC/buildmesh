@@ -166,7 +166,7 @@ test('no check on a pull request, a push or a release tag waits for a macOS runn
   assert.doesNotMatch(config, /macos-(?:latest|\d+)/);
   const users = readdirSync(new URL('../../.github/workflows/', import.meta.url))
     .filter((name) => /^\s*(?!#).*\bmacos-(?:latest|\d+)/m.test(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8')));
-  assert.deepEqual(users.filter((name) => name !== 'tmp-dmg-experiment.yml').sort(), ['build.yml', 'release.yml']);
+  assert.deepEqual(users.sort(), ['build.yml', 'release.yml']);
   for (const [, jobId] of buildWorkflow.slice(buildWorkflow.indexOf('\njobs:')).matchAll(/\n {2}([a-z][\w-]*):\n/g)) {
     const job = workflowJob(buildWorkflow, jobId);
     if (!/macos-(?:latest|\d+)/.test(job)) continue;
