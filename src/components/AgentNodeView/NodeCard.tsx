@@ -8,6 +8,7 @@ import { activityRootId, activityStatus, indexAgentNodes } from '../../lib/nodeA
 import { resolveCircuitOutcome } from '../../lib/circuitNodePresentation';
 import { useNodeActivityStore, type UtilityMode } from '../../stores/nodeActivityStore';
 import { isPageNode, useBrowserStore, type BrowserTab } from '../../stores/browserStore';
+import type { ProjectSettingsView } from '../../stores/uiStore';
 import { closeBrowserTab, openBrowserTab } from '../../lib/browserTabs';
 import { AgentTerminal } from '../Terminal/Terminal';
 import { GridNodeHeader } from './GridNodeHeader';
@@ -227,6 +228,12 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
     closeUtility(nodeId, id);
   };
 
+  const openProjectSettings = (projectSettingsView: ProjectSettingsView, utility?: boolean) => {
+    const meshes = useMeshStore.getState();
+    if (meshes.selectedMeshId !== null && meshes.selectedMeshId !== node.mesh_id) meshes.selectMesh(node.mesh_id);
+    focusNode(node.id, { projectSettingsView, utility });
+  };
+
   const needsAttention = members.some(n => n.status === 'awaiting_input');
   const borderClass = cardActive
     ? 'border border-accent-cyan'
@@ -257,6 +264,7 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
         onBuildRun={(id, mode) => {
           setKeyboardSelection(null);
           onActivate(id, true, mode, true);
+          void buildRunTerminalManager.relaunch(id, mode, node.use_worktree);
         }}
         onOpenBrowser={openBrowserTab}
         dragHandleProps={draggable ? { ...listeners, ...attributes } : undefined}
@@ -287,11 +295,7 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
       )}
       {pendingSetupChanges > 0 && (
         <MeshSetupProposalBanner changes={pendingSetupChanges}
-          onReview={() => {
-            const meshes = useMeshStore.getState();
-            if (meshes.selectedMeshId !== null && meshes.selectedMeshId !== node.mesh_id) meshes.selectMesh(node.mesh_id);
-            focusNode(node.id, { projectSettingsView: 'general' });
-          }} />
+          onReview={() => openProjectSettings('general')} />
       )}
       <div role={hasTabs ? 'tabpanel' : undefined} id={`activity-panel-${nodeId}`}
         aria-labelledby={hasTabs ? (showingOverview ? `activity-${nodeId}-overview` : `activity-${nodeId}-${showingUtility ? 'utility' : showingBrowser ? 'browser' : 'agent'}-${selectedId}`) : undefined}
@@ -312,7 +316,8 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
           <Suspense fallback={<span className="p-2 text-text-muted">Loading terminal…</span>}>
             <BuildRunTerminal key={`${node.id}-${selectedUtilityMode}`} sessionId={node.id}
               mode={selectedUtilityMode} useWorktree={node.use_worktree} focusOnAttach={focusOnAttach}
-              focusRequest={focusRequest?.sequence ?? 0} focusRequestTarget={focusRequest?.target ?? null} terminalVisible={terminalVisible} />
+              focusRequest={focusRequest?.sequence ?? 0} focusRequestTarget={focusRequest?.target ?? null} terminalVisible={terminalVisible}
+              onManageCommands={() => openProjectSettings('commands', true)} />
           </Suspense>
         ) : showingBrowser ? (
           <Suspense fallback={<span className="p-2 text-text-muted">Loading browser…</span>}>

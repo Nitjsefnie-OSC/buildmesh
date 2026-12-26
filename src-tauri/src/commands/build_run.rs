@@ -619,14 +619,9 @@ fn resolve_build_run_launch(
     //    `resolve_build_run_cwd` uses to choose the cwd — so the command
     //    always matches the directory the shell actually spawns in.
     let is_root = env::worktree_segment(&node).is_none();
-    let command = resolve_build_run_command(mode, is_root, &row).ok_or_else(|| {
-        match mode {
-            BuildRunMode::Run => "run command not configured".to_string(),
-            // Terminal always resolves to Some(""), so only Build reaches here.
-            _ => "build command not configured".to_string(),
-        }
-    })?;
-    let command = command.to_string();
+    let Some(command) = resolve_build_run_command(mode, is_root, &row).map(str::to_string) else {
+        return Ok(None);
+    };
 
     Ok(Some(BuildRunLaunch {
         node,

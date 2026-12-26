@@ -799,8 +799,6 @@ fn resolve_command_run_root_falls_back_to_run_command() {
     );
 }
 
-/// A mesh with no command configured at all resolves to `None` so the
-/// caller surfaces the "not configured" error.
 #[test]
 fn resolve_command_unconfigured_is_none() {
     let r = row(None, None, None, None);

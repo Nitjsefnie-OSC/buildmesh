@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import '@xterm/xterm/css/xterm.css';
 import { useAsyncEffect } from '../../hooks/useAsyncEffect';
-import { buildRunTerminalManager } from './BuildRunTerminalRegistry';
+import { buildRunTerminalManager, type BuildRunInstance } from './BuildRunTerminalRegistry';
+import { OVERLAY_PRIMARY_BTN, TerminalOverlayCard } from './TerminalOverlayCard';
 import { shouldAdoptTerminalFocus, terminalRemainsCovered, type DeferredTerminalFocus } from './terminalFocus';
 import { useNodeActivityStore } from '../../stores/nodeActivityStore';
 
@@ -13,6 +14,7 @@ interface BuildRunTerminalProps {
   focusRequest?: number;
   focusRequestTarget?: Element | null;
   terminalVisible?: boolean;
+  onManageCommands?: () => void;
 }
 
 /**
@@ -32,7 +34,7 @@ interface BuildRunTerminalProps {
  * the effect runs `attach`, and the same xterm + scrollback is re-parented
  * into the new container without respawning the PTY.
  */
-export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true, focusOnAttach = true, focusRequest = 0, focusRequestTarget, terminalVisible = true }: BuildRunTerminalProps) {
+export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true, focusOnAttach = true, focusRequest = 0, focusRequestTarget, terminalVisible = true, onManageCommands }: BuildRunTerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const focusOnAttachRef = useRef(focusOnAttach);
   focusOnAttachRef.current = focusOnAttach;
@@ -40,6 +42,19 @@ export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true
   terminalVisibleRef.current = terminalVisible;
 
   const deferredFocus = useRef<DeferredTerminalFocus | null>(null);
+  const manageButtonRef = useRef<HTMLButtonElement>(null);
+  const commandMissing = useSyncExternalStore(buildRunTerminalManager.subscribe,
+    () => buildRunTerminalManager.getInstance(sessionId, mode, useWorktree)?.commandMissing ?? false);
+  const shownCommandMissing = useRef(commandMissing);
+  const focusPanel = (instance: BuildRunInstance) => (manageButtonRef.current ?? instance.term).focus();
+
+  useLayoutEffect(() => {
+    if (shownCommandMissing.current === commandMissing) return;
+    shownCommandMissing.current = commandMissing;
+    const inst = buildRunTerminalManager.getInstance(sessionId, mode, useWorktree);
+    if (inst && containerRef.current && terminalVisible && !terminalRemainsCovered()
+      && shouldAdoptTerminalFocus(containerRef.current, null)) focusPanel(inst);
+  }, [commandMissing, sessionId, mode, useWorktree, terminalVisible]);
 
   useEffect(() => {
     buildRunTerminalManager.setOutputForeground(sessionId, mode, useWorktree, terminalVisible);
@@ -55,7 +70,7 @@ export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true
     const inst = buildRunTerminalManager.getInstance(sessionId, mode, useWorktree);
     if (inst && inst.attachedContainer === containerRef.current) {
       deferredFocus.current = null;
-      inst.term.focus();
+      focusPanel(inst);
     } else {
       deferredFocus.current = { target: focusRequestTarget === undefined ? document.activeElement : focusRequestTarget };
     }
@@ -70,7 +85,7 @@ export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true
       const deferred = deferredFocus.current;
       deferredFocus.current = null;
       if (terminalVisibleRef.current && (focusOnAttachRef.current || deferred !== null) && !terminalRemainsCovered() && shouldAdoptTerminalFocus(container, deferred)) {
-        instance.term.focus();
+        focusPanel(instance);
       }
     });
     return () => {
@@ -85,6 +100,19 @@ export function BuildRunTerminal({ sessionId, mode = 'build', useWorktree = true
   }, [sessionId, mode, useWorktree]);
 
   return (
-    <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden bg-bg-overlay p-1" />
+    <>
+      <div ref={containerRef} inert={commandMissing} className="min-h-0 flex-1 overflow-hidden bg-bg-overlay p-1" />
+      {commandMissing && (
+        <TerminalOverlayCard testId="build-run-command-missing" toneClass="border-border-strong"
+          title={`No ${mode} command configured`}
+          description={`Set one in Project Settings, then choose ${mode === 'run' ? 'Run' : 'Build'} again.`}>
+          <div className="mt-4">
+            <button ref={manageButtonRef} type="button" onClick={onManageCommands} className={OVERLAY_PRIMARY_BTN}>
+              Manage commands
+            </button>
+          </div>
+        </TerminalOverlayCard>
+      )}
+    </>
   );
 }

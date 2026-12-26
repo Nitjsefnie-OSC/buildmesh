@@ -84,6 +84,7 @@ export interface BuildRunInstance {
   generation: number;
   backendGeneration: number | null;
   pendingExitGeneration: number | null;
+  commandMissing: boolean;
   /** Per-instance output writer. Same shape as TerminalRegistry's per-instance
    *  writer — we own one per build-run instance because the shared registry
    *  writer is keyed by nodeId and the namespaces collide. */
@@ -91,9 +92,6 @@ export interface BuildRunInstance {
   opened: boolean;
   attachedContainer: HTMLElement | null;
   resizeScheduler: TerminalResizeScheduler;
-  /** True when the Rust PTY is alive for this session. Set after `api.buildRun`
-   *  resolves (NOT before — see attachToDOM), cleared by `dispose` or by the
-   *  `build-run-exited-{sessionId}` sentinel when the shell exits naturally. */
   ptyAlive: boolean;
   /** Set before the instance is removed so an in-flight `buildRun` resolution
    *  can close the PTY it just created instead of reviving an unreachable
@@ -161,6 +159,12 @@ export class BuildRunTerminalRegistry {
   // title-bar zoom slider left them at their old text size. Keyed by the
   // composite instance key (strings, unlike the agent registry's node ids).
   private fontSizeManager = new FontSizeManager();
+  private subscribers = new Set<() => void>();
+
+  subscribe = (notify: () => void): (() => void) => {
+    this.subscribers.add(notify);
+    return () => { this.subscribers.delete(notify); };
+  };
 
   getInstance(sessionId: number, mode: BuildRunMode, useWorktree: boolean): BuildRunInstance | undefined {
     return this.instances.get(instanceKey(sessionId, mode, useWorktree));
@@ -280,46 +284,7 @@ export class BuildRunTerminalRegistry {
       // First open only — write the banner and spawn the PTY. On re-attach
       // (user navigated back) we skip this so the scrollback isn't cluttered
       // with a second banner, and so the existing PTY isn't overwritten.
-      inst.term.write(modeBanner(inst.mode, inst.useWorktree));
-      inst.lifecycle = 'spawning';
-      // Set ptyAlive=true ONLY after api.buildRun resolves. Setting it
-      // synchronously here races with a quick X-click: the user could
-      // click X between this line and the IPC returning, and dispose
-      // would see ptyAlive=true and fire closeBuildRun against a
-      // buildRun that's still in flight on Rust. Moving the flag flip
-      // into the success path makes the JS-side flag match the Rust-side
-      // reality.
-      // Keep the per-session attach lock held until the spawn settles. A
-      // mode switch must not start a second PTY while this one is still in
-      // flight: `close_build_run` is keyed only by session id and could close
-      // the replacement process or miss the late-created original.
-      try {
-        const backendGeneration = await api.buildRun(inst.sessionId, inst.mode);
-        if (typeof backendGeneration !== 'number' || !Number.isFinite(backendGeneration)) {
-          throw new Error(`build_run returned an invalid generation: ${String(backendGeneration)}`);
-        }
-        inst.backendGeneration = backendGeneration;
-        if (inst.disposed || this.instances.get(key) !== inst) {
-          // The session queue owns the subsequent teardown. Mark the PTY
-          // alive here so the queued disposer closes the process after this
-          // spawn resolves; a direct close would race a replacement attach.
-          inst.ptyAlive = true;
-          inst.lifecycle = 'terminating';
-          await this.finishDisposal(inst);
-        } else {
-          inst.ptyAlive = true;
-          inst.lifecycle = 'ready';
-          const pendingExit = inst.pendingExitGeneration;
-          inst.pendingExitGeneration = null;
-          if (pendingExit !== null && pendingExit === backendGeneration) {
-            this.markInstanceExited(inst);
-          }
-        }
-      } catch (err) {
-        if (!inst.disposed && this.instances.get(key) === inst) {
-          inst.term.write(`\r\nError: ${String(err)}\r\n`);
-        }
-      }
+      await this.launch(inst);
     }
 
     // Explicit close may have happened while the first spawn was pending.
@@ -348,6 +313,66 @@ export class BuildRunTerminalRegistry {
     }
 
     return inst.disposed || this.instances.get(key) !== inst ? null : inst;
+  }
+
+  private async launch(inst: BuildRunInstance): Promise<void> {
+    const key = instanceKey(inst.sessionId, inst.mode, inst.useWorktree);
+    inst.term.write(modeBanner(inst.mode, inst.useWorktree));
+    inst.lifecycle = 'spawning';
+    // Set ptyAlive=true ONLY after api.buildRun resolves. Setting it
+    // synchronously here races with a quick X-click: the user could
+    // click X between this line and the IPC returning, and dispose
+    // would see ptyAlive=true and fire closeBuildRun against a
+    // buildRun that's still in flight on Rust. Moving the flag flip
+    // into the success path makes the JS-side flag match the Rust-side
+    // reality.
+    // Keep the per-session attach lock held until the spawn settles. A
+    // mode switch must not start a second PTY while this one is still in
+    // flight: `close_build_run` is keyed only by session id and could close
+    // the replacement process or miss the late-created original.
+    try {
+      const backendGeneration = await api.buildRun(inst.sessionId, inst.mode);
+      this.setCommandMissing(inst, backendGeneration === null);
+      if (backendGeneration === null) return;
+      if (typeof backendGeneration !== 'number' || !Number.isFinite(backendGeneration)) {
+        throw new Error(`build_run returned an invalid generation: ${String(backendGeneration)}`);
+      }
+      inst.backendGeneration = backendGeneration;
+      if (inst.disposed || this.instances.get(key) !== inst) {
+        // The session queue owns the subsequent teardown. Mark the PTY
+        // alive here so the queued disposer closes the process after this
+        // spawn resolves; a direct close would race a replacement attach.
+        inst.ptyAlive = true;
+        inst.lifecycle = 'terminating';
+        await this.finishDisposal(inst);
+      } else {
+        inst.ptyAlive = true;
+        inst.lifecycle = 'ready';
+        const pendingExit = inst.pendingExitGeneration;
+        inst.pendingExitGeneration = null;
+        if (pendingExit !== null && pendingExit === backendGeneration) {
+          this.markInstanceExited(inst);
+        }
+      }
+    } catch (err) {
+      this.setCommandMissing(inst, false);
+      if (!inst.disposed && this.instances.get(key) === inst) {
+        inst.term.write(`\r\nError: ${String(err)}\r\n`);
+      }
+    }
+  }
+
+  private setCommandMissing(inst: BuildRunInstance, missing: boolean): void {
+    if (inst.commandMissing === missing) return;
+    inst.commandMissing = missing;
+    for (const notify of this.subscribers) notify();
+  }
+
+  relaunch(sessionId: number, mode: BuildRunMode, useWorktree: boolean): Promise<void> {
+    return this.enqueueSession(sessionId, async () => {
+      const inst = this.getInstance(sessionId, mode, useWorktree);
+      if (inst?.opened && inst.backendGeneration === null) await this.launch(inst);
+    });
   }
 
   setOutputForeground(sessionId: number, mode: BuildRunMode, useWorktree: boolean, foreground: boolean): void {
@@ -406,9 +431,7 @@ export class BuildRunTerminalRegistry {
   private markInstanceExited(inst: BuildRunInstance): void {
     if (inst.disposed) return;
     inst.ptyAlive = false;
-    if (inst.attachedContainer) {
-      inst.term.write('\r\n[process exited]\r\n');
-    }
+    inst.term.write('\r\n[process exited]\r\n');
   }
 
   private awaitSessionQueue(sessionId: number): Promise<void> {
@@ -573,6 +596,7 @@ export class BuildRunTerminalRegistry {
         generation,
         backendGeneration: null,
         pendingExitGeneration: null,
+        commandMissing: false,
         writer,
         opened: false,
         attachedContainer: null,
