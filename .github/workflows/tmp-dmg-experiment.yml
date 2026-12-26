@@ -20,7 +20,7 @@ jobs:
         env:
           ARM: ${{ matrix.arm }}
         run: |
-          set -uo pipefail
+          set +e; set -uo pipefail
           sw_vers; csrutil status; mdutil -s -a || true
           ps axo pid,user,comm | grep -iE 'xprotect|mds|mdworker|syspolicyd|fseventsd|endpoint|santa|falcon' || true
           case "$ARM" in spotlight-off|both-off) sudo mdutil -a -i off; sudo mdutil -a -d || true;; esac
@@ -29,8 +29,8 @@ jobs:
           W="$RUNNER_TEMP/w"; mkdir -p "$W/bin" "$W/share/create-dmg/support" "$W/macos"
           curl -fsSL https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-bundler/src/bundle/macos/dmg/bundle_dmg -o "$W/bin/bundle_dmg.sh"
           chmod +x "$W/bin/bundle_dmg.sh"
-          ( while :; do for v in /Volumes/dmg.* /Volumes/Buildmesh*; do [ -e "$v" ] && sudo lsof -nP "$v" 2>/dev/null | awk -v t="$(date +%T)" 'NR>1{print t,$1,$2,$3,$4,$9}'; done; sleep 0.2; done ) >> "$W/holders.txt" 2>/dev/null &
-          cd "$W/macos"; ok=0; bad=0; end=$((SECONDS+780)); i=0
+          ( while :; do mount | sed -nE 's#^/dev/disk[0-9]+(s[0-9]+)? on (.*) \((hfs|apfs).*#\2#p' | grep -vE '^/$|^/System|^/private/var/vm' | while read -r v; do sudo lsof -nP "$v" 2>/dev/null | awk -v t="$(date +%T)" 'NR>1{print t,$1,$2,$3,$4,$9}'; done; sleep 0.1; done ) >> "$W/holders.txt" 2>/dev/null &
+          cd "$W/macos"; ok=0; bad=0; end=$((SECONDS+600)); i=0
           while [ $SECONDS -lt $end ]; do
             i=$((i+1)); rm -rf Buildmesh.app *.dmg
             mkdir -p Buildmesh.app/Contents/MacOS Buildmesh.app/Contents/Resources
@@ -40,7 +40,7 @@ jobs:
             codesign --force -s - Buildmesh.app 2>/dev/null
             if "$W/bin/bundle_dmg.sh" --volname Buildmesh --icon Buildmesh.app 180 170 --app-drop-link 480 170 --window-size 660 400 --hide-extension Buildmesh.app --skip-jenkins t.dmg Buildmesh.app > "$W/out.txt" 2>&1; then ok=$((ok+1)); else
               bad=$((bad+1)); echo "=== FAIL iteration $i $(date +%T)"; grep -iE 'busy|fail|error|eject' "$W/out.txt" | head -5
-              echo "recent holders:"; tail -400 "$W/holders.txt" | awk '{print $2,$4,$6}' | sort | uniq -c | sort -rn | head -12
+              echo "recent holders:"; tail -400 "$W/holders.txt" | awk '{print $2,$4,$6}' | sed -E 's#(/Volumes/[^/]*).*Contents#\1/..Contents#' | sort | uniq -c | sort -rn | head -12
               for d in $(hdiutil info | awk '/^\/dev\/disk[0-9]+[ \t]/{print $1}'); do hdiutil detach "$d" -force >/dev/null 2>&1; done
             fi
           done
