@@ -125,20 +125,6 @@ fn a_key_refused_at_a_permission_request_delivers_once_it_is_answered() {
 }
 
 #[test]
-fn a_ready_node_is_delivered_and_written() {
-    let driver = driver(SessionStatus::Ready, None);
-    let prior = driver.send_prompt(NODE, PROMPT).unwrap();
-    assert_eq!(prior, SessionStatus::Ready);
-    assert_eq!(driver.verify_delivery(prior), Verdict::Delivered);
-    assert_eq!(
-        *driver.target.writes.borrow(),
-        vec![(NODE, "work on issue 23\n".to_string())],
-        "the prompt is submitted with a trailing newline"
-    );
-    assert_eq!(*driver.target.cleared.borrow(), vec![NODE]);
-}
-
-#[test]
 fn a_wait_that_is_not_a_permission_request_is_written_but_unverified() {
     for waiting_on in [
         Some(LifecycleKind::QuestionRequested),
@@ -160,15 +146,20 @@ fn a_wait_that_is_not_a_permission_request_is_written_but_unverified() {
 }
 
 #[test]
-fn only_a_ready_node_maps_to_delivered() {
+fn only_a_prompt_submitted_to_a_ready_node_maps_to_delivered() {
     let driver = driver(SessionStatus::Ready, None);
-    for (prior, verdict) in [
-        (SessionStatus::Ready, Verdict::Delivered),
-        (SessionStatus::AwaitingInput, Verdict::Unverified),
-        (SessionStatus::Running, Verdict::Unverified),
-        (SessionStatus::Idle, Verdict::Unverified),
+    for (prior_status, submitted, verdict) in [
+        (SessionStatus::Ready, true, Verdict::Delivered),
+        (SessionStatus::Ready, false, Verdict::Unverified),
+        (SessionStatus::AwaitingInput, true, Verdict::Unverified),
+        (SessionStatus::Running, true, Verdict::Unverified),
+        (SessionStatus::Idle, true, Verdict::Unverified),
     ] {
-        assert_eq!(driver.verify_delivery(prior), verdict, "{prior:?}");
+        let sent = SentPrompt {
+            prior_status,
+            submitted,
+        };
+        assert_eq!(driver.verify_delivery(sent), verdict, "{sent:?}");
     }
 }
 
@@ -247,8 +238,11 @@ impl IdempotencyStore for RendezvousStore {
 struct ReadyDriver;
 
 impl AgentDriver for ReadyDriver {
-    fn send_prompt(&self, _node_id: i64, _prompt: &str) -> Result<SessionStatus, DriveError> {
-        Ok(SessionStatus::Ready)
+    fn send_prompt(&self, _node_id: i64, _prompt: &str) -> Result<SentPrompt, DriveError> {
+        Ok(SentPrompt {
+            prior_status: SessionStatus::Ready,
+            submitted: true,
+        })
     }
 }
 
@@ -358,7 +352,10 @@ fn a_recorded_permission_request_blocks_until_the_person_submits() {
     session_lifecycle::on_user_submitted(&DbOnlySink, node_id).unwrap();
     assert_eq!(
         driver.send_prompt(node_id, PROMPT),
-        Ok(SessionStatus::Running)
+        Ok(SentPrompt {
+            prior_status: SessionStatus::Running,
+            submitted: true
+        })
     );
     assert_ne!(PROCESS_REGISTRY.input_stamp(node_id), untouched);
 }
@@ -380,6 +377,9 @@ fn a_permission_request_left_behind_by_a_status_write_does_not_block() {
 
     assert_eq!(
         PtyDriver::new(RegistryTarget).send_prompt(node_id, PROMPT),
-        Ok(SessionStatus::AwaitingInput)
+        Ok(SentPrompt {
+            prior_status: SessionStatus::AwaitingInput,
+            submitted: true
+        })
     );
 }

@@ -126,7 +126,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "send_prompt",
         title: "Send a prompt to a node",
-        description: "Write a prompt into a live Agent Node's input. The verdict is delivered when the node was ready for a prompt and unverified when the prompt was written while the node was in any other state; neither proves that the agent submitted it. A node blocked on a permission request is refused with nothing written: a person has to answer the request in the node's terminal, and the same idempotency_key can be used afterwards. Requires a coordinator drive token.",
+        description: "Type a prompt into a live Agent Node's input and submit it with Enter; this takes about a second. The verdict is delivered when the node was ready for a prompt and Enter was sent, and unverified when the node was in any other state or the text was typed but not submitted; neither proves that the agent accepted it. Repeating a request with the same idempotency_key returns its verdict without typing again. A node blocked on a permission request, or one whose input may hold unsent text, is refused with nothing written: a person has to answer the request, or submit or clear the text, in the node's terminal, and the same idempotency_key can be used afterwards. Requires a coordinator drive token.",
         scope: Scope::Drive,
         schema: prompt_schema,
     },

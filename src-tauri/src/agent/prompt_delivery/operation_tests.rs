@@ -461,6 +461,22 @@ fn ordinary_deadline_is_best_effort_and_circuit_deadline_remains_unverified() {
 }
 
 #[test]
+fn a_single_enter_turn_ends_with_its_enter() {
+    let prompt = PreparedPrompt::for_adapter(1, &ANTHROPIC, "work");
+    let io = ScriptedIo::new(vec![]);
+    let result = io.run(
+        &ANTHROPIC,
+        &prompt,
+        DeliveryMode::LaterTurnSingleEnter,
+        ObservationRequirement::Unobserved,
+    );
+    assert_eq!(result.progress, DeliveryProgress::EnterSent { attempts: 1 });
+    assert_eq!(result.stop, None);
+    assert_eq!(*io.writes.borrow(), vec![b"work".to_vec(), b"\r".to_vec()]);
+    assert_eq!(io.elapsed.get(), Duration::from_secs(1));
+}
+
+#[test]
 fn absent_acceptance_is_bounded_and_never_repastes_the_draft() {
     let prompt = PreparedPrompt::for_adapter(1, &ANTHROPIC, "work");
     let io = ScriptedIo::new(vec![]);

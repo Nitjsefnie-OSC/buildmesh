@@ -38,9 +38,6 @@ pub enum ClaimOutcome {
 
 /// Maximum age (in seconds) a `pending` row may sit in the ledger before the
 /// next claim attempt treats it as orphaned (crash-mid-send) and reclaims it.
-/// A successful drive is sub-millisecond; 30s is generous enough that a
-/// live, currently-driving peer is never reclaimed out from under itself, and
-/// short enough that a crashed Buildmesh doesn't lock out a key for long.
 pub const PENDING_CLAIM_TIMEOUT_SECS: i64 = 30;
 
 /// Atomic claim-before-send (issue #750, item 1). In a single transaction:

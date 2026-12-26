@@ -699,9 +699,6 @@ pub trait AgentProvider: Send + Sync {
     /// inferred from this manual-paste behavior and has not yet been probed on native Linux/macOS PTYs).
     /// (WSL nodes on Windows hosts also route through Windows ConPTY.) Applied
     /// at `agent::prompt_delivery::PreparedPrompt::prepare` for circuit prompt dispatches
-    /// (turns, continuations, nudges) and terminal handovers. The coordinator's
-    /// `AgentDriver::send_prompt` is single-line by contract and bypasses staged
-    /// delivery. Harnesses whose composer requires CR opt in (Grok, `docs/learning/grok-terminal-paste.md`).
     fn paste_requires_cr_newlines(&self) -> bool {
         false
     }

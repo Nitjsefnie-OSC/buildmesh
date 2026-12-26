@@ -404,7 +404,130 @@ pub async fn send_to_agent(
     session_id: i64,
     input: String,
 ) -> Result<InputOutcome, String> {
-    write_to_agent(app, session_id, format!("{}\n", input)).await
+    let prompt = input.clone();
+    let line = crate::commands::run_blocking("send_to_agent_line", move || {
+        typed_line(session_id, &prompt)
+    })
+    .await?;
+    if let Some(line) = line {
+        return write_to_agent(app, session_id, line).await;
+    }
+    crate::commands::run_blocking("send_to_agent", move || {
+        let sink = session_lifecycle::AppSessionLifecycleSink { app: &app };
+        send_prompt_to_agent(&PROCESS_REGISTRY, &sink, session_id, &input)
+    })
+    .await
+}
+
+fn typed_line(session_id: i64, input: &str) -> Result<Option<String>, String> {
+    let node = db::get_agent_node_by_id(session_id).map_err(|error| error.to_string())?;
+    let descriptor = crate::agent::provider::resolve_node_provider(&node)
+        .adapter()
+        .descriptor();
+    Ok(
+        (descriptor.is_plain_terminal || descriptor.person_submits_prompts)
+            .then(|| format!("{input}\n")),
+    )
+}
+
+pub(crate) fn send_prompt_to_agent(
+    registry: &AgentProcessRegistry,
+    sink: &dyn crate::agent::session_lifecycle::SessionLifecycleSink,
+    session_id: i64,
+    input: &str,
+) -> Result<InputOutcome, String> {
+    let node = db::get_agent_node_by_id(session_id).map_err(|error| error.to_string())?;
+    let provider = crate::agent::provider::resolve_node_provider(&node);
+    let activity = match submit_prompt(registry, provider.adapter(), session_id, input) {
+        Ok(activity) => activity,
+        Err(UnsentPrompt::Backpressured) => return Ok(InputOutcome::backpressured()),
+        Err(UnsentPrompt::PermissionRequested) => {
+            return Err("The agent is waiting on a permission request. Answer it in the node's terminal, then send again".into())
+        }
+        Err(UnsentPrompt::InputUnavailable(reason)) => return Err(reason.into()),
+        Err(UnsentPrompt::Failed(reason)) => return Err(reason),
+    };
+    if activity.submitted {
+        crate::attention_autoclear::disarm(session_id);
+        if let Some(payload) = write_to_agent_signal_blocking(session_id)? {
+            publish_submitted_input(sink, payload);
+        }
+    }
+    Ok(InputOutcome::accepted(activity))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum UnsentPrompt {
+    PermissionRequested,
+    InputUnavailable(&'static str),
+    Backpressured,
+    Failed(String),
+}
+
+pub(crate) fn submit_prompt(
+    registry: &AgentProcessRegistry,
+    adapter: &dyn crate::agent::provider::AgentProvider,
+    node_id: i64,
+    text: &str,
+) -> Result<InputActivity, UnsentPrompt> {
+    use crate::agent::prompt_delivery::{
+        self, DeliveryMode, DeliveryProgress, DeliveryRequest, DeliveryStop,
+        ObservationRequirement, PreparedPrompt,
+    };
+    use crate::agent::session_lifecycle::LifecycleKind;
+    let input =
+        registry
+            .claim_handover_input(node_id)
+            .map_err(|unavailable| match unavailable {
+                InputUnavailable::MissingProcess => {
+                    UnsentPrompt::Failed(InputWriteError::Closed.to_string())
+                }
+                _ => UnsentPrompt::InputUnavailable(handover_refusal(unavailable)),
+            })?;
+    let prompt = PreparedPrompt::for_adapter(node_id, adapter, text);
+    let permission_requested = std::cell::Cell::new(false);
+    let outcome = prompt_delivery::deliver(
+        registry,
+        adapter,
+        DeliveryRequest {
+            prompt: &prompt,
+            mode: DeliveryMode::LaterTurnSingleEnter,
+            observation: ObservationRequirement::Unobserved,
+            expected_input: Some(&input),
+            still_current: &|| {
+                let node = db::get_agent_node_by_id(node_id).map_err(|error| error.to_string())?;
+                permission_requested
+                    .set(node.waiting_on() == Some(LifecycleKind::PermissionRequested));
+                Ok(!permission_requested.get())
+            },
+        },
+    );
+    tracing::info!(node_id, ?outcome, "Prompt delivery finished");
+    if outcome.progress != DeliveryProgress::NotStaged {
+        return Ok(InputActivity {
+            user_input: true,
+            submitted: outcome.progress != DeliveryProgress::TextStaged,
+        });
+    }
+    Err(match outcome.stop {
+        Some(DeliveryStop::Superseded) if permission_requested.get() => {
+            UnsentPrompt::PermissionRequested
+        }
+        Some(DeliveryStop::Superseded) => {
+            UnsentPrompt::InputUnavailable(handover_refusal(InputUnavailable::UnknownInput))
+        }
+        Some(DeliveryStop::TransportFailure(InputWriteError::Backpressured)) => {
+            UnsentPrompt::Backpressured
+        }
+        Some(DeliveryStop::ProcessExited) => {
+            UnsentPrompt::Failed(InputWriteError::Closed.to_string())
+        }
+        Some(DeliveryStop::TransportFailure(error)) => UnsentPrompt::Failed(error.to_string()),
+        stop => UnsentPrompt::Failed(stop.map_or_else(
+            || "The prompt was not staged".to_string(),
+            |stop| stop.to_string(),
+        )),
+    })
 }
 
 /// Reject a handover that carries nothing. Split from [`handover_to_agent`]
@@ -595,3 +718,7 @@ mod kill_tests;
 #[cfg(test)]
 #[path = "commands_interrupt_tests.rs"]
 mod interrupt_tests;
+
+#[cfg(test)]
+#[path = "commands_prompt_tests.rs"]
+mod prompt_tests;

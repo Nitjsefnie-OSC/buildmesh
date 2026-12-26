@@ -379,7 +379,9 @@ A PR head ref is also the branch the new agent is expected to publish back to, s
 staging, paste settling and bounded Enter attempts. After a submit without a native receipt, `reinforce_submission` waits 4s;
 if PTY output has then been quiet for 2s (a draft stuck in the composer, e.g. Codex
 treating Enter as a newline), it sends one more Enter. A running turn keeps
-the PTY busy, and Enter on an empty composer is a no-op. Callers supply prepared
+the PTY busy, and Enter on an empty composer is a no-op. `LaterTurnSingleEnter`
+skips that step: it types the prompt and one Enter, and nothing more once the turn
+may have started. Callers supply prepared
 text, delivery mode, a process/input stamp and an explicit observation
 requirement. A caller can also supply its durable ownership check; delivery
 rechecks ownership before queue retries and Enter retries. Process replacement
@@ -395,6 +397,7 @@ Callers select these delivery profiles:
 | Staged CLI prefill | Distinctive rendered head/tail marker plus 1.5s quiet, 300s deadline | No second paste; guarded Enter and bounded acknowledgement |
 | Auto-submitted CLI prompt | Launch owns submission | No additional Enter; launch is not observed acceptance |
 | Ordinary handover | Live process and available input ownership | Timed paste gap and one unobserved Enter; accepted file pointers retain their files if submission is uncertain |
+| Coordinator prompt and desktop "Ask agent to split" | Live process, available input ownership and no reported permission request | Timed paste gap and exactly one unobserved Enter, about a second in total; the permission check repeats before Enter |
 | Handover to a Circuit-owned or borrowed agent | Live process and available input ownership | Required adapter paste evidence and bounded acknowledgement; incomplete staged delivery raises attention and retains accepted file pointers |
 | Circuit later turn, continuation or nudge | Live process, caller's durable dispatch claim | Required adapter paste evidence and bounded acknowledgement; the worker maps the result into its checkpoint/effect journal |
 | Circuit retry on an existing live agent | Live process, caller's durable spawn claim | Synchronously require paste evidence and acknowledgement before acknowledging attachment; uncertain delivery parks the step as Unverified |
