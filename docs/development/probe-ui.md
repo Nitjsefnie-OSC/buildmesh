@@ -736,6 +736,9 @@ or its retry.
 - **Running operations stay visible.** The activity list shows running clones
   first, then settled ones newest first, lists every running clone, and never
   dismisses a running one.
+- **Only success expires.** A succeeded entry dismisses itself after the toast
+  lifetime (`TOAST_TTL_MS`), but not while a dialog holds a claim on it. A
+  failed entry stays until the user dismisses it.
 
 ## Per-Mesh editing session (issue #2242)
 

@@ -1,23 +1,12 @@
+import { useEffect } from 'react';
 import { selectVisibleOperations, useCloneActivityStore } from '../../stores/cloneActivityStore';
 import { useUIStore } from '../../stores/uiStore';
 import { enterMesh } from '../../lib/navigation';
 import { formatElapsed } from '../../lib/nodeGlance';
+import { TOAST_TTL_MS } from '../../lib/toastUtils';
 import { useTickingNow } from '../../hooks/useTickingNow';
 import { Spinner } from '../shared/Spinner';
 
-/**
- * One compact, durable entry for a clone operation (issue #2795).
- *
- * The toast that used to be the only trace of a dismissed clone expires;
- * this entry does not. It stays in the notification area while the clone
- * runs — so the user can still answer "is it still going?" — and it keeps
- * a settled clone reachable afterwards: a failure stays there long after
- * its toast is gone, with a route back to the progress view that can retry
- * it, and a success keeps its "Open mesh" route.
- *
- * It states only what the backend knows: that a clone is running, for how
- * long, and into which destination.
- */
 function CloneActivityEntryCard({ operationId }: { operationId: string }) {
   const operation = useCloneActivityStore(
     s => s.operations.find(op => op.id === operationId) ?? null
@@ -25,6 +14,22 @@ function CloneActivityEntryCard({ operationId }: { operationId: string }) {
   const dismissOperation = useCloneActivityStore(s => s.dismissOperation);
   const running = operation?.status === 'running';
   const now = useTickingNow(running);
+
+  const claimed = useCloneActivityStore(
+    s => Boolean(s.claimedOperationCounts[operationId])
+  );
+  const expiresAt =
+    operation?.status === 'succeeded' && operation.finishedAt !== null && !claimed
+      ? operation.finishedAt + TOAST_TTL_MS
+      : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const timer = setTimeout(
+      () => dismissOperation(operationId),
+      Math.max(0, expiresAt - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [expiresAt, operationId, dismissOperation]);
 
   if (!operation) return null;
 
