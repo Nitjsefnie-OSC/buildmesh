@@ -199,6 +199,7 @@ fun MeshActionsSheet(
     mesh: JsonObject,
     onDismiss: () -> Unit,
     onNewBlankNode: (() -> Unit)? = null,
+    onOpenPrompts: (() -> Unit)? = null,
     onOpenChannel: (() -> Unit)? = null,
     onOpenPulls: (() -> Unit)? = null,
     onOpenIssues: (() -> Unit)? = null,
@@ -214,6 +215,7 @@ fun MeshActionsSheet(
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onNewBlankNode != null) SheetAction("New blank node", "Start a terminal without a prompt", onNewBlankNode)
+            if (onOpenPrompts != null) SheetAction("Prompts", "Start an agent from a saved or built-in prompt", onOpenPrompts)
             if (onOpenChannel != null) SheetAction("Channel", "Chat with this mesh", onOpenChannel)
             if (onOpenPulls != null) SheetAction("Pull requests", "See open PR status", onOpenPulls)
             if (onOpenArchive != null) SheetAction("Archive", "Resume an existing CLI session", onOpenArchive)

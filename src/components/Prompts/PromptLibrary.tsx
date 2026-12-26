@@ -8,6 +8,7 @@ import { deleteSavedPrompt, listSavedPrompts, savePrompt } from '../../lib/tauri
 import { armMeshSetupNode } from '../../lib/tauri/mesh';
 import { getDefaultProvider } from '../../lib/tauri/provider';
 import { useProbeResource, type ProbeLoader } from '../../lib/probeResource';
+import { subscribeSavedPromptsChanges } from '../../lib/streams/savedPromptsStream';
 import { focusNode } from '../../lib/navigation';
 import { formatError } from '../../lib/errorUtils';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
@@ -31,6 +32,8 @@ export function PromptLibrary({ mesh: contextMesh, providers }: { mesh: Mesh | n
   // Content is Host-owned; changing launch context must not refetch over edits.
   const resource = useProbeResource(loadPrompts, { meshId: null }, 'prompt-library');
   const { data: saved, error: loadError, loading } = resource.state;
+  const { reload } = resource;
+  useEffect(() => subscribeSavedPromptsChanges(() => { void reload(); }), [reload]);
   const meshes = useMeshStore(state => state.meshes);
   const [lastSpawnMeshId, setLastSpawnMeshId] = useState<number | null>(() => {
     try { const stored = localStorage.getItem(LAST_SPAWN_MESH_KEY); return stored === null ? null : Number(stored); }

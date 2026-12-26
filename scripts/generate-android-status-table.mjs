@@ -105,7 +105,7 @@ function argb(hex) {
  * Kotlin reads `$` as a template start and rejects a raw newline inside a
  * string, so both are escaped rather than emitted verbatim.
  */
-function literal(value) {
+export function literal(value) {
   const escaped = value
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')

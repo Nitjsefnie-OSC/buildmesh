@@ -12,6 +12,7 @@ import { getDefaultProvider } from '../../src/lib/tauri/provider';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useUIStore } from '../../src/stores/uiStore';
+import { emit } from '@tauri-apps/api/event';
 import { useToastStore } from '../../src/stores/toastStore';
 
 vi.mock('../../src/lib/tauri/preferences', () => ({ listSavedPrompts: vi.fn(), savePrompt: vi.fn(), deleteSavedPrompt: vi.fn() }));
@@ -461,5 +462,14 @@ describe('Prompts Probe library', () => {
     const body = screen.getByTestId('prompt-library-body');
     expect(body.contains(screen.getByTestId('probe-toolbar'))).toBe(false);
     expect(document.querySelector('[data-prompt-body-expanded]')?.textContent).toBe(longPrompt.body);
+  });
+
+  it('shows a prompt a paired phone saved while the tab was open', async () => {
+    setup();
+    await screen.findByRole('button', { name: SAVED.name });
+    const fromPhone = { id: 'phone-1', name: 'Written on the phone', body: 'Check the release notes' };
+    vi.mocked(preferences.listSavedPrompts).mockResolvedValue([SAVED, fromPhone]);
+    await act(async () => { await emit('saved-prompts-changed', null); });
+    await screen.findByRole('button', { name: fromPhone.name });
   });
 });

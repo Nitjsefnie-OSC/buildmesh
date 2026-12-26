@@ -1110,16 +1110,21 @@ are pinned by `tests/unit/mobile-type-tokens.test.ts` and
   failures leave the draft intact and show how to recover; a browser without
   speech recognition explains that typing or the keyboard microphone still
   works. `src/mobile/dictation.ts` owns the transcript and error mapping.
-- **Saved prompts on both clients** — `GET /api/prompts` (Admin) returns the
-  desktop's `SavedPrompt[]`. The browser Capture screen lists these and the
-  built-in prompts from `src/lib/promptLibrary.ts` except the Mesh setup
+- **Saved prompts** — `GET /api/prompts` (Admin) returns the desktop's
+  `SavedPrompt[]`. `POST /api/prompts/save` takes `SavePromptRequest` (no `id`
+  creates, an `id` replaces) and answers with the stored `SavedPrompt`;
+  `POST /api/prompts/delete` takes `DeletePromptRequest` and answers 204. Both
+  are Admin and share the desktop command's validation and store. A refused or
+  failed write is a 400 with the reason; 503 means the preferences store could not be opened. A
+  successful write emits `saved-prompts-changed`, so an open desktop Prompts tab re-reads.
+  The browser Capture screen lists saved prompts and the built-ins from
+  `src/lib/promptLibrary.ts`; picking one replaces the prompt text, and the
+  browser does not call the write routes. Android has the
+  [full library](android.md#prompt-library). Neither offers the Mesh setup
   prompt (`MESH_SETUP_PROMPT_ID`), which only the desktop can start because it
-  grants the setup agent its access. Picking a listed prompt replaces the
-  prompt text and starts an agent from it. Android's Capture screen opens the
-  same desktop list from `PromptPicker.kt` and saves the selected text into the
-  phone draft. An older desktop that answers `{"error":"not found"}` reports
-  that saved prompts need an updated desktop while keeping built-ins usable in
-  the browser.
+  grants the setup agent its access. An older desktop that answers
+  `{"error":"not found"}` reports that saved prompts need an updated desktop
+  while keeping built-ins usable.
 - **Jump/search** — the node list app bar's search action opens a Jump screen
   (also reachable on Android from the app bar's search action). It loads meshes,
   nodes, each mesh's open issues and open pull requests through the existing

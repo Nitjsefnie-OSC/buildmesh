@@ -1417,9 +1417,12 @@ Client-specific states stay named here rather than growing a second IA:
   beside `Review changes`; the browser's node pull request panel is
   read-only. Android's `Channel` mesh chat is also reached from the More
   sheet.
-- **Android Capture.** Capture includes dictation, saved prompts, and a launch
-  configuration picker; the browser Capture uses the same prompt and mesh
-  fields without native speech.
+- **Android Capture.** Capture includes dictation, saved prompts, **Save as
+  prompt**, and a launch configuration picker; the browser Capture uses the
+  same prompt and mesh fields without native speech.
+- **Android Prompts.** The prompt library is a step opened from Capture or a
+  mesh's More sheet, not a destination. Each card carries the shared spawn split
+  button and one actions menu. The browser fills Capture from a picker sheet instead.
 - **Browser focus banner.** Opening a mesh from Jump or a deep link shows the
   temporary `MeshFocusBanner` above the filtered home list; Android Jump
   clears focus and returns to the unified home.

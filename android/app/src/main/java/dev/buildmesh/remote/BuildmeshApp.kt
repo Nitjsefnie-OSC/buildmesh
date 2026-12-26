@@ -96,6 +96,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
     var file by rememberSaveable { mutableStateOf("") }
     var pendingNodeId by rememberSaveable { mutableLongStateOf(0L) }
     var jumpOrigin by rememberSaveable { mutableStateOf("home") }
+    var promptsOrigin by rememberSaveable { mutableStateOf("home") }
     var focusIssue by rememberSaveable { mutableLongStateOf(0L) }
     var focusPull by rememberSaveable { mutableLongStateOf(0L) }
     var cameFromRelay by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +156,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
             "terminal", "changes", "pr" -> "node"
             "diff" -> "changes"
             "jump" -> jumpOrigin
+            "prompts" -> promptsOrigin
             else -> if (cameFromRelay && screen != "relay") "relay" else "home"
         }
         if (screen == "home") cameFromRelay = false
@@ -165,6 +167,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
     val selectedMesh = state.meshes.firstOrNull { it.number("id") == meshId }
     val selected = state.nodes.firstOrNull { it.number("id") == nodeId }
     val snackbar = remember { SnackbarHostState() }
+    if (screen != "capture" && screen != "prompts") StartedAgentEffect(vm) { openNode(it) }
     LaunchedEffect(state.notice) {
         if (state.notice.isNotEmpty()) { snackbar.showSnackbar(state.notice); vm.dismissError() }
     }
@@ -184,7 +187,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                     val title = when (screen) {
                         "node", "terminal", "changes", "diff", "pr" -> selected?.text("name") ?: "Agent Node"
                         "chat" -> selectedMesh?.text("name") ?: "Channel"
-                        "issues" -> "Issues"; "pulls" -> "Pull requests"; "archive" -> "Archive"; "capture" -> "Capture"; "relay" -> "Relay"
+                        "issues" -> "Issues"; "pulls" -> "Pull requests"; "archive" -> "Archive"; "capture" -> "Capture"; "prompts" -> "Prompts"; "relay" -> "Relay"
                         "connection" -> "Settings"; "usage" -> "Usage"; "jump" -> "Jump"; else -> "Buildmesh"
                     }
                     val statusLabel = if (screen == "node" && selected != null) nodeLabel(selected) else null
@@ -270,6 +273,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                                     meshId = id
                                     focusIssue = 0
                                     focusPull = 0
+                                    promptsOrigin = "home"
                                     screen = target
                                 }, { id, option -> openCapture(id, option) },
                                 closeNode = { id -> vm.closeNode(id) },
@@ -328,7 +332,15 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                                 },
                             ), ::runCommand)
                         }
-                        "capture" -> TaskScreen(state, vm, meshId, { meshId = it }, launch, { launch = it }, { id -> openNode(id) })
+                        "capture" -> TaskScreen(state, vm, meshId, { meshId = it }, launch, { launch = it }, { id -> openNode(id) },
+                            openPrompts = { promptsOrigin = "capture"; screen = "prompts" })
+                        "prompts" -> vm.api?.let {
+                            PromptsScreen(it, state, vm, meshId, { id -> meshId = id }, customise = { body ->
+                                vm.saveDraft("capture", body)
+                                if (promptsOrigin == "home") launch = ""
+                                screen = "capture"
+                            }, openNode = { id -> openNode(id) })
+                        }
                         "issues", "archive" -> vm.api?.let { ResourceScreen(it, meshId, screen, state, vm, { id -> openNode(id) }, if (screen == "issues") focusIssue else 0L) }
                         "pulls" -> vm.api?.let { PullRequestsScreen(it, meshId, vm, { id -> openNode(id) }, focusPull.takeIf { n -> n > 0L }) }
                         "chat" -> vm.api?.let { api ->
@@ -670,6 +682,7 @@ private fun AgentsHome(
                     openCapture(id, terminalLaunch)
                 }
             },
+            onOpenPrompts = { actionsMesh = null; openMesh(id, "prompts") },
             onOpenChannel = { actionsMesh = null; openMesh(id, "chat") },
             onOpenPulls = { actionsMesh = null; openMesh(id, "pulls") },
             onOpenIssues = { actionsMesh = null; openMesh(id, "issues") },
@@ -793,6 +806,7 @@ private fun MeshWork(
                     openCapture(meshId, terminalLaunch)
                 }
             },
+            onOpenPrompts = { actionsOpen = false; openMesh(meshId, "prompts") },
             onOpenChannel = { actionsOpen = false; openMesh(meshId, "chat") },
             onOpenPulls = { actionsOpen = false; openMesh(meshId, "pulls") },
             onOpenIssues = { actionsOpen = false; openMesh(meshId, "issues") },

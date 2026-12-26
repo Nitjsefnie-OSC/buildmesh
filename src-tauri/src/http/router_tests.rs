@@ -188,6 +188,8 @@ GET /api/usage -> Admin
 GET /api/providers -> Admin
 GET /api/meshes -> Admin
 GET /api/prompts -> Admin
+POST /api/prompts/save -> Admin
+POST /api/prompts/delete -> Admin
 POST /api/session/revoke -> Admin
 POST /api/session/forget -> Public
 GET /api/* -> Admin

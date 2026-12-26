@@ -122,6 +122,10 @@ val statusTable by tasks.registering(Exec::class) {
     commandLine("node", "scripts/generate-android-status-table.mjs", "--check")
     inputs.files(fileTree(rootProject.file("../src/lib")), rootProject.file("../scripts/generate-android-status-table.mjs"))
 }
+val builtInPrompts by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/generate-android-builtin-prompts.mjs", "--check")
+}
 val providerMarks by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node", "scripts/generate-android-provider-marks.mjs", "--check")
@@ -135,7 +139,7 @@ val providerMarks by tasks.registering(Exec::class) {
     )
     outputs.upToDateWhen { true }
 }
-tasks.named("preBuild") { dependsOn(statusTable, providerMarks) }
+tasks.named("preBuild") { dependsOn(statusTable, builtInPrompts, providerMarks) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.05.01")

@@ -220,8 +220,8 @@ issue spawning, archive import/resume, changed files, selectable diffs,
 mesh-branch PR creation and settings. Settings also
 owns the appearance, text-size and reduce-motion controls, the background
 notifications switch and the browser-independent forget/retry actions. Task
-capture can search and pick the desktop's saved prompts from `GET /api/prompts`
-and retains its native dictation action; the app bar's Jump search reaches
+capture retains its native dictation action and opens the
+[prompt library](#prompt-library); the app bar's Jump search reaches
 meshes, issues, pull requests and agents. The background notification watch is
 described under
 [Background agent notices](#background-agent-notices). Launch selections come
@@ -652,6 +652,37 @@ rather than shipping a vocabulary the phone has not caught up with.
 One caller is exempt: `workCircuitOrbit` names statuses directly because it
 says which orbit a node gets, not what the statuses are called or how they
 look. A status outside those rules keeps the default orbit.
+
+## Prompt library
+
+`PromptsScreen` (`PromptScreens.kt`) is the desktop Prompts Probe as a step
+inside the app. It opens from Capture's **Saved prompts** and from a mesh's
+**More** sheet, and Back returns to whichever opened it. The routes, their
+errors and the update an open desktop tab receives are described in
+[mobile.md](mobile.md).
+
+- **Built-ins are generated.** `scripts/generate-android-builtin-prompts.mjs`
+  writes `BuiltInPrompts.kt` from `BUILT_IN_PROMPTS` in
+  `src/lib/promptLibrary.ts`, without the desktop-only Mesh setup prompt. After
+  editing a built-in, run `npm run android:builtin-prompts`; the Android build
+  and `tests/unit/android-builtin-prompts.test.ts` reject a stale file.
+- **Starting an agent** posts the prompt to `/api/nodes/create` through
+  `startAgent`, which Capture shares. The view model keeps one operation key per
+  prompt, mesh and launch until the desktop acknowledges it, for up to a day, so
+  a retry after leaving the screen reuses the key. `startedNode` carries the
+  result to whichever screen is showing. That route accepts 16,000 bytes, while the
+  library accepts 64 KiB, so a longer prompt can be read, edited and copied on the
+  phone but not started from it.
+- **Saving** goes through `PromptEditorDialog`, also used by Capture's **Save as
+  prompt**. The view model holds the outcome, so a failure appears in the dialog
+  with the text even if the activity was recreated meanwhile. A second attempt
+  at a new prompt first looks for it in the library, so a save whose answer was
+  lost is not repeated.
+- **An older desktop** answers the write routes with its web page and status
+  200. `promptWrite` reads that as "requires an updated desktop app".
+
+`PromptLibraryTest` covers the wire bodies, limits and older desktops;
+`PromptLibraryScreenTest` drives the screen against MockWebServer on a device.
 
 ## Mesh Channel on the phone
 

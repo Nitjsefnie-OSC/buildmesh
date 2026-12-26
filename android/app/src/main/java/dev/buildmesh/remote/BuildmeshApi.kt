@@ -312,14 +312,16 @@ fun newOperationKey(): String = UUID.randomUUID().toString()
  * rendered as a running agent.
  */
 sealed interface CreateNodeOutcome {
+    val node: JsonObject
+
     /** The node is committed and the agent is running. */
-    data class Active(val node: JsonObject) : CreateNodeOutcome
+    data class Active(override val node: JsonObject) : CreateNodeOutcome
 
     /** The node is committed but no process is running; it can be started. */
-    data class StartPending(val node: JsonObject, val reason: String) : CreateNodeOutcome
+    data class StartPending(override val node: JsonObject, val reason: String) : CreateNodeOutcome
 
     /** The node is committed but the start failed. */
-    data class StartFailed(val node: JsonObject, val startError: String) : CreateNodeOutcome
+    data class StartFailed(override val node: JsonObject, val startError: String) : CreateNodeOutcome
 }
 
 /**

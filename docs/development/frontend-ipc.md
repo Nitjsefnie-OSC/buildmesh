@@ -133,6 +133,7 @@ failure allows the next subscriber to retry. The broader
 | `provider-list-changed` | `src/lib/streams/providerListStream.ts` | shared provider list, spawn clusters, provider-list invalidation hook |
 | `worktree-directory-changed` | `src/lib/streams/worktreeDirectoryStream.ts` | effective worktree dir hook, Probe project settings |
 | `mesh-sync-warning` | `src/lib/streams/meshSyncWarningStream.ts` | app toast stack, sidebar mesh row |
+| `saved-prompts-changed` | `src/lib/streams/savedPromptsStream.ts` | prompt library |
 | `browser-updated` | `src/lib/streams/browserStream.ts` | Browser tabs |
 | node lifecycle (`node-*`, `agent-lifecycle`, `attention-cleared`, `circuit-pr-ready`) | `src/stores/agentNodeListeners.ts` | agent-node store |
 
