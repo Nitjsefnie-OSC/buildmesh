@@ -215,7 +215,7 @@ supply the matching launch-window theme. The decision is recorded in
 [ADR 0077](../adr/0077-android-follows-phone-appearance.md).
 
 Compose owns the unified Agents home (phone list and wide split), mesh selection,
-node details and replies, the Mesh Channel conversation and composer, Capture,
+node details and replies, Relay, the Mesh Channel conversation and composer, Capture,
 issue spawning, archive import/resume, changed files, selectable diffs,
 mesh-branch PR creation and settings. Settings also
 owns the appearance, text-size and reduce-motion controls, the background
@@ -231,9 +231,10 @@ from the backend menu, including saved configurations and capability filtering.
 
 The shell (`BuildmeshApp.kt`) separates *destinations*, which a person moves
 between at will, from *steps*, which they enter by tapping and leave with Back.
-The destinations are **Agents**, **Capture** and **Usage** (`Destination`),
-matching the browser's `MobileNav` and
-[DESIGN.md](../../DESIGN.md#mobile-patterns). They sit in a bottom navigation
+The destinations are **Agents**, **Relay**, **Capture** and **Usage**
+(`Destination`), as in [DESIGN.md](../../DESIGN.md#mobile-patterns); the
+browser's `MobileNav` has no Relay. Relay's icon carries an amber count of the
+nodes and Circuit Runs that need you, and no badge at zero. They sit in a bottom navigation
 bar on a phone; Capture's icon sits in the bar's only accent pill
 (`MeshColors.accentRest`). A window at least 600dp wide swaps the bar for a
 navigation rail, and Agents shows `MeshDirectory` beside `MeshWork` for the
@@ -255,7 +256,10 @@ system back returns to Agents.
 Back climbs one step: terminal, changes and PR creation return to the node,
 diff returns to changes, Jump returns to where it was opened, and everything
 else (Capture, Usage, a step reached from home, settings, chat, issues, pulls,
-archive, a node) returns to Agents. Opening an agent also selects its mesh
+archive, a node) returns to Agents. A step or Capture opened from Relay returns
+to Relay instead, and so does Agents when a Relay command or link opened it;
+choosing a destination in the bar, or opening an agent from a notification, ends
+that. Opening an agent also selects its mesh
 (`openNode`), so the wide split pane and Capture keep the agent's mesh.
 Rotating or unfolding into a wide window turns home into the list-and-agents
 split layout and keeps the selected mesh.
@@ -680,11 +684,11 @@ shows the chat, so the phone sees them without the desktop chat open.
   the same commands the desktop does (204, or 409 with the desktop's reason).
 - **Issue links.** `GET /api/meshes/{id}/github-url` answers the repository's
   web URL or `null`, so `#123` becomes a link only for a GitHub origin.
-- **Read state is per device.** The phone keeps one read marker per mesh in its
-  own preferences (`ChatDraftStore`, implemented by `BuildmeshViewModel` and
-  scoped to the paired desktop) and the desktop keeps its own in `localStorage`
-  (`markRoomRead`), so one device's marker does not move the other's unread
-  divider.
+- **Read state is shared.** Reading a Channel on the phone advances the
+  desktop's cursor for it (`POST /api/relay/read`), and the **New** divider
+  starts at the later of that cursor and the marker the phone keeps in its own
+  preferences (`ChatDraftStore`, implemented by `BuildmeshViewModel` and scoped
+  to the paired desktop). The local marker covers a desktop without the route.
 - **The rules are ported, not re-derived.** `MeshRoom.kt` is a plain-Kotlin
   port of the desktop's pure chat rules: event inference, unread counting, view
   filtering and counts, the row model with its folding and dividers, the roster
@@ -700,6 +704,43 @@ shows the chat, so the phone sees them without the desktop chat open.
 - **Touch targets.** Every chat control is at least 48dp in both directions at
   every text size, and the tabs, recap ranges and header controls wrap rather
   than leave the screen.
+
+## Relay on the phone
+
+Relay shows the desktop's cross-Mesh view from the same routes; the server
+contract is in [Relay](relay.md). `RelayController` holds the state while the
+app is in the foreground, not only while the screen is open, because the
+navigation badge needs the rollup.
+
+| File | Holds |
+|---|---|
+| `RelayWire.kt` | Reading the stream, rollup and cursors, and writing the request bodies |
+| `RelayRouting.kt` | The composer grammar, commands and mention suggestions, ported from `relayRouting.ts` |
+| `RelayText.kt` | Headlines, event filters, row grouping, verbs and action states, ported from `relayText.ts`, `relayStore.ts` and `ChatActionCard.tsx` |
+| `RelayController.kt` | Sync, sending, Companion's task, filters and draft |
+| `RelayScreen.kt`, `RelayRow.kt`, `RelayIcon.kt` | The Compose surface |
+
+- **Sync.** The phone reads the stream from the start on foreground, on every
+  feed connection, on Refresh and on `resync`, and replaces its rows when the
+  page arrives. A deletion adds no row, so catching up by `seq` after a gap would
+  miss it. While connected, `relay-updated` fetches rows after the last `seq`,
+  and rollup changes are read at most once per 150 ms. A `latestSeq` lower than
+  the phone's own also makes it read from the start. A read cursor the desktop did
+  not accept is sent again on the next load.
+- **Clocks.** Ages are measured from the rollup's `generatedAt` plus the time
+  the phone has held it, so a wrong phone clock does not change them.
+- **Differences from the desktop.** The Mesh filter and **Full messages** are in
+  the view menu beside the filters. A Circuit Run opens the node it runs on,
+  where its panel is, and is plain text when that node is gone.
+  `/spawn` opens Capture on that Mesh and is refused when Capture already holds
+  an unsent prompt. `/workspace`, and `/open @mesh`, open Agents. While the
+  keyboard is open, the filters and cards are hidden so the timeline keeps room.
+  Enter adds a line, and **Send** sends. A slash command keeps the filters, which
+  the desktop clears. The phone does not follow a node or Mesh
+  that Companion opens on the desktop, shows no message when a Companion task
+  ends (the answer is a timeline row), and shows strikethrough as typed.
+- **Older desktops.** A desktop without the routes answers `not found`, and
+  Relay asks for a desktop update; nothing else in the app is affected.
 
 ## Background agent notices
 
@@ -791,7 +832,11 @@ sequences the band sends are the desktop's `y\r` / `n\r`.
 The Mesh Channel rules have their own JVM suites (`MeshRoomTest`, `MeshRoomRowsTest`,
 `MeshRoomDigestTest`, `MeshRoomMentionsTest`, `MeshRoomTextTest`) that read the
 room, send-outcome, Companion and GitHub-URL fixtures, and the chat screen has
-an instrumentation suite that drives a fake backend. `DisplayPreferencesTest`,
+an instrumentation suite that drives a fake backend. Relay's JVM suites
+(`RelayRoutingTest`, `RelayTextTest`, `RelayWireTest`, `RelayControllerTest`)
+mirror the desktop's `relay-routing`, `relay-desk` and `relay-store` cases, and
+`RelayScreenTest` drives the screen with a fake backend on a device.
+`DisplayPreferencesTest`,
 `JumpSearchTest` and `PromptLibraryTest` cover the display range and system
 appearance rules, the Jump index across meshes/issues/PRs/agents, and the saved
 prompt route's wire fixture. `ThemeBrandingTest` writes and reloads the

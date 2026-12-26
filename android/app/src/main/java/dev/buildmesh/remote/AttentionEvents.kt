@@ -82,6 +82,14 @@ sealed interface FeedEvent {
 
     data class CompanionUpdated(val task: JsonObject?) : FeedEvent
 
+    data class RelayUpdated(val seq: Long) : FeedEvent
+
+    data object RelayRollupUpdated : FeedEvent
+
+    data class RelayReadUpdated(val meshId: Long?, val readAt: Long) : FeedEvent
+
+    data object Resync : FeedEvent
+
     /** Any other feed frame. */
     data class Other(val type: String) : FeedEvent
 }
@@ -105,6 +113,13 @@ fun parseFeedEvent(text: String): FeedEvent {
         "attention-cleared" -> FeedEvent.Cleared(frame.number("session_id"))
         "mesh-room-updated" -> FeedEvent.RoomUpdated(frame.number("mesh_id"))
         "companion-task-updated" -> FeedEvent.CompanionUpdated(frame.objectAt("task"))
+        "relay-updated" -> FeedEvent.RelayUpdated(frame.number("seq"))
+        "relay-rollup-updated" -> FeedEvent.RelayRollupUpdated
+        "relay-read-updated" -> FeedEvent.RelayReadUpdated(
+            meshId = frame.text("scope").takeIf { it.startsWith("mesh/") }?.removePrefix("mesh/")?.toLongOrNull(),
+            readAt = frame.number("read_at"),
+        )
+        "resync" -> FeedEvent.Resync
         else -> FeedEvent.Other(frame.text("type"))
     }
 }

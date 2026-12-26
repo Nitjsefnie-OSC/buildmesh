@@ -204,4 +204,20 @@ class MeshRoomTextTest {
         val escaped = (parseChatBlocks("\\*not em\\*").single() as ChatBlock.Paragraph).inlines
         assertEquals(listOf(ChatInline.Text("*not em*")), escaped)
     }
+
+    @Test fun aTableKeepsItsCellsAndEndsAtABlankLine() {
+        val blocks = parseChatBlocks("Jobs:\n| Job | State |\n|---|:--:|\n| `a \\| b` | #12 |\n| Scan |\n\nDone | later")
+        assertEquals(3, blocks.size)
+        assertEquals(
+            ChatBlock.Table(listOf(
+                listOf(listOf(ChatInline.Text("Job")), listOf(ChatInline.Text("State"))),
+                listOf(listOf(ChatInline.Code("a | b", null, null)), listOf(ChatInline.IssueRef("#12", 12))),
+                listOf(listOf(ChatInline.Text("Scan")), emptyList()),
+            )),
+            blocks[1],
+        )
+        assertEquals(ChatBlock.Paragraph(listOf(ChatInline.Text("Done | later"))), blocks[2])
+        assertTrue(parseChatBlocks("a | b\n---").single() is ChatBlock.Heading)
+        assertTrue(parseChatBlocks("| a | b |\n|---|").single() is ChatBlock.Paragraph)
+    }
 }

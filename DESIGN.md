@@ -1288,12 +1288,13 @@ meters and washes keep the graphic step. An element that holds both text and a
 
 Both phone clients — the browser client (`src/mobile/`) and the native
 Android client (`android/`) — implement one IA. The phone has one home list,
-**Agents**, and three bottom destinations: Agents · Capture · Usage. Capture is
+**Agents**, and three bottom destinations: Agents · Capture · Usage. Android has
+a fourth, Relay, after Agents, with an amber count of what needs you. Capture is
 the one thing the phone creates, so its button carries the bar's only accent
 fill (the browser's `.mobile-nav-plus` pill and Android's 44×26dp accent pill
 in the bottom bar or rail); the current destination is a tonal fill with
 primary text. Settings is a step reached from the home app bar's gear action,
-with Back returning to Agents, not a fourth destination. There is no floating
+with Back returning to Agents, not a destination. There is no floating
 action button on either client.
 
 - **Summary strip.** Three counts — Need you, Running, All — in one surface

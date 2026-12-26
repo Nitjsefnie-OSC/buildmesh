@@ -61,7 +61,7 @@ data class RemoteState(
     val resourceRevision: Int = 0,
 )
 
-class BuildmeshViewModel(application: Application) : AndroidViewModel(application), ChatDraftStore {
+class BuildmeshViewModel(application: Application) : AndroidViewModel(application), ChatDraftStore, RelayPreferences {
     private val store = SessionStore(application)
     private val draftPrefs = application.getSharedPreferences("drafts", 0)
     private val chatPrefs = application.getSharedPreferences("chat", 0)
@@ -85,14 +85,19 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
      */
     private val feedListener = ScopedFeedListener(
         scope = viewModelScope,
-        opened = { refresh() },
-        frame = {
+        opened = {
+            refresh()
+            relay.load()
+        },
+        frame = { event ->
+            relay.onEvent(event)
             // Invalidate an in-flight snapshot before reading the new authoritative state.
             refresher.invalidate()
             refresh()
         },
         refused = { unauthorized() },
     )
+    val relay = RelayController(viewModelScope, backend = { api }, preferences = this, onRejected = ::unauthorized)
     private val refresher = RefreshController(viewModelScope,
         read = {
             val client = api ?: throw CancellationException("Disconnected")
@@ -131,6 +136,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
                 try {
                     api = BuildmeshApi(saved.origin, saved.root, saved.cookie)
                     mutableState.update { it.copy(paired = true, origin = saved.origin, draftNamespace = draftNamespace(saved)) }
+                    relay.restore()
                     api!!.restore()
                     store.save(api!!.session())
                     startWatchIfEnabled()
@@ -171,6 +177,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
                 api = BuildmeshApi(session.origin, session.root, session.cookie)
                 startWatchIfEnabled()
                 mutableState.value = RemoteState(restoring = false, paired = true, origin = session.origin, draftNamespace = draftNamespace(session))
+                relay.restore()
                 if (foreground) resume()
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
@@ -189,6 +196,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
         if (api == null) return
         if (state.value.restoring || polling?.isActive == true) return
         refresh()
+        relay.load()
         polling = viewModelScope.launch { while (isActive) { delay(5000); refresh() } }
         AppEventFeed.bind(getApplication<Application>())
         AppEventFeed.feed.attach(feedListener)
@@ -223,7 +231,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
         mutableState.update {
             it.copy(resourceRevision = it.resourceRevision + 1, manualRefresh = api != null && foreground && !it.restoring)
         }
-        refresh()
+        if (refresh()) relay.load()
     }
 
     fun closeNode(nodeId: Long, onClosed: () -> Unit = {}) {
@@ -334,8 +342,14 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun chatDraft(meshId: Long) = draft("room:$meshId")
     override fun saveChatDraft(meshId: Long, text: String) { saveDraft("room:$meshId", text) }
-    override fun chatReadAt(meshId: Long) = chatPrefs.getLong(scopedDraftKey("room-read:$meshId"), 0L)
-    override fun saveChatReadAt(meshId: Long, at: Long) { chatPrefs.edit { putLong(scopedDraftKey("room-read:$meshId"), at) } }
+    override fun chatReadAt(meshId: Long) =
+        maxOf(chatPrefs.getLong(scopedDraftKey("room-read:$meshId"), 0L), relay.channelReadAt(meshId))
+    override fun saveChatReadAt(meshId: Long, at: Long) {
+        chatPrefs.edit { putLong(scopedDraftKey("room-read:$meshId"), at) }
+        relay.markChannelRead(meshId, at)
+    }
+    override fun relayPreference(key: String) = draft(key)
+    override fun saveRelayPreference(key: String, value: String) { saveDraft(key, value) }
 
     fun forget() {
         generation++
@@ -353,6 +367,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
         // Keep this VM's private draft scope while disconnected; a newly paired
         // desktop replaces it before any paired screen becomes visible.
         mutableState.value = RemoteState(restoring = false, draftNamespace = state.value.draftNamespace)
+        relay.restore()
     }
 
     /**

@@ -60,13 +60,24 @@ class ApiException(val status: Int, message: String) : IOException(message) {
 val Exception.isNetworkFailure
     get() = this is IOException && this !is ApiException && this !is SSLHandshakeException && this !is SSLPeerUnverifiedException
 
-interface ChatBackend {
-    suspend fun roomMessages(meshId: Long): List<RoomMessage>
-    suspend fun sendRoomMessage(meshId: Long, text: String, recipients: List<RoomRecipient>): RoomSendOutcome
+interface CompanionBackend {
     suspend fun companionTask(): JsonObject?
     suspend fun cancelCompanion(id: String)
     suspend fun respondCompanion(id: String, revision: Long, approved: Boolean)
+}
+
+interface ChatBackend : CompanionBackend {
+    suspend fun roomMessages(meshId: Long): List<RoomMessage>
+    suspend fun sendRoomMessage(meshId: Long, text: String, recipients: List<RoomRecipient>): RoomSendOutcome
     suspend fun meshGitHubUrl(meshId: Long): String?
+}
+
+interface RelayBackend : CompanionBackend {
+    suspend fun relayStream(after: Long): RelayStreamPage
+    suspend fun relayRollup(): FleetRollup
+    suspend fun channelCursors(): Map<Long, Long>
+    suspend fun markRead(readAt: Long, meshId: Long?)
+    suspend fun sendRelay(text: String, targets: List<RelayTarget>): RoomSendOutcome
 }
 
 class BuildmeshApi(
@@ -75,7 +86,7 @@ class BuildmeshApi(
     initialCookie: String = "",
     private val persist: (DeviceSession) -> Unit = {},
     client: OkHttpClient? = null,
-) : ChatBackend {
+) : ChatBackend, RelayBackend {
     val origin = origin.trimEnd('/')
     private val base = this.origin.toHttpUrl()
     @Volatile private var credential = initialCookie
@@ -219,6 +230,24 @@ class BuildmeshApi(
 
     override suspend fun sendRoomMessage(meshId: Long, text: String, recipients: List<RoomRecipient>): RoomSendOutcome =
         readRoomSendOutcome(post("/api/meshes/$meshId/room/messages", roomSendBody(text, recipients)))
+
+    override suspend fun relayStream(after: Long): RelayStreamPage =
+        readRelayStream(getRelay(if (after > 0L) "?after=$after" else ""))
+
+    override suspend fun relayRollup(): FleetRollup = readFleetRollup(getRelay("/rollup"))
+
+    override suspend fun channelCursors(): Map<Long, Long> = readChannelCursors(getRelay("/unread"))
+
+    private suspend fun getRelay(rest: String): JsonElement {
+        val body = get("/api/relay$rest")
+        if (body is JsonObject && body.text("error") == "not found") throw ApiException(404, "Not found")
+        return body
+    }
+
+    override suspend fun markRead(readAt: Long, meshId: Long?) { post("/api/relay/read", relayReadBody(readAt, meshId)) }
+
+    override suspend fun sendRelay(text: String, targets: List<RelayTarget>): RoomSendOutcome =
+        readRoomSendOutcome(post("/api/relay/messages", relaySendBody(text, targets)))
 
     override suspend fun companionTask(): JsonObject? = get("/api/companion") as? JsonObject
 

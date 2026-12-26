@@ -29,6 +29,7 @@ has no Mesh list of its own.
 | Desktop state and sync | `src/stores/relayStore.ts` |
 | Composer grammar | `src/components/Relay/relayRouting.ts` |
 | Desktop surface | `src/components/Relay/`, `src/components/TitleBar/ShellModeSwitch.tsx` |
+| Android client | `Relay*.kt` in `android/app/src/main/java/dev/buildmesh/remote/`, described in [Relay on the phone](android.md#relay-on-the-phone) |
 | Shell Mode | `src/stores/uiStore.ts`, `src/lib/navigationSnapshot.ts` |
 
 ## Storage
@@ -331,11 +332,15 @@ Channel on `Resync`. Sidebar unread badges come from
 read markers (`buildmesh.mesh-chat.read.v1` in local storage) to the backend
 the first time it runs with this build.
 
-The Android client does not show Relay yet. It ignores the new event messages
-and keeps its own Channel read state; the routes above are the contract it
-would use.
+The Android client follows the same steps over HTTP and `/ws/events`. Its feed
+carries only the `seq` of a new row, so it fetches `after` the last `seq` it
+holds, and reads from the start whenever its feed reconnects. The browser client
+does not show Relay.
 
 ## Shell Mode
+
+Shell Mode is a desktop state. On Android, Relay is a destination in the bottom
+bar.
 
 `shellMode` is `workspace` or `relay` and is saved in the navigation snapshot.
 A snapshot without the field reads as `workspace`. `focusNode`, `enterMesh` and
@@ -351,3 +356,8 @@ npx vitest run tests/unit/relay-routing.test.ts tests/unit/relay-store.test.ts \
 ```
 
 From `src-tauri/`: `cargo test --lib relay`.
+
+A change to the composer grammar, the headline rules or the event filters needs
+the same change in `relayRouting.ts` / `relayText.ts` / `relayStore.ts` and in
+`RelayRouting.kt` / `RelayText.kt`. The Android tests are listed in
+[Verification](android.md#verification).

@@ -844,6 +844,19 @@ Nothing is sent until you press **Send**.
 After Relay takes you into a Mesh, **Back to Relay** in the title bar returns
 you.
 
+### Use Relay on your phone
+
+In the Android app, select **Relay** in the bottom bar. An amber number on it is
+how many agents and Circuit Runs need you. It shows the same cards, timeline and
+composer as the desktop, with these differences:
+
+- The Mesh filter and **Full messages** are in the menu beside the filters.
+- **Open run** opens the agent that the Circuit is running on.
+- `/spawn` opens **Capture** for that Mesh, and `/workspace` opens **Agents**.
+- Back returns you to Relay from anything you opened there.
+
+The desktop must run a version that has Relay.
+
 ### Let Companion act across Meshes
 
 Companion in Relay can propose the same actions as in a Channel, across more
@@ -861,7 +874,8 @@ so and offers **Cancel & send**. Messages to a node are not affected.
   zero, and a node's reply to a message you sent before the restart appears only in
   its Channel.
 - Read state for Relay and each Channel is kept on the desktop, so it is the
-  same on every window. The Android app does not show Relay yet.
+  same on every window and in the Android app. The browser client on a phone does
+  not show Relay.
 - If Relay says it could not load, select **Retry**. If it keeps failing, see
   [Get help and report a problem](#get-help-and-report-a-problem).
 

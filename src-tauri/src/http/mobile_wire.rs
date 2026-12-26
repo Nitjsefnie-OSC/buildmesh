@@ -551,6 +551,180 @@ fn companion_task() -> crate::companion::CompanionTask {
     }
 }
 
+fn relay_message(
+    seq: i64,
+    category: crate::models::RelayCategory,
+    message: crate::models::RoomMessage,
+) -> crate::models::RelayMessage {
+    crate::models::RelayMessage {
+        seq,
+        category,
+        mesh_id: Some(3),
+        source_message_id: None,
+        resolved_at: None,
+        issue: None,
+        message,
+    }
+}
+
+fn relay_stream() -> crate::models::RelayStreamPage {
+    use crate::models::{
+        RelayCategory, RelayIssue, RelayMessage, RoomAction, RoomActionField, RoomActionKind,
+        RoomActionResult, RoomActionState, RoomCircuitRun, RoomMessage, RoomMessageKind,
+    };
+    let [question, directive, pull_request]: [RoomMessage; 3] =
+        room_messages().try_into().expect("three room messages");
+    let node = RoomMessage {
+        id: String::new(),
+        event: None,
+        status: None,
+        choices: None,
+        request_key: None,
+        ..question.clone()
+    };
+    let row = |id: &str, text: &str, at: i64| RoomMessage {
+        id: id.to_string(),
+        text: text.to_string(),
+        at,
+        ..node.clone()
+    };
+    let assistant = |id: &str, text: &str, at: i64| RoomMessage {
+        author: "Companion".to_string(),
+        kind: RoomMessageKind::Assistant,
+        node_id: None,
+        ..row(id, text, at)
+    };
+    crate::models::RelayStreamPage {
+        messages: vec![
+            RelayMessage {
+                resolved_at: Some(1_793_793_650_000),
+                ..relay_message(9, RelayCategory::NeedsYou, question)
+            },
+            relay_message(3, RelayCategory::Directive, directive),
+            relay_message(4, RelayCategory::PrOpened, pull_request),
+            RelayMessage {
+                issue: Some(RelayIssue {
+                    number: 77,
+                    url: "https://github.com/octo/repo/issues/77".to_string(),
+                    title: "Deadline is off by one".to_string(),
+                    state_reason: Some("not_planned".to_string()),
+                }),
+                ..relay_message(
+                    5,
+                    RelayCategory::IssueClosed,
+                    row("issue-closed/77", "Issue #77 closed", 1_793_793_780_000),
+                )
+            },
+            relay_message(
+                6,
+                RelayCategory::CircuitOutcome,
+                RoomMessage {
+                    circuit: Some(RoomCircuitRun {
+                        run_id: 8,
+                        name: "Review".to_string(),
+                        state: "failed".to_string(),
+                        subject: Some("Fix deadline".to_string()),
+                        last_step: Some("review_pass".to_string()),
+                        node_id: Some(17),
+                        node_name: Some("Created agent".to_string()),
+                        duration_ms: Some(3_900_000),
+                    }),
+                    ..row("circuit/8/failed", "Review failed", 1_793_793_840_000)
+                },
+            ),
+            relay_message(
+                7,
+                RelayCategory::Action,
+                RoomMessage {
+                    action: Some(RoomAction {
+                        kind: RoomActionKind::CreateIssue,
+                        state: RoomActionState::Partial,
+                        task_id: companion_task().id,
+                        summary: "Create an issue in Buildmesh".to_string(),
+                        fields: vec![RoomActionField {
+                            label: "Title".to_string(),
+                            value: "Deadline is off by one".to_string(),
+                        }],
+                        results: vec![RoomActionResult {
+                            label: "#78 Deadline is off by one".to_string(),
+                            url: Some("https://github.com/octo/repo/issues/78".to_string()),
+                            node_id: Some(17),
+                            note: Some("Created".to_string()),
+                            error: Some("Labels were not applied".to_string()),
+                        }],
+                        error: Some("One step failed".to_string()),
+                    }),
+                    ..assistant("action/1", "Create an issue", 1_793_793_900_000)
+                },
+            ),
+            RelayMessage {
+                mesh_id: None,
+                ..relay_message(
+                    8,
+                    RelayCategory::Companion,
+                    assistant(
+                        "companion/1",
+                        "[Created agent](buildmesh://node/17) needs you.",
+                        1_793_793_960_000,
+                    ),
+                )
+            },
+        ],
+        latest_seq: 9,
+    }
+}
+
+fn relay_rollup() -> crate::models::FleetRollup {
+    use crate::models::{RollupCard, RollupMesh, RollupSignal, RollupWork, RollupWorkKind};
+    crate::models::FleetRollup {
+        generated_at: 1_793_794_000_000,
+        needs_you: vec![RollupCard {
+            key: "node/17".to_string(),
+            mesh_id: 3,
+            mesh_name: "Buildmesh".to_string(),
+            node_id: Some(17),
+            node_name: "Created agent".to_string(),
+            run_id: None,
+            signal: RollupSignal::Question,
+            text: "Which parser?".to_string(),
+            choices: vec!["Existing parser".to_string(), "New parser".to_string()],
+            since_ms: 1_793_793_600_000,
+        }],
+        stalled: vec![RollupCard {
+            key: "run/8".to_string(),
+            mesh_id: 3,
+            mesh_name: "Buildmesh".to_string(),
+            node_id: None,
+            node_name: "Review".to_string(),
+            run_id: Some(8),
+            signal: RollupSignal::ErrorLoop,
+            text: "The same step failed three times.".to_string(),
+            choices: Vec::new(),
+            since_ms: 1_793_793_700_000,
+        }],
+        working: vec![RollupWork {
+            key: "node/18".to_string(),
+            kind: RollupWorkKind::Node,
+            mesh_id: 3,
+            mesh_name: "Buildmesh".to_string(),
+            node_id: Some(18),
+            run_id: None,
+            name: "Second agent".to_string(),
+            status: "running".to_string(),
+            text: "Running the suite".to_string(),
+            since_ms: 1_793_793_800_000,
+        }],
+        active: Vec::new(),
+        idle: vec![RollupMesh {
+            mesh_id: 4,
+            name: "Website".to_string(),
+            nodes: Vec::new(),
+            unread: 0,
+        }],
+        relay_unread: 2,
+    }
+}
+
 fn saved_prompts() -> Vec<crate::preferences::model::SavedPrompt> {
     vec![
         crate::preferences::model::SavedPrompt {
@@ -701,6 +875,30 @@ fn fixtures() -> Vec<Fixture> {
             },
         ),
         fixture("companion_task", &companion_task()),
+        fixture("relay_stream", &relay_stream()),
+        fixture("relay_rollup", &relay_rollup()),
+        fixture(
+            "relay_unread",
+            &crate::models::RelayUnread {
+                relay: 2,
+                meshes: vec![crate::models::MeshUnread {
+                    mesh_id: 3,
+                    unread: 1,
+                    read_at: 1_793_793_650_000,
+                }],
+            },
+        ),
+        fixture(
+            "relay_send_outcome",
+            &crate::models::RelaySendOutcome {
+                failures: vec![crate::models::RoomSendFailure {
+                    target: "Buildmesh / Created agent".to_string(),
+                    node_id: Some(17),
+                    message: "The node has stopped.".to_string(),
+                }],
+                companion_task: Some(companion_task()),
+            },
+        ),
         fixture(
             "mesh_github_url",
             &crate::http::routes::git::MeshGitHubUrl {
@@ -864,6 +1062,33 @@ fn fixtures() -> Vec<Fixture> {
                     kind: crate::models::RoomRecipientKind::Node,
                     node_id: Some(17),
                 }],
+            },
+            &[],
+        ),
+        request_fixture(
+            "relay_send_request",
+            &crate::http::routes::relay::RelaySendRequest {
+                text: "Use the existing parser.".to_string(),
+                targets: vec![
+                    crate::models::RelayTarget {
+                        kind: crate::models::RelayTargetKind::Node,
+                        mesh_id: 3,
+                        node_id: Some(17),
+                    },
+                    crate::models::RelayTarget {
+                        kind: crate::models::RelayTargetKind::Mesh,
+                        mesh_id: 4,
+                        node_id: None,
+                    },
+                ],
+            },
+            &[],
+        ),
+        request_fixture(
+            "relay_read_request",
+            &crate::http::routes::relay::RelayReadRequest {
+                mesh_id: Some(3),
+                read_at: 1_793_793_650_000,
             },
             &[],
         ),
