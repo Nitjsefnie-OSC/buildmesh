@@ -1785,7 +1785,8 @@ saved into the newly selected one.
   uncommitted changes or commits on no branch. If a selected worktree cannot be
   read, nothing is deleted and the message names it; deselect it to delete the
   rest. A worktree whose branch or folder is already gone can still be deleted,
-  and the confirmation says what could not be checked.
+  and the confirmation says what could not be checked. Deleting a worktree keeps
+  its branch, which you can delete from the same list afterwards.
 
 Both views act on the project root, never on a focused node's worktree.
 

@@ -1155,15 +1155,55 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
     // `findByText` resolves with the matched element (or throws after
     // timeout), so just confirming the call resolves is enough — no
     // `toBeInTheDocument` import needed.
-    await screen.findByText(/in hefty-slick-ocean/);
+    const badge = await screen.findByText(/in hefty-slick-ocean/);
+
+    const keepsBranch = 'listed below. Deleting a worktree keeps its branch, which you can delete afterwards.';
+    expect(orphanCheckbox.closest('[title]')?.getAttribute('title')).toBe(
+      `Checked out in worktree "hefty-slick-ocean", ${keepsBranch}`,
+    );
+    expect(badge.title).toBe(
+      `Checked out in the worktree at /repos/demo/.claude/worktrees/hefty-slick-ocean, ${keepsBranch}`,
+    );
   });
 
-  /**
-   * Same recommendation contract as `is_active`: a branch HEAD of a
-   * worktree (orphan or live) is NOT in the "Select recommended" set.
-   * The user has to delete the worktree row, which cascades to the
-   * branch via `remove_one_worktree_and_branch`.
-   */
+  it('suggests deleting the branch afterwards only where the worktree can be deleted here', async () => {
+    const [, done] = PRUNE_INFO[0].local_branches;
+    const pathOf = (name: string) => `/repos/demo/.worktrees/${name}`;
+    const branch = (name: string, flags: { is_head?: boolean; is_active?: boolean } = {}) =>
+      ({ ...done, name, checked_out_in_worktree: pathOf(name), ...flags });
+    const worktree = (name: string, flags: { is_active?: boolean; is_pool?: boolean } = {}) =>
+      ({ path: pathOf(name), branch: name, is_active: false, is_stale: false, is_pool: false, ...flags });
+    mockBackend({
+      prune: [{
+        ...PRUNE_INFO[0],
+        local_branches: [
+          branch('root', { is_head: true }), branch('live', { is_active: true }), branch('agent'), branch('pooled'), branch('kept'),
+        ],
+        worktrees: [
+          worktree('root'), worktree('live'), worktree('agent', { is_active: true }), worktree('pooled', { is_pool: true }), worktree('kept'),
+        ],
+      }],
+    });
+    openProbeDestination('worktrees');
+    await screen.findByText('in kept');
+
+    const titles = (name: string) => {
+      const badge = screen.getByText(`in ${name}`);
+      return [badge.closest('div[title]')?.getAttribute('title'), badge.title];
+    };
+    const held = (name: string, advice = '') => [
+      `Checked out in worktree "${name}", listed below.${advice}`,
+      `Checked out in the worktree at ${pathOf(name)}, listed below.${advice}`,
+    ];
+    expect(['root', 'live', 'agent', 'pooled', 'kept'].map(titles)).toEqual([
+      held('root'),
+      ['Active — cannot delete', held('live')[1]],
+      held('agent'),
+      held('pooled'),
+      held('kept', ' Deleting a worktree keeps its branch, which you can delete afterwards.'),
+    ]);
+  });
+
   it('branches checked out in a worktree are not in "Select recommended"', async () => {
     mockBackend({
       prune: [

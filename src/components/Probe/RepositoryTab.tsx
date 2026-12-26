@@ -85,20 +85,6 @@ const pathDirname = (p: string): string => p.split(/[/\\]/).pop() ?? p;
 const branchKey = (repo: string, name: string) => `b:${repo}::${name}`;
 const worktreeKey = (path: string) => `w:${path}`;
 
-// "Safe to prune" recommendation. A branch is recommended when it isn't the
-// current HEAD, has nothing uncommitted to lose, isn't held by an active
-// agent node, isn't checked out as the HEAD of *any* working tree on disk
-// (main or linked, live or orphan), and is either fully merged into main or
-// orphaned (its upstream remote branch is gone). The `!is_active` clause
-// mirrors the worktree rule — a live agent on a branch must close the node
-// first before the branch becomes prunable. The `!checked_out_in_worktree`
-// clause catches the orphan-worktree case `is_active` misses: when an
-// agent node was deleted/archived but its directory survives, the branch
-// is HEAD of a working tree git refuses to delete, and the only safe path
-// is to remove the worktree (which cascades to the branch via
-// `remove_one_worktree_and_branch`). A worktree is recommended when its
-// branch no longer exists (stale) and no agent is using it. Mirrors the
-// legacy section's logic.
 const isRecommendedBranch = (b: BranchInfo) =>
   !b.is_head &&
   !b.has_uncommitted &&
@@ -115,6 +101,8 @@ function describeRisk(check: WorktreeDeleteCheck): string | null {
   ].filter(Boolean);
   return risks.length > 0 ? risks.join(' and ') : null;
 }
+
+const isUndeletableWorktree = (w: WorktreeInfo) => w.is_active || w.is_pool;
 
 const isRecommendedWorktree = (w: WorktreeInfo) => !w.is_active && w.is_stale;
 
@@ -921,17 +909,14 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
               // `checked_out_in_worktree` catches the orphan-worktree
               // case `is_active` misses: a branch is HEAD of some
               // working tree on disk (main or linked, live or orphan).
-              // Deleting the branch while a worktree holds it would hit
-              // libgit2's "current HEAD of a linked repository" error;
-              // the safe path is to remove the worktree above, which
-              // already cascades to the branch via
-              // `remove_one_worktree_and_branch`. Same UI treatment as
-              // `is_active` — disabled checkbox, dimmed row, "in
-              // worktree" badge pointing at the holding worktree.
               const undeletable = b.is_active || !!b.checked_out_in_worktree;
               const inWorktreeName = b.checked_out_in_worktree
                 ? pathDirname(b.checked_out_in_worktree)
                 : null;
+              const holder = repo.worktrees.find((w) => w.path === b.checked_out_in_worktree);
+              const worktreeHint = b.is_head || b.is_active || (holder && isUndeletableWorktree(holder))
+                ? 'listed below.'
+                : 'listed below. Deleting a worktree keeps its branch, which you can delete afterwards.';
               return (
                 <SelectableRow
                   key={key}
@@ -943,7 +928,7 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
                     b.is_active
                       ? 'Active — cannot delete'
                       : b.checked_out_in_worktree
-                      ? `Checked out in worktree "${inWorktreeName}" — remove the worktree above to delete this branch`
+                      ? `Checked out in worktree "${inWorktreeName}", ${worktreeHint}`
                       : undefined
                   }
                   badges={
@@ -962,7 +947,7 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
                         <Badge
                           color="bg-status-warning/15 text-status-warning"
                           text={`in ${inWorktreeName}`}
-                          title={`Branch is HEAD of worktree at ${b.checked_out_in_worktree} — delete the worktree to remove this branch`}
+                          title={`Checked out in the worktree at ${b.checked_out_in_worktree}, ${worktreeHint}`}
                         />
                       )}
                       {b.is_merged_into_main && (
@@ -1012,7 +997,7 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
               // The UI disables the checkbox; the backend
               // `delete_worktrees` rejects pool paths as
               // defence-in-depth.
-              const undeletable = w.is_active || w.is_pool;
+              const undeletable = isUndeletableWorktree(w);
               return (
                 <SelectableRow
                   key={key}
