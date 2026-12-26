@@ -117,8 +117,8 @@ export default function JumpScreen({
             const feed = await listIssues(mesh.id, signal).catch((cause: unknown) => {
               throw describe(cause, `Could not load issues for ${mesh.name}`);
             });
-            cache?.set(`issues:${mesh.id}`, feed);
             if (signal.aborted) return;
+            cache?.set(`issues:${mesh.id}`, feed);
             setData((current) => current && {
               ...current, issues: withRows(current.issues, mesh.id, feed.items),
             });
@@ -127,8 +127,8 @@ export default function JumpScreen({
             const feed = await listPulls(mesh.id, "open", signal).catch((cause: unknown) => {
               throw describe(cause, `Could not load pull requests for ${mesh.name}`);
             });
-            cache?.set(`pulls:${mesh.id}:open`, feed);
             if (signal.aborted) return;
+            cache?.set(`pulls:${mesh.id}:open`, feed);
             setData((current) => current && {
               ...current, pullRequests: withRows(current.pullRequests, mesh.id, feed.items),
             });

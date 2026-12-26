@@ -202,7 +202,7 @@ A subject change creates a new resource and disposes the outgoing one. The new
 resource is empty unless the reader passes `remember`: then it starts from the
 last successful read of that subject, marked `stale` until a read confirms it,
 so reopening a tab shows rows while it refreshes. A failed refresh keeps the
-rows, still stale, under a `ProbeRefreshError` banner. Stale rows are for
+rows, marks them stale, and shows a `ProbeRefreshError` banner. Stale rows are for
 reading: merge controls stay disabled until a read confirms the row. Memory is
 per loader, capped at eight subjects, lost on restart and never used with
 `discardOnError`.
@@ -238,7 +238,7 @@ work. Release the control on the acknowledgement and refresh behind it. A
 failed refresh after a successful write says the write was saved. Writes that
 the server decides (merge, cancel, pause, resume, delete) are never predicted.
 A merged pull request leaves the list on its acknowledgement and stays out if
-the next read still lists it.
+the next read still lists it, for as long as the tab stays open.
 
 ### Timing an interaction
 

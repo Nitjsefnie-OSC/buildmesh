@@ -39,6 +39,7 @@ export function AccountsPane() {
     loadProviders,
     loadPreferences,
     loadPairings,
+    dropReads,
     retryResource,
     setError,
     siteDirtyChange,
@@ -73,6 +74,7 @@ export function AccountsPane() {
   // is purely an account catalogue refresh now.
   const handleSaveAccount = async (account: ProviderAccount): Promise<boolean> => {
     const previous = accounts.find(a => a.id === account.id);
+    dropReads('accounts');
     setAccounts(prev => prev.map(a => (a.id === account.id ? account : a)));
     setError(null);
     try {
@@ -88,6 +90,7 @@ export function AccountsPane() {
     } catch (e) {
       if (previous) setAccounts(prev => prev.map(a => (a.id === account.id ? previous : a)));
       setError(formatError(e));
+      void loadAccounts();
       return false;
     }
   };
@@ -118,6 +121,7 @@ export function AccountsPane() {
       ...order.flatMap(id => previous.filter(account => account.id === id)),
       ...previous.filter(account => !order.includes(account.id)),
     ];
+    dropReads('accounts');
     setAccounts(reordered);
     setError(null);
     try {
@@ -125,9 +129,10 @@ export function AccountsPane() {
     } catch (e) {
       setAccounts(previous);
       setError(formatError(e));
+      void loadAccounts();
       return;
     }
-    await loadPairings();
+    await Promise.all([loadAccounts(), loadPairings()]);
   };
 
   /** Materialise a keyed first-class template from the catalog (ADR-0025). */

@@ -116,6 +116,7 @@ export interface UseSettingsResources extends SettingsResourceCallbacks {
     /** Issue #2154 — `null` when the probe failed (unknown, not "safe"). */
     keysInPreferences: string[] | null;
   } | null>;
+  dropReads: (key: ResourceKey) => void;
   loadPairings: () => Promise<{
     effective: api.ProviderPairing[];
     verifications: api.PairingVerification[];
@@ -180,6 +181,8 @@ export function useSettingsResources(
   useEffect(() => () => {
     for (const key of Object.keys(requestIdsRef.current) as ResourceKey[]) requestIdsRef.current[key]++;
   }, []);
+
+  const dropReads = useCallback((key: ResourceKey) => { requestIdsRef.current[key]++; }, []);
 
   const withResourceLoad = useCallback(
     async <T,>(
@@ -468,6 +471,7 @@ export function useSettingsResources(
     loadCoordinator,
     loadDevices,
     loadNetwork,
+    dropReads,
     retryResource,
   };
 }

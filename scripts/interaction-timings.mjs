@@ -198,7 +198,7 @@ const scenarios = [
     },
   },
   ...[false, true].map(failing => ({
-    name: failing ? 'Desktop: refused queue move until the order is back' : 'Desktop: move a queued run to the top (100 queued)',
+    name: failing ? 'Desktop: refused queue move until the error and the stored order show' : 'Desktop: move a queued run to the top (100 queued)',
     async run(browser, urls, options) {
       const app = await desktop(browser, urls.desktop, { large: true, ...options });
       await app.open('circuits');
@@ -236,7 +236,7 @@ const scenarios = [
     },
   },
   {
-    name: 'Desktop: first open of Settings',
+    name: 'Desktop: first open of Settings, 1.5 s after launch',
     async run(browser, urls, options) {
       const app = await desktop(browser, urls.desktop, options);
       await app.page.waitForTimeout(1500);
@@ -245,7 +245,7 @@ const scenarios = [
     },
   },
   {
-    name: 'Desktop: first open of the Circuits tab',
+    name: 'Desktop: first open of the Circuits tab, 1.5 s after opening the Probe',
     async run(browser, urls, options) {
       const app = await desktop(browser, urls.desktop, options);
       await app.page.waitForTimeout(1500);
@@ -304,7 +304,7 @@ const scenarios = [
     },
   },
   {
-    name: 'Phone: first visit to Usage, 400 ms per script',
+    name: 'Phone: first visit to Usage, 2.5 s after launch, 400 ms per script',
     async run(browser, urls, options) {
       const app = await phone(browser, urls.mobile, { assetDelay: 400, ...options });
       await app.page.waitForTimeout(2500);
@@ -323,7 +323,7 @@ const scenarios = [
     },
   },
   ...[false, true].map(failing => ({
-    name: failing ? 'Phone: refused rename until the old name is back' : 'Phone: rename an agent',
+    name: failing ? 'Phone: refused rename until the error and the stored name show' : 'Phone: rename an agent',
     async run(browser, urls, options) {
       const app = await phone(browser, urls.mobile, options);
       await app.page.getByTestId('node-1').click();

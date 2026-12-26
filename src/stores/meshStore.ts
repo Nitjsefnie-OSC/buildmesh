@@ -142,6 +142,10 @@ export const useMeshStore = create<MeshState>((set, get) => {
     if (get().meshesById.has(id)) collectionRevision += 1;
   }
 
+  const fieldWrites = new Map<string, {
+    stored: unknown; storedBy: number; shown: unknown; started: number; pending: number;
+  }>();
+
   async function writeRowField<K extends 'name' | 'color' | 'layout'>(
     id: number, field: K, value: Mesh[K], write: () => Promise<unknown>,
   ): Promise<void> {
@@ -154,15 +158,31 @@ export const useMeshStore = create<MeshState>((set, get) => {
         meshesById: new Map([...state.meshesById, [id, updated]]),
       };
     });
-    const previous = get().meshesById.get(id)?.[field];
+    const key = `${id}:${field}`;
+    const current = get().meshesById.get(id)?.[field] as Mesh[K];
+    const entry = fieldWrites.get(key) ?? { stored: current, storedBy: 0, shown: current, started: 0, pending: 0 };
+    fieldWrites.set(key, entry);
+    const order = ++entry.started;
+    entry.pending += 1;
+    entry.shown = value;
     commitRowMutation(id);
     patch(value);
+    const settle = () => {
+      commitRowMutation(id);
+      entry.pending -= 1;
+      if (entry.pending > 0) return;
+      fieldWrites.delete(key);
+      patch(entry.stored as Mesh[K], entry.storedBy > 0 ? undefined : entry.shown as Mesh[K]);
+    };
     try {
       await write();
-      commitRowMutation(id);
+      if (order > entry.storedBy) {
+        entry.stored = value;
+        entry.storedBy = order;
+      }
+      settle();
     } catch (e) {
-      commitRowMutation(id);
-      patch(previous as Mesh[K], value);
+      settle();
       set({ error: formatError(e) });
       throw e;
     }

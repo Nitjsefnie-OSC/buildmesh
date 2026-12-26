@@ -56,6 +56,7 @@ function LoadedCircuitEditor({
 
   const load = useCallback(async () => {
     const circuitRead = getCircuit(circuitId).then(setCircuit);
+    circuitRead.catch(reason => setError(formatError(reason)));
     const runsRead = listCircuitRuns(circuitId, 30).then(setRuns);
     const failure = (await Promise.allSettled([circuitRead, runsRead])).find(result => result.status === 'rejected');
     if (failure) {

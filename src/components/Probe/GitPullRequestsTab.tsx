@@ -244,7 +244,6 @@ export function GitPullRequestsTab() {
   // The first page is the resource's own read; every further page is appended
   // here by "Load more". `morePages` keeps its own cursor because once a page
   // has been appended, the next cursor comes from that page, not the first.
-  //
   const [mergedUrls, setMergedUrls] = useState<ReadonlySet<string>>(new Set());
   const listed = useCallback(
     (pr: GitHubPullRequest) => stateFilter !== 'open' || !mergedUrls.has(pr.url),

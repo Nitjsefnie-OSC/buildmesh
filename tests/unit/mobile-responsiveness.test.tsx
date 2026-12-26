@@ -113,6 +113,21 @@ describe("returning to the agent list", () => {
     await waitFor(() => expect((screen.getByTestId("attn-approve-7") as HTMLButtonElement).disabled).toBe(false));
   });
 
+  it("holds Approve again when a refresh fails, until a read confirms the request", async () => {
+    answers["/api/nodes"] = json([asking]);
+    await openList();
+    const approve = () => screen.getByTestId("attn-approve-7") as HTMLButtonElement;
+    expect(approve().disabled).toBe(false);
+    for (const failure of [unreachable, json({ error: "busy" }, 503)]) {
+      answers["/api/nodes"] = failure;
+      await poll();
+      await waitFor(() => expect(approve().disabled).toBe(true));
+      answers["/api/nodes"] = json([asking]);
+      await poll();
+      await waitFor(() => expect(approve().disabled).toBe(false));
+    }
+  });
+
   it("drops a closed agent from the cached list", () => {
     const cache = new ScreenCache();
     cache.set("list", { meshes: [mesh], nodes: [node(), node({ id: 8 })], circuitRuns: new Map(), providers: [] });

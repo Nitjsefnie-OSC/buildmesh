@@ -83,8 +83,10 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
           // the full-screen offline overlay would be a false claim that also
           // hides the data we deliberately kept. Show a notice that says the
           // snapshot may be stale, and leave the list on screen.
+          setLive(false);
           setStaleNotice('unread');
         } else if (hasSnapshot.current) {
+          setLive(false);
           setStaleNotice('unreachable');
         } else {
           onOffline();

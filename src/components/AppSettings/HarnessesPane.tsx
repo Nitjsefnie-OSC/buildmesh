@@ -68,6 +68,7 @@ export function HarnessesPane({
     loadProviders,
     loadAccounts,
     loadPairings,
+    dropReads,
     retryResource,
     setError,
     siteDirtyChange,
@@ -80,6 +81,11 @@ export function HarnessesPane({
   // on failure. The remaining three are pure reads off the committed
   // payload and are derived inline (see below).
   const [pairings, setPairings] = useState<ProviderPairing[]>([]);
+  const pairingEdits = useRef(0);
+  const beginPairingEdit = () => {
+    pairingEdits.current += 1;
+    dropReads('pairings');
+  };
   const [pairingVerifications, setPairingVerifications] = useState<PairingVerification[]>([]);
 
   // Adopt each committed pairing load *during render* rather than from an
@@ -207,8 +213,9 @@ export function HarnessesPane({
       // account card shows a stale "no key" state until the modal is
       // reopened. Update and detach below deliberately do NOT refresh
       // accounts — neither mutates a provider's key.
+      const attached = pairingEdits.current;
       void api.getProviderPairings().then(
-        stored => { if (Array.isArray(stored)) setPairings(stored); },
+        stored => { if (Array.isArray(stored) && attached === pairingEdits.current) setPairings(stored); },
         () => undefined,
       );
       void Promise.all([loadRouting(), loadProviders(), loadAccounts(), loadPairings()]);
@@ -225,6 +232,7 @@ export function HarnessesPane({
     modelTiers: api.ModelTiers | null,
   ) => {
     setError(null);
+    beginPairingEdit();
     try {
       await api.updateProviderPairing(harnessId, providerId, baseUrl, modelTiers);
       // Update changes pairings too (model tiers / base URL live
@@ -238,12 +246,14 @@ export function HarnessesPane({
       void Promise.all([loadRouting(), loadProviders(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
+      void loadPairings();
       throw e;
     }
   };
 
   const handleDetachProvider = async (harnessId: string, providerId: string) => {
     setError(null);
+    beginPairingEdit();
     try {
       await api.removeProviderPairing(harnessId, providerId);
       // Detach removes the pairing — both providers and pairings
@@ -255,6 +265,7 @@ export function HarnessesPane({
       void Promise.all([loadRouting(), loadProviders(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
+      void loadPairings();
       throw e;
     }
   };
@@ -313,6 +324,7 @@ export function HarnessesPane({
         (rank.get(a.provider_id) ?? previousIndex.get(a.provider_id) ?? 0) -
         (rank.get(b.provider_id) ?? previousIndex.get(b.provider_id) ?? 0),
     );
+    beginPairingEdit();
     setPairings([...outside, ...reorderedWithin]);
     setError(null);
     try {
@@ -321,6 +333,7 @@ export function HarnessesPane({
       setPairings(previous);
       setError(formatError(e));
     }
+    void loadPairings();
   };
 
   // Persist a new spawn-menu harness order (issue #573). Optimistically reorder

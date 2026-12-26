@@ -115,7 +115,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       const owner = new AbortController();
       request = owner;
       const current = () => active && request === owner && !owner.signal.aborted;
-      if (state.data === null || state.stale || options.manual) {
+      if (state.data === null || (state.stale && !state.attempted) || options.manual) {
         publish({ loading: true, error: null, refreshing: state.refreshing || !!options.manual });
       }
       const errorAtEntry = state.error;
@@ -137,7 +137,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       } catch (cause) {
         if (!current()) return false;
         publish({
-          ...(discardOnError ? { data: null } : {}),
+          ...(discardOnError ? { data: null } : { stale: state.data !== null }),
           error: formatError(cause), loading: false, attempted: true, refreshing: false,
         });
         return false;
@@ -160,7 +160,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       if (!active || state.data === null) return;
       request?.abort();
       publish({ data: update(state.data), loading: false, refreshing: false });
-      if (state.stale) void resource.reload();
+      if (state.stale && memoryKey !== undefined) void resource.reload();
     },
     reportError(error: string | null) {
       if (active) publish({ error });

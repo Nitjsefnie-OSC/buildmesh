@@ -37,6 +37,7 @@ export default function ChangesScreen({
   const cache = useScreenCache();
   const [cached] = useState(() => cache?.get(`changes:${node.id}`));
   const [status, setStatus] = useState<GitStatusWindow | null>(cached?.status ?? null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
   const [summary, setSummary] = useState<GitSummary | null>(cached?.summary ?? null);
   const [branch, setBranch] = useState<string | null>(cached?.branch ?? null);
   const [ghOk, setGhOk] = useState<boolean | null>(() => cache?.get("ghAuth") ?? null);
@@ -79,8 +80,8 @@ export default function ChangesScreen({
     ).finally(() => { if (!signal.aborted) setRefreshing(false); });
     void settle(
       gitSummary(node.id, signal),
-      (next) => { setSummary(next); remember({ summary: next }); },
-      () => { setSummary(null); remember({ summary: undefined }); },
+      (next) => { setSummary(next); setSummaryFailed(false); remember({ summary: next }); },
+      () => { setSummary(null); setSummaryFailed(true); remember({ summary: undefined }); },
     );
     void settle(
       gitBranch(node.id, signal),
@@ -139,6 +140,7 @@ export default function ChangesScreen({
             <span data-testid="changes-identity">
               {identity.isWorktree ? `branch: ${identity.worktreeSlug}` : "Repository root"}
             </span>
+            {summaryFailed && " · File counts unavailable"}
             {summary && (
               <>
                 {" · "}

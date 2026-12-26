@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { AppSettingsModal } from '../../src/components/AppSettings/AppSettingsModal';
 import { AccountOrderList } from '../../src/components/AppSettings/AccountOrderList';
@@ -184,6 +184,36 @@ describe('Settings — account order', () => {
         { order: ['minimax', 'anthropic'] },
       ]),
     );
+    expect(firstAccountId()).toBe('minimax');
+  });
+
+  it('keeps the new order when a read from an earlier save lands after it', async () => {
+    mockBackend();
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let stored = accounts;
+    let releaseOld: (() => void) | undefined;
+    let hold = false;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'set_provider_account_order') {
+        stored = [...accounts].reverse();
+        return Promise.resolve(undefined);
+      }
+      if (cmd !== 'get_provider_accounts') return base(cmd, args);
+      const rows = stored;
+      if (!hold) return Promise.resolve(rows);
+      hold = false;
+      return new Promise(resolve => { releaseOld = () => resolve(rows); });
+    });
+    render(<AppSettingsModal onClose={() => {}} />);
+    await screen.findByText('Anthropic / Claude');
+    await openSettingsPane('Providers');
+    stubRects(['anthropic', 'minimax']);
+    hold = true;
+    fireEvent.click(screen.getByLabelText('Enable MiniMax'));
+    await vi.waitFor(() => expect(releaseOld).toBeTruthy());
+    await dragFirstRowPastSecond();
+    await vi.waitFor(() => expect(firstAccountId()).toBe('minimax'));
+    await act(async () => { releaseOld!(); });
     expect(firstAccountId()).toBe('minimax');
   });
 

@@ -60,6 +60,43 @@ describe('mesh edits', () => {
     expect(shown()?.color).toBe('#333333');
   });
 
+  it('keeps the saved value when a list read starts and ends inside the write', async () => {
+    const write = deferred();
+    backend({ update_mesh_color: () => write.promise, list_meshes: () => [mesh] });
+    const save = useMeshStore.getState().updateMeshColor(1, '#222222');
+    await useMeshStore.getState().refreshMeshes();
+    write.resolve();
+    await save;
+    expect(shown()?.color).toBe('#222222');
+  });
+
+  it.each([[0, 1], [1, 0]])('returns to the stored value when overlapping writes are refused in order %i, %i', async (...order) => {
+    const writes = [deferred(), deferred()];
+    let started = 0;
+    backend({ update_mesh_color: () => writes[started++].promise });
+    const saves = ['#222222', '#333333'].map(color => (
+      useMeshStore.getState().updateMeshColor(1, color).catch(() => undefined)
+    ));
+    for (const index of order) {
+      writes[index].reject(new Error('refused'));
+      await saves[index];
+    }
+    expect(shown()?.color).toBe('#111111');
+  });
+
+  it('shows the write that was stored when a newer one is refused first', async () => {
+    const writes = [deferred(), deferred()];
+    let started = 0;
+    backend({ update_mesh_color: () => writes[started++].promise });
+    const older = useMeshStore.getState().updateMeshColor(1, '#222222');
+    const newer = useMeshStore.getState().updateMeshColor(1, '#333333').catch(() => undefined);
+    writes[1].reject(new Error('refused'));
+    await newer;
+    writes[0].resolve();
+    await older;
+    expect(shown()?.color).toBe('#222222');
+  });
+
   it('does not let a list read that overlaps the edit bring the old value back', async () => {
     const read = deferred<Mesh[]>();
     const write = deferred();
@@ -119,6 +156,21 @@ describe('remembered Probe data', () => {
     again.mutate(value => `${value} edited`);
     expect(again.getSnapshot().data).toBe('first edited');
     await waitFor(() => expect(again.getSnapshot()).toMatchObject({ data: 'confirmed', stale: false }));
+  });
+
+  it('marks confirmed rows stale when a refresh fails, and keeps them so while it is retried', async () => {
+    const held = deferred<string>();
+    const load = vi.fn<ProbeLoader<string>>()
+      .mockResolvedValueOnce('rows').mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(held.promise);
+    const resource = await visit(load);
+    await resource.reload();
+    expect(resource.getSnapshot().stale).toBe(false);
+    await resource.reload();
+    const retry = resource.reload({ manual: true });
+    expect(resource.getSnapshot()).toMatchObject({ data: 'rows', error: null, stale: true });
+    held.resolve('rows');
+    await retry;
+    expect(resource.getSnapshot().stale).toBe(false);
   });
 
   it('never remembers data that must be absent after an error, or another subject', async () => {
