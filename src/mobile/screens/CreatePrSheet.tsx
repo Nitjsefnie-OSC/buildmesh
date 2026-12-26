@@ -176,6 +176,7 @@ export default function CreatePrSheet({
           disabled={submitting}
           style={{
             width: 110,
+            minHeight: 44,
             padding: "4px 8px",
             borderRadius: 6,
             background: "var(--surface-2)",
