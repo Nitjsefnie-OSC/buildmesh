@@ -1,6 +1,5 @@
 import {
   Suspense,
-  lazy,
   useCallback,
   useEffect,
   useRef,
@@ -23,30 +22,20 @@ import { useBrowserAttentionNotifications } from "./useBrowserAttentionNotificat
 import { PulseDots, ScreenLoading, Sheet } from "./ui";
 import { textSize } from "./textSize";
 import { ScreenCache, ScreenCacheProvider } from "./screenCache";
-import { preloadable, preloadWhenIdle } from "./preload";
+import { lazyComponent, preloadWhenIdle } from "../lib/preload";
 
 // Terminal pulls in xterm.js + FitAddon (~90 KB gzipped). Most mobile
 // sessions look at the node list and don't open a terminal; defer the
 // chunk until first use to keep the initial load fast.
-const loadTerminal = preloadable(() => import("./screens/TerminalScreen"));
-const loadChanges = preloadable(() => import("./screens/ChangesScreen"));
-const loadDiff = preloadable(() => import("./screens/DiffScreen"));
-const loadCreatePr = preloadable(() => import("./screens/CreatePrSheet"));
-const loadArchive = preloadable(() => import("./screens/ArchivedNodesScreen"));
-const loadIssues = preloadable(() => import("./screens/IssuesScreen"));
-const loadUsage = preloadable(() => import("./screens/UsageScreen"));
-const loadSettings = preloadable(() => import("./screens/SettingsScreen"));
-const loadJump = preloadable(() => import("./screens/JumpScreen"));
-
-const TerminalScreen = lazy(loadTerminal);
-const ChangesScreen = lazy(loadChanges);
-const DiffScreen = lazy(loadDiff);
-const CreatePrSheet = lazy(loadCreatePr);
-const ArchivedNodesScreen = lazy(loadArchive);
-const IssuesScreen = lazy(loadIssues);
-const UsageScreen = lazy(loadUsage);
-const SettingsScreen = lazy(loadSettings);
-const JumpScreen = lazy(loadJump);
+const { Component: TerminalScreen, preload: loadTerminal } = lazyComponent(() => import("./screens/TerminalScreen"));
+const { Component: ChangesScreen, preload: loadChanges } = lazyComponent(() => import("./screens/ChangesScreen"));
+const { Component: DiffScreen, preload: loadDiff } = lazyComponent(() => import("./screens/DiffScreen"));
+const { Component: CreatePrSheet, preload: loadCreatePr } = lazyComponent(() => import("./screens/CreatePrSheet"));
+const { Component: ArchivedNodesScreen, preload: loadArchive } = lazyComponent(() => import("./screens/ArchivedNodesScreen"));
+const { Component: IssuesScreen, preload: loadIssues } = lazyComponent(() => import("./screens/IssuesScreen"));
+const { Component: UsageScreen, preload: loadUsage } = lazyComponent(() => import("./screens/UsageScreen"));
+const { Component: SettingsScreen, preload: loadSettings } = lazyComponent(() => import("./screens/SettingsScreen"));
+const { Component: JumpScreen, preload: loadJump } = lazyComponent(() => import("./screens/JumpScreen"));
 
 // The screens one tap away from where the user is. The terminal's large chunk
 // waits until an agent is open, so browsing the list never pays for it.

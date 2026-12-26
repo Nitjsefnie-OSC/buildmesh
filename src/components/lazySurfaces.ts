@@ -32,79 +32,56 @@
  * the content (`findBy*`) or preload the chunk first. See
  * `docs/agents/engineering-reference.md` ("Async UI, refresh, polling").
  */
-import { lazy } from 'react';
-import type { CircuitEditorOverlay } from './Circuits/CircuitEditorOverlay';
-import type { AppSettingsModal } from './AppSettings/AppSettingsModal';
-import type { RemoteAccessModal } from './RemoteAccess/RemoteAccessModal';
-import type { AgentNodeView } from './AgentNodeView/AgentNodeView';
-import type { ProbePanel } from './Probe/ProbePanel';
-import type { CommandOmnibar } from './CommandOmnibar/CommandOmnibar';
-import type { MeshCreateModal } from './Mesh/MeshCreateModal';
-import type { CloneProgressModal } from './Mesh/CloneProgressModal';
-import type { CanvasSpawnMenu } from './AgentNodeView/CanvasSpawnMenu';
-import type { ShortcutCheatsheet } from './ShortcutCheatsheet/ShortcutCheatsheet';
-import type { HelpSupportModal } from './HelpSupport/HelpSupportModal';
+import { lazyComponent } from '../lib/preload';
 
 /** The circuit canvas editor overlay (issue #1209). */
-export function loadCircuitEditorOverlay(): Promise<{ default: typeof CircuitEditorOverlay }> {
-  return import('./Circuits/CircuitEditorOverlay').then((m) => ({ default: m.CircuitEditorOverlay }));
-}
+export const { Component: LazyCircuitEditorOverlay, preload: loadCircuitEditorOverlay } = lazyComponent(
+  () => import('./Circuits/CircuitEditorOverlay').then((m) => ({ default: m.CircuitEditorOverlay })),
+);
 
 /** The app settings modal. */
-export function loadAppSettingsModal(): Promise<{ default: typeof AppSettingsModal }> {
-  return import('./AppSettings/AppSettingsModal').then((m) => ({ default: m.AppSettingsModal }));
-}
+export const { Component: LazyAppSettingsModal, preload: loadAppSettingsModal } = lazyComponent(
+  () => import('./AppSettings/AppSettingsModal').then((m) => ({ default: m.AppSettingsModal })),
+);
 
 /** The remote-access (LAN / phone pairing) modal. */
-export function loadRemoteAccessModal(): Promise<{ default: typeof RemoteAccessModal }> {
-  return import('./RemoteAccess/RemoteAccessModal').then((m) => ({ default: m.RemoteAccessModal }));
-}
+export const { Component: LazyRemoteAccessModal, preload: loadRemoteAccessModal } = lazyComponent(
+  () => import('./RemoteAccess/RemoteAccessModal').then((m) => ({ default: m.RemoteAccessModal })),
+);
 
-export const LazyCircuitEditorOverlay = lazy(loadCircuitEditorOverlay);
-export const LazyAppSettingsModal = lazy(loadAppSettingsModal);
-export const LazyRemoteAccessModal = lazy(loadRemoteAccessModal);
+export const { Component: LazyAgentNodeView, preload: loadAgentNodeView } = lazyComponent(
+  () => import('./AgentNodeView/AgentNodeView').then((m) => ({ default: m.AgentNodeView })),
+);
 
-export function loadAgentNodeView(): Promise<{ default: typeof AgentNodeView }> {
-  return import('./AgentNodeView/AgentNodeView').then((m) => ({ default: m.AgentNodeView }));
-}
+export const { Component: LazyProbePanel, preload: loadProbePanel } = lazyComponent(
+  () => import('./Probe/ProbePanel').then((m) => ({ default: m.ProbePanel })),
+);
 
-export function loadProbePanel(): Promise<{ default: typeof ProbePanel }> {
-  return import('./Probe/ProbePanel').then((m) => ({ default: m.ProbePanel }));
-}
+export const { Component: LazyCommandOmnibar, preload: loadCommandOmnibar } = lazyComponent(
+  () => import('./CommandOmnibar/CommandOmnibar').then((m) => ({ default: m.CommandOmnibar })),
+);
 
-export function loadCommandOmnibar(): Promise<{ default: typeof CommandOmnibar }> {
-  return import('./CommandOmnibar/CommandOmnibar').then((m) => ({ default: m.CommandOmnibar }));
-}
+export const { Component: LazyMeshCreateModal, preload: loadMeshCreateModal } = lazyComponent(
+  () => import('./Mesh/MeshCreateModal').then((m) => ({ default: m.MeshCreateModal })),
+);
 
-export function loadMeshCreateModal(): Promise<{ default: typeof MeshCreateModal }> {
-  return import('./Mesh/MeshCreateModal').then((m) => ({ default: m.MeshCreateModal }));
-}
+export const { Component: LazyCloneProgressModal, preload: loadCloneProgressModal } = lazyComponent(
+  () => import('./Mesh/CloneProgressModal').then((m) => ({ default: m.CloneProgressModal })),
+);
 
-export function loadCloneProgressModal(): Promise<{ default: typeof CloneProgressModal }> {
-  return import('./Mesh/CloneProgressModal').then((m) => ({ default: m.CloneProgressModal }));
-}
+export const { Component: LazyCanvasSpawnMenu, preload: loadCanvasSpawnMenu } = lazyComponent(
+  () => import('./AgentNodeView/CanvasSpawnMenu').then((m) => ({ default: m.CanvasSpawnMenu })),
+);
 
-export function loadCanvasSpawnMenu(): Promise<{ default: typeof CanvasSpawnMenu }> {
-  return import('./AgentNodeView/CanvasSpawnMenu').then((m) => ({ default: m.CanvasSpawnMenu }));
-}
+export const { Component: LazyShortcutCheatsheet, preload: loadShortcutCheatsheet } = lazyComponent(
+  () => import('./ShortcutCheatsheet/ShortcutCheatsheet').then((m) => ({ default: m.ShortcutCheatsheet })),
+);
 
-export function loadShortcutCheatsheet(): Promise<{ default: typeof ShortcutCheatsheet }> {
-  return import('./ShortcutCheatsheet/ShortcutCheatsheet').then((m) => ({ default: m.ShortcutCheatsheet }));
-}
+export const { Component: LazyHelpSupportModal, preload: loadHelpSupportModal } = lazyComponent(
+  () => import('./HelpSupport/HelpSupportModal').then((m) => ({ default: m.HelpSupportModal })),
+);
 
-export function loadHelpSupportModal(): Promise<{ default: typeof HelpSupportModal }> {
-  return import('./HelpSupport/HelpSupportModal').then((m) => ({ default: m.HelpSupportModal }));
-}
-
-export const LazyAgentNodeView = lazy(loadAgentNodeView);
-export const LazyProbePanel = lazy(loadProbePanel);
-export const LazyCommandOmnibar = lazy(loadCommandOmnibar);
-export const LazyMeshCreateModal = lazy(loadMeshCreateModal);
-export const LazyCloneProgressModal = lazy(loadCloneProgressModal);
-export const LazyCanvasSpawnMenu = lazy(loadCanvasSpawnMenu);
-export const LazyShortcutCheatsheet = lazy(loadShortcutCheatsheet);
-export const LazyHelpSupportModal = lazy(loadHelpSupportModal);
-export const LazyRelayDesk = lazy(() => import('./Relay/RelayDesk'));
+export const { Component: LazyRelayDesk, preload: loadRelayDesk } = lazyComponent(() => import('./Relay/RelayDesk'));
 
 /**
  * The lazy surfaces this module owns, by name.
@@ -127,6 +104,17 @@ export const LAZY_SURFACE_LOADERS = {
   shortcutCheatsheet: loadShortcutCheatsheet,
   helpSupportModal: loadHelpSupportModal,
 } as const;
+
+/**
+ * The surfaces a click or shortcut opens at any moment. The desktop shell
+ * loads them once it is idle, so the first open renders at once and launch
+ * still pays for none of them. The circuit editor is left out: its chunk is
+ * the largest and most sessions never open it.
+ */
+export const IDLE_SURFACE_LOADERS = [
+  loadProbePanel, loadCommandOmnibar, loadCanvasSpawnMenu, loadAppSettingsModal,
+  loadMeshCreateModal, loadRemoteAccessModal, loadShortcutCheatsheet, loadHelpSupportModal,
+];
 
 /** The name of a lazy surface this module owns. */
 export type LazySurfaceName = keyof typeof LAZY_SURFACE_LOADERS;

@@ -700,7 +700,7 @@ first pull request read, and again after a failed one. Open and closed pull requ
 separate entries, so one filter's rows never appear under the other. Renaming and closing
 an agent update the cached list on acknowledgement.
 
-**Code loads ahead of the tap.** Once the desktop has answered, `src/mobile/preload.ts`
+**Code loads ahead of the tap.** Once the desktop has answered, `src/lib/preload.ts`
 loads the chunks one tap away while the page is idle, one at a time, and not at all when
 the browser asks to save data. The terminal chunk waits until an agent is open.
 

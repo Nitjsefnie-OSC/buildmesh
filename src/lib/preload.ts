@@ -1,3 +1,5 @@
+import { lazy, type ComponentType } from 'react';
+
 type Loader<T> = () => Promise<T>;
 
 /**
@@ -14,6 +16,26 @@ export function preloadable<T>(load: Loader<T>): Loader<T> {
     });
     return pending;
   };
+}
+
+/**
+ * `React.lazy` for a chunk that may already be loaded.
+ *
+ * A plain promise resolves a tick too late: React shows the Suspense fallback
+ * and then keeps it for 300 ms so it does not flicker. A loaded module is
+ * therefore handed over synchronously, and the component renders at once.
+ */
+// The props are the loaded component's own; `lazy` needs `any` to infer them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyComponent<T extends ComponentType<any>>(load: Loader<{ default: T }>) {
+  let loaded: { default: T } | undefined;
+  const preload = preloadable(async () => (loaded = await load()));
+  const Component = lazy(() => {
+    const ready = loaded;
+    if (!ready) return preload();
+    return { then: (accept: (value: { default: T }) => void) => accept(ready) } as unknown as Promise<{ default: T }>;
+  });
+  return { Component, preload };
 }
 
 const IDLE_FALLBACK_MS = 300;

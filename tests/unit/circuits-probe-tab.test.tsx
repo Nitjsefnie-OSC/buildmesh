@@ -959,6 +959,32 @@ describe('CircuitsProbeTab', () => {
     });
   });
 
+  it('moves a queued run and flips a circuit before the backend answers, and puts both back on refusal', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let refuse!: (error: Error) => void;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'move_circuit_run' || cmd === 'set_circuit_enabled'
+        ? new Promise((_, reject) => { refuse = reject; })
+        : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const order = () => [...document.querySelectorAll('[data-testid^="queue-run-"]')].map(row => row.getAttribute('data-testid'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Move run 22 to top' }));
+    expect(order()).toEqual(['queue-run-22', 'queue-run-21']);
+    await act(async () => refuse(new Error('queue moved')));
+    expect(order()).toEqual(['queue-run-21', 'queue-run-22']);
+    expect(screen.getByRole('alert').textContent).toContain('queue moved');
+
+    fireEvent.click(screen.getByTestId('circuits-view-manage'));
+    const enabled = () => (screen.getByRole('checkbox', { name: `Enable ${CIRCUIT.name}` }) as HTMLInputElement).checked;
+    fireEvent.click(screen.getByRole('checkbox', { name: `Enable ${CIRCUIT.name}` }));
+    expect(enabled()).toBe(false);
+    await act(async () => refuse(new Error('disk full')));
+    expect(enabled()).toBe(true);
+  });
+
   it('shows the complete queue nearest-first with reorder, top/bottom and cancel controls', async () => {
     mockBackend({ queue: QUEUE });
     const user = userEvent.setup();
@@ -2642,8 +2668,9 @@ describe('CircuitsProbeTab run diagnostics (#1468)', () => {
     try {
       mockBackend({ runs: [RUN_DONE] });
       openProbeDestination('circuits');
+      // Past the panel's one-shot idle preload, which is not a clock.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(1000);
       });
       fireEvent.click(screen.getByTestId('circuits-view-history'));
       expect(screen.getByTestId('run-card-11')).toBeTruthy();
