@@ -30,7 +30,7 @@ on:
         description: 'cargo test filters, space separated: the module paths whose lib tests judge the mutants'
         required: false
         type: string
-        default: 'coordinator:: http::routes::mcp services::relay_rollup models::agent'
+        default: 'coordinator:: http::routes::mcp services::relay_rollup models::tests'
 
 permissions:
   contents: read
