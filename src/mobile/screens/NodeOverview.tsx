@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useScreenCache } from '../screenCache';
 import { AgentNode, Provider, closeNode, isAuthError, listNodes, listProviders, renameNode, restartNode, sendNodeKeys } from "../api";
 import { getNodeStatusConfig, hasLimitedLiveStatus, isSignalHealthProblem, nodeInputContext, nodeInputRequest, signalCapabilitiesForNode, signalHealthNote } from "../../lib/status";
 import { acceptsReply, canRestartNode, canResumeNode, endedReplyText, processHasEnded, withLifecycleEvent } from "../nodeControls";
@@ -31,6 +32,7 @@ export default function NodeOverview({
   onTerminalNode,
   onActionBusyChange,
   onChanges,
+  onRenamed,
   onAuthFailed,
 }: {
   node: AgentNode;
@@ -40,6 +42,8 @@ export default function NodeOverview({
   onTerminalNode?: (node: AgentNode) => void;
   onActionBusyChange?: (busy: boolean) => void;
   onChanges: () => void;
+  /** The desktop accepted a new name, so later screens show it too. */
+  onRenamed?: (node: AgentNode) => void;
   onAuthFailed: () => void;
   prompt?: string;
   draft?: string;
@@ -63,7 +67,9 @@ export default function NodeOverview({
   ) => void;
 }) {
   const [node, setNode] = useState(initial);
-  const [providers, setProviders] = useState<Provider[]>([]);
+  const cache = useScreenCache();
+  const [providers, setProviders] = useState<Provider[]>(() => cache?.get("list")?.providers ?? []);
+  const [pendingName, setPendingName] = useState<string | null>(null);
   const [localDraft, setLocalDraft] = useState("");
   const draft = savedDraft ?? localDraft;
   const [localBusy, setLocalBusy] = useState(false);
@@ -189,23 +195,37 @@ export default function NodeOverview({
     setControlNotice("");
     setRenaming(true);
   }
+  // The new name shows at once and stays on top of polls until the desktop
+  // answers. A refusal puts the old name back and reopens the form as typed.
   async function submitRename() {
     if (controlBusy) return;
+    const typed = renameValue;
     setControlBusy(true);
     setControlError("");
     setControlNotice("");
+    setPendingName(typed.trim());
+    setRenaming(false);
     try {
-      const updated = await renameNode(node.id, renameValue);
+      const updated = await renameNode(node.id, typed);
+      cache?.replaceNode(updated);
+      onRenamed?.(updated);
       if (!active.current) return;
-      setNode(updated);
-      setRenaming(false);
+      eventVersion.current += 1;
+      setNode((current) => ({ ...current, name: updated.name }));
       setControlNotice("Agent renamed.");
     } catch (e) {
       if (!active.current) return;
       if (isAuthError(e)) onAuthFailed();
-      else setControlError((e as Error).message);
+      else {
+        setControlError((e as Error).message);
+        setRenameValue(typed);
+        setRenaming(true);
+      }
     } finally {
-      if (active.current) setControlBusy(false);
+      if (active.current) {
+        setPendingName(null);
+        setControlBusy(false);
+      }
     }
   }
   async function restartOrResume() {
@@ -233,6 +253,7 @@ export default function NodeOverview({
     setControlNotice("");
     try {
       await closeNode(node.id);
+      cache?.removeNode(node.id);
       if (active.current) onBack();
     } catch (e) {
       if (!active.current) return;
@@ -261,7 +282,7 @@ export default function NodeOverview({
   return (
     <div className="screen">
       <AppBar
-        title={node.name}
+        title={pendingName ?? node.name}
         subtitle={
           <span className="status-label" style={{ color: statusColor(node.status).text }}>
             <StatusGlyph shape={status.glyph} color={statusColor(node.status).graphic} size={14} /> {status.label}
@@ -270,7 +291,7 @@ export default function NodeOverview({
         onBack={onBack}
       />
       <main className="mobile-page list-scroll node-detail">
-        <h1 className="visually-hidden">{node.name}</h1>
+        <h1 className="visually-hidden">{pendingName ?? node.name}</h1>
         {limitedLiveStatus && <span className="limited-live-status">Limited live status</span>}
         {error && (
           <p role="alert" className="inline-error">

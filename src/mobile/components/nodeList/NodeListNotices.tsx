@@ -2,20 +2,23 @@
 import { createPortal } from 'react-dom';
 import { CloseIcon } from '../../icons';
 import type { AgentNode } from '../../api';
+import type { StaleReason } from './useNodeListSnapshot';
 
 export function NodeListNotices({ toastStack, staleNotice, setStaleNotice, error, setError, committed, setCommitted, onOpenNode }: {
   toastStack?: HTMLElement | null;
-  staleNotice: boolean; setStaleNotice: (value: boolean) => void; error: string | null; setError: (value: string | null) => void;
+  staleNotice: StaleReason | null; setStaleNotice: (value: StaleReason | null) => void; error: string | null; setError: (value: string | null) => void;
   committed: AgentNode | null; setCommitted: (node: AgentNode | null) => void; onOpenNode: (node: AgentNode) => void;
 }) {
   const notices = <>
       {staleNotice && (
         <div className="toast" data-testid="stale-notice">
           <span style={{ flex: 1 }}>
-            The desktop could not read its current state. Showing the last known list.
+            {staleNotice === 'unreachable'
+              ? "Can't reach the desktop app. Showing the last known list."
+              : 'The desktop could not read its current state. Showing the last known list.'}
           </span>
           <button
-            onClick={() => setStaleNotice(false)}
+            onClick={() => setStaleNotice(null)}
             aria-label="Dismiss"
             className="toast-dismiss"
           >

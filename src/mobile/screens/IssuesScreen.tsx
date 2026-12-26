@@ -8,6 +8,7 @@ import {
   isAuthError,
 } from "../api";
 import { AppBar, CenterNote, PulseDots } from "../ui";
+import { useScreenCache } from "../screenCache";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
 import type { LaunchVisit } from "../launchVisit";
 import type { GitHubIssueFeed } from "../../types/generated/GitHubIssueFeed";
@@ -46,7 +47,10 @@ export default function IssuesScreen({
   onAuthFailed,
   backHandlerRef,
 }: Props) {
-  const [feed, setFeed] = useState<GitHubIssueFeed | null>(null);
+  const cache = useScreenCache();
+  const [feed, setFeed] = useState<GitHubIssueFeed | null>(() => cache?.get(`issues:${mesh.id}`) ?? null);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const issues = feed?.items ?? null;
   const [error, setError] = useState<string | null>(null);
   const [busyIssue, setBusyIssue] = useState<number | null>(null);
@@ -76,7 +80,7 @@ export default function IssuesScreen({
 
   useAsyncEffect((signal) => {
     lifetime.current = signal;
-    setFeed(null);
+    setFeed(cache?.get(`issues:${mesh.id}`) ?? null);
     setError(null);
     setSelectedIssue(null);
     setMenuIssue(null);
@@ -85,12 +89,20 @@ export default function IssuesScreen({
     // `pending` guards one launch per visit, so a visit that has moved on has
     // to release it: `spawn` early-returns while it is set, and `dismissMenu`
     // and the Back gate both refuse while it is set too, so leaving it behind
-    // would leave the sheet both undismissable and unlaunchable (issue #2327).
+    // would leave the sheet both undismissable and unlaunchable.
     pending.current = false;
-    listIssues(mesh.id)
+    // `visitId` is a dep for the same reason `mesh.id` is: a new visit is a new
+    // screen load, and this effect's cleanup is what aborts the previous
+    // visit's in-flight launch.
+  }, [mesh.id, visitId, initialFilter, cache]);
+
+  useAsyncEffect((signal) => {
+    setReadFailed(null);
+    listIssues(mesh.id, signal)
       .then((i) => {
         if (signal.aborted) return;
         setFeed(i);
+        cache?.set(`issues:${mesh.id}`, i);
       })
       .catch((e) => {
         if (signal.aborted) return;
@@ -98,12 +110,9 @@ export default function IssuesScreen({
           onAuthFailed?.();
           return;
         }
-        setError((e as Error).message);
+        setReadFailed((e as Error).message);
       });
-    // `visitId` is a dep for the same reason `mesh.id` is: a new visit is a new
-    // screen load, and the read effect's cleanup is what aborts the previous
-    // visit's in-flight launch (issue #2327).
-  }, [mesh.id, visitId, initialFilter, onAuthFailed]);
+  }, [mesh.id, visitId, onAuthFailed, cache, reloadKey]);
 
   // `launch` is the Spawn Menu row the user picked. No row means the mesh
   // default: the request then names neither `provider` nor
@@ -168,7 +177,13 @@ export default function IssuesScreen({
             {error}
           </div>
         )}
-        {!error && issues === null && (
+        {readFailed && (
+          <div role="alert" style={{ color: "var(--red-strong)", padding: 12, fontSize: textSize(13) }}>
+            {readFailed}{issues !== null && " — showing the last known issues"}{" "}
+            <button className="chip-btn" onClick={() => setReloadKey((n) => n + 1)}>Retry</button>
+          </div>
+        )}
+        {!readFailed && issues === null && (
           <div style={{ padding: 24, textAlign: "center" }}>
             <PulseDots />
           </div>

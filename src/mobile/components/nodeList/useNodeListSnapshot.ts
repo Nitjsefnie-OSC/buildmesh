@@ -1,8 +1,11 @@
 import { useCallback, useRef, useState, useEffect, type RefObject } from 'react';
 import { listMeshes, listNodes, listCircuitRuns, listProviders, isAuthError, isUnavailableError, type AgentNode, type Mesh, type NodeCircuitRun, type Provider } from '../../api';
+import { useScreenCache } from '../../screenCache';
 import { lifecycleNodePatch } from '../../../lib/status';
 import { useVisibilityPolling } from '../../useVisibilityPolling';
 import { useWsEvents } from '../../useWsEvents';
+
+export type StaleReason = 'unread' | 'unreachable';
 
 export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, onReachable, onAuthFailed }: {
   mountedRef: RefObject<boolean>;
@@ -11,27 +14,46 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   onReachable: () => void;
   onAuthFailed: () => void;
 }) {
-  const [meshes, setMeshes] = useState<Mesh[] | null>(null);
-  const [nodes, setNodes] = useState<AgentNode[] | null>(null);
+  const cache = useScreenCache();
+  const [cached] = useState(() => cache?.get('list'));
+  const [meshes, setMeshes] = useState<Mesh[] | null>(cached?.meshes ?? null);
+  const [nodes, setNodes] = useState<AgentNode[] | null>(cached?.nodes ?? null);
+  // False until a read started by this visit lands. Cached rows are fine to
+  // look at and open, but a request on one may already have been answered or
+  // replaced, so the quick replies wait for this.
+  const [live, setLive] = useState(false);
+  const hasSnapshot = useRef(cached !== undefined);
   // Circuit Runs by implementation node id (issue #2314). Secondary data: it
   // never gates or discards the node list it decorates.
-  const [circuitRuns, setCircuitRuns] = useState<Map<number, NodeCircuitRun>>(new Map());
-  const [providers, setProviders] = useState<Provider[]>([]);
+  const [circuitRuns, setCircuitRuns] = useState<Map<number, NodeCircuitRun>>(cached?.circuitRuns ?? new Map());
+  const [providers, setProviders] = useState<Provider[]>(cached?.providers ?? []);
   /**
    * The desktop answered but could not read its own state (issue #2330).
    *
    * The list below is the last successful read, not a live one. Showing that
    * as a plain list would be a lie, and replacing it with an empty list would
    * be a worse one — so the data stays and this notice says why it may be
-   * stale. Distinct from the offline overlay, which means the desktop could
-   * not be reached at all.
+   * stale. `unreachable` is the same promise for a request that got no answer;
+   * the offline overlay is only for a phone that has no list to show.
    */
-  const [staleNotice, setStaleNotice] = useState(false);
-  const refreshRevision = useRef(0);
+  const [staleNotice, setStaleNotice] = useState<StaleReason | null>(null);
+  // Reads are ordered by when they started. One commits unless a read that
+  // started later already has, so a steady stream of events cannot keep a slow
+  // link from ever committing.
+  const readsStarted = useRef(0);
+  const newestSettled = useRef(0);
+  // Lifecycle patches that landed while a read was in flight. The read may
+  // predate them, so they are replayed over it.
+  const patches = useRef<{ after: number; apply: (node: AgentNode) => AgentNode }[]>([]);
+
+  useEffect(() => {
+    if (meshes && nodes) cache?.set('list', { meshes, nodes, circuitRuns, providers });
+  }, [cache, meshes, nodes, circuitRuns, providers]);
 
   const refresh = useCallback(
     async (isLatest: () => boolean, signal?: AbortSignal) => {
-      const revision = ++refreshRevision.current;
+      const revision = ++readsStarted.current;
+      const superseded = () => !isLatest() || !mountedRef.current || revision < newestSettled.current;
       try {
         // A circuit read that fails (a desktop mid-restart, an older build)
         // must not take the node list down with it: `null` keeps the last
@@ -47,13 +69,17 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
         // if a newer refresh started while this fetch was in flight, drop
         // our setState so the hung-fetch-during-mobile-suspend case doesn't
         // clobber fresh data. `mountedRef` is the unmount check.
-        if (!isLatest() || !mountedRef.current || revision !== refreshRevision.current) return;
+        if (superseded()) return;
+        newestSettled.current = revision;
         setMeshes(m);
-        setNodes(n);
+        patches.current = patches.current.filter((patch) => patch.after >= revision);
+        setNodes(n.map((node) => patches.current.reduce((row, patch) => patch.apply(row), node)));
+        hasSnapshot.current = true;
+        setLive(true);
         if (runs !== null) setCircuitRuns(new Map(runs.map((run) => [run.node_id, run])));
         // The read succeeded, so the snapshot is live again — the stale notice
         // has done its job (issue #2330).
-        setStaleNotice(false);
+        setStaleNotice(null);
         // Issue #2330: a `503` (the desktop is up but could not read
         // authoritative state) is not a verdict about the workspace, so the
         // list is left untouched — but the desktop has demonstrably answered
@@ -62,7 +88,8 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
         // failure, then reconcile as soon as a read succeeds.
         onReachable();
       } catch (e) {
-        if (!isLatest() || !mountedRef.current || revision !== refreshRevision.current) return;
+        if (superseded()) return;
+        newestSettled.current = revision;
         // A 401 means the token was revoked/expired — bounce to Connect
         // instead of claiming the desktop is offline.
         if (isAuthError(e)) {
@@ -73,7 +100,9 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
           // the full-screen offline overlay would be a false claim that also
           // hides the data we deliberately kept. Show a notice that says the
           // snapshot may be stale, and leave the list on screen.
-          setStaleNotice(true);
+          setStaleNotice('unread');
+        } else if (hasSnapshot.current) {
+          setStaleNotice('unreachable');
         } else {
           onOffline();
         }
@@ -91,6 +120,21 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   // 30-line timer dance that used to live inline here.
   useVisibilityPolling(refresh, 5000);
 
+  // One event-driven read at a time, plus one more for whatever arrived while
+  // it ran: a burst costs two reads instead of three requests per event.
+  const eventRead = useRef<'idle' | 'reading' | 'again'>('idle');
+  const refreshForEvent = useCallback(async () => {
+    if (eventRead.current !== 'idle') {
+      eventRead.current = 'again';
+      return;
+    }
+    do {
+      eventRead.current = 'reading';
+      await refresh(() => true);
+    } while ((eventRead.current as string) === 'again' && mountedRef.current);
+    eventRead.current = 'idle';
+  }, [refresh, mountedRef]);
+
   // Live attention + lifecycle events via /ws/events. An `agent-lifecycle`
   // event patches the affected node optimistically from the event body
   // (issue #1364) — instant status flip without waiting on the network —
@@ -105,13 +149,10 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   // `undefined` as `isLatest`.
   useWsEvents((msg) => {
     if (msg.type === "agent-lifecycle" && mountedRef.current) {
-      setNodes((prev) =>
-        prev
-          ? prev.map((n) =>
-              n.id === msg.session_id ? { ...n, ...lifecycleNodePatch(msg) } : n,
-            )
-          : prev,
-      );
+      const apply = (node: AgentNode) =>
+        node.id === msg.session_id ? { ...node, ...lifecycleNodePatch(msg) } : node;
+      patches.current.push({ after: readsStarted.current, apply });
+      setNodes((prev) => (prev ? prev.map(apply) : prev));
       // Triage deck (issue #1377): remember what the node is waiting on
       // while it's awaiting input, forget it the moment it isn't.
       if (msg.status !== "awaiting_input") clearSentMarker(msg.session_id);
@@ -119,7 +160,7 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
     if (msg.type === "attention-cleared" && mountedRef.current) {
       clearSentMarker(msg.session_id);
     }
-    void refresh(() => true);
+    void refreshForEvent();
   }, onAuthFailed);
 
   // Lazy-load the provider list; fallback gives the user something to tap
@@ -136,5 +177,5 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   }, [mountedRef, onAuthFailed]);
 
 
-  return { meshes, nodes, circuitRuns, providers, setProviders, staleNotice, setStaleNotice, refresh };
+  return { meshes, nodes, circuitRuns, providers, setProviders, live, staleNotice, setStaleNotice, refresh };
 }

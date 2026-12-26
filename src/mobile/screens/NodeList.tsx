@@ -6,9 +6,10 @@ import { ProviderPicker } from '../components/nodeList/ProviderPicker';
 import { MeshActionsSheet } from '../components/nodeList/MeshActionsSheet';
 import { MeshNodeSection } from '../components/nodeList/MeshNodeSection';
 import { MeshFocusBanner } from '../components/nodeList/MeshFocusBanner';
-import { ProblemSection, SummaryStrip, type AgentFilter } from '../components/nodeList/OverviewSummary';
+import { ProblemSection, SummaryStrip } from '../components/nodeList/OverviewSummary';
 import { SearchIcon, SettingsIcon } from '../icons';
 import { NodeListNotices } from '../components/nodeList/NodeListNotices';
+import { useListView } from '../components/nodeList/useListView';
 import { useNodeListSnapshot } from '../components/nodeList/useNodeListSnapshot';
 import type { SentAction, SentMarker } from '../components/nodeList/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -81,9 +82,8 @@ export default function NodeList({
   onReachable = () => {},
   onAuthFailed,
 }: Props) {
-  const [query, setQuery] = useState("");
+  const { query, setQuery, filter, setFilter, restoreScroll, onScroll } = useListView(focusMeshId);
   const [captureBusy, setCaptureBusy] = useState(false);
-  const [filter, setFilter] = useState<AgentFilter>("all");
   const [localView, setLocalView] = useState(view);
   const activeView = onViewChange ? view : localView;
   const changeView = onViewChange ?? setLocalView;
@@ -99,7 +99,7 @@ export default function NodeList({
     setCapturePreset(null);
     if (next === "agents" && activeView !== "agents") setFilter("all");
     changeView(next);
-  }, [changeView, activeView]);
+  }, [changeView, activeView, setFilter]);
   const openCapture = useCallback((meshId: number, launchId: string | null) => {
     setCapturePreset({ meshId, launchId });
     changeView("capture");
@@ -157,7 +157,7 @@ export default function NodeList({
     });
   };
 
-  const { meshes, nodes, circuitRuns, providers, setProviders, staleNotice, setStaleNotice, refresh } = useNodeListSnapshot({
+  const { meshes, nodes, circuitRuns, providers, setProviders, live, staleNotice, setStaleNotice, refresh } = useNodeListSnapshot({
     mountedRef, clearSentMarker, onOffline, onReachable, onAuthFailed,
   });
   // The Spawn Menu the mesh card's chevron offers (issue #2385) — the same
@@ -480,6 +480,8 @@ export default function NodeList({
               data-testid="node-list"
               className="list-scroll"
               style={{ flex: 1, overflowY: "auto", padding: "0 8px 8px" }}
+              ref={restoreScroll}
+              onScroll={onScroll}
               {...pullToRefresh.handlers}
             >
               <h1 className="visually-hidden">Agents</h1>
@@ -513,7 +515,7 @@ export default function NodeList({
                       ))}
                     </section>
                   )}
-                  <AttentionDeck attentionNodes={attentionNodes} meshes={meshes} circuitRuns={circuitRuns} providers={providers} keyBusy={keyBusy} keySent={keySent} sendQuickAction={sendQuickAction} onOpenNode={onOpenNode} />
+                  <AttentionDeck attentionNodes={attentionNodes} meshes={meshes} circuitRuns={circuitRuns} providers={providers} keyBusy={keyBusy} keySent={keySent} live={live} sendQuickAction={sendQuickAction} onOpenNode={onOpenNode} />
                 </>
               )}
               {showMeshes && scopedMeshes.map((mesh) => {

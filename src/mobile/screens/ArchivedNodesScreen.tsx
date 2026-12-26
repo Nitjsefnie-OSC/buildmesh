@@ -7,6 +7,7 @@ import {
   importAndResume,
   isAuthError,
 } from "../api";
+import { useScreenCache } from "../screenCache";
 import { AppBar, CenterNote, PulseDots } from "../ui";
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
 import type { LaunchVisit } from "../launchVisit";
@@ -42,7 +43,10 @@ export default function ArchivedNodesScreen({
   onResumed,
   onAuthFailed,
 }: Props) {
-  const [nodes, setNodes] = useState<ArchivedAgentNode[] | null>(null);
+  const cache = useScreenCache();
+  const [nodes, setNodes] = useState<ArchivedAgentNode[] | null>(() => cache?.get(`archive:${mesh.id}`) ?? null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -58,10 +62,16 @@ export default function ArchivedNodesScreen({
     // so a resume that outlived it cannot leave this one permanently disabled
     // (issue #2327).
     setBusyId(null);
-    discoverAgentNodes(mesh.id)
+  }, [mesh.id, visitId]);
+
+  useAsyncEffect((signal) => {
+    setReadFailed(null);
+    discoverAgentNodes(mesh.id, signal)
       .then((s) => {
         if (signal.aborted) return;
-        setNodes(sortAgentNodes(s));
+        const sorted = sortAgentNodes(s);
+        setNodes(sorted);
+        cache?.set(`archive:${mesh.id}`, sorted);
       })
       .catch((e) => {
         if (signal.aborted) return;
@@ -69,9 +79,9 @@ export default function ArchivedNodesScreen({
           onAuthFailed?.();
           return;
         }
-        setError((e as Error).message);
+        setReadFailed((e as Error).message);
       });
-  }, [mesh.id, visitId, onAuthFailed]);
+  }, [mesh.id, visitId, onAuthFailed, cache, reloadKey]);
 
   const resume = async (s: ArchivedAgentNode) => {
     const owner = lifetime.current;
@@ -134,7 +144,13 @@ export default function ArchivedNodesScreen({
             {error}
           </div>
         )}
-        {!error && nodes === null && (
+        {readFailed && (
+          <div role="alert" style={{ color: "var(--red-strong)", padding: 12, fontSize: textSize(13) }}>
+            {readFailed}{nodes !== null && " — showing the last known agents"}{" "}
+            <button className="chip-btn" onClick={() => setReloadKey((n) => n + 1)}>Retry</button>
+          </div>
+        )}
+        {!readFailed && nodes === null && (
           <div style={{ padding: 24, textAlign: "center" }}>
             <PulseDots />
           </div>

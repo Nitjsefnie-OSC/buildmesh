@@ -40,6 +40,7 @@ export function AttentionCard({
   providers,
   busy,
   sent,
+  live = true,
   onApprove,
   onReject,
   onOpen,
@@ -52,6 +53,8 @@ export function AttentionCard({
   providers?: Provider[];
   busy?: SentAction;
   sent?: SentAction;
+  /** The request was read during this visit, so a yes/no still answers it. */
+  live?: boolean;
   onApprove: () => void;
   onReject: () => void;
   onOpen: () => void;
@@ -74,7 +77,7 @@ export function AttentionCard({
   // strict superset that the previous boolean `sent` couldn't: the
   // disabled check is a one-liner, no separate per-chip sent state to
   // reconcile.
-  const chipsDisabled = busy !== undefined || sent !== undefined;
+  const chipsDisabled = !live || busy !== undefined || sent !== undefined;
   const approveLabel =
     busy === "approve"
       ? "Sending…"
