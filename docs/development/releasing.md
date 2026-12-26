@@ -194,10 +194,9 @@ same ground:
 | `Verification / Manifest versions` | no — see the gap below | Every file that stores the app version agrees on it: `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, the `buildmesh` entry in `src-tauri/Cargo.lock`, and both version sites in `package-lock.json`. A pure read of six strings, so it runs on every event with no `npm ci`, no change-scope classification, and no upstream job. |
 | `Verification / Supply chain` | no — blocks a release, not a merge | Every third-party `uses:` is pinned to a full commit SHA (each SHA resolved against the GitHub API), `npm audit` passes the two-tier advisory policy for both production and dev dependencies, and `cargo audit` finds no vulnerability with every maintenance warning recorded with an owner, rationale and review date. Runs on every event rather than behind the change-scope fan-out, because an unpinned action or a lockfile bump touches no Rust source file — a gate behind that classification would miss exactly the diff it exists to catch. See [supply-chain.md](supply-chain.md) for the policy and for why it is not yet required. |
 | `Verification / Quality (Linux)` | yes | The aggregate frontend gate. It runs no check of its own, and it never skips: a required check that GitHub reports as *skipped* counts as satisfied, so the decision lives in `scripts/ci/quality-gate.mjs` where the reason an upstream branch is absent is visible. It passes only when the change-scope job succeeded, `Quality gates (Linux)` passed (agent-infrastructure, docs, README-drift, ESLint (+ fixture verifier), frontend build, bundle budget, process-spawn discipline — this is what stops a docs-only pull request), and the three `Quality vitest (<leg>)` legs passed. The one absence it tolerates: the vitest legs skipping themselves when the classification says no frontend changed. |
-| `Verification / Rust tests + TS bindings` | yes | The aggregate Rust gate. It passes only when the change-scope job succeeded and the compile job (which also runs strict Clippy, `cargo clippy --locked --all-targets -- -D warnings`, issue #1491), every test shard, `Quality (Linux)`, and the non-shard `Rust export, doc, and integration tests` job (export, doctest, and integration targets run serially, with ts-rs regenerating `src/types/generated/` so binding drift fails the build) all passed. On pull requests, the `macOS candidate audit and Intel bundle names` job must also have succeeded; that job does not gate other events. The same job runs on `main` to publish the `macos-intel-audit` dependency cache; see [Caching, and the 10 GB budget](#caching-and-the-10-gb-budget). The one check that legitimately skips: a pull request whose diff touched no Rust (a skipped required check counts as satisfied, which is why every other absence is made to fail instead). |
+| `Verification / Rust tests + TS bindings` | yes | The aggregate Rust gate. It passes only when the change-scope job succeeded and the compile job (which also runs strict Clippy, `cargo clippy --locked --all-targets -- -D warnings`, issue #1491), the `Rust macOS lint (Linux)` job, every test shard, `Quality (Linux)`, and the non-shard `Rust export, doc, and integration tests` job (export, doctest, and integration targets run serially, with ts-rs regenerating `src/types/generated/` so binding drift fails the build) all passed. The one check that legitimately skips: a pull request whose diff touched no Rust (a skipped required check counts as satisfied, which is why every other absence is made to fail instead). |
 | `Verification / Verify-smoke (Linux)` | yes | The real browser renders the app with a mock backend (`verify-smoke` Playwright project), whenever the change-scope job reports frontend changes; a Rust-only pull request skips it. |
-| `Verification / Platform smoke (windows-latest)` | no — post-merge signal | The Tauri app compiles and links on Windows; ConPTY frame ordering and background inference behavior tests pass, including Claude install fallbacks with a stale PATH. Runs on pushes to `main`, release tags, and manual dispatches — not on pull requests. Caches its Cargo target directory; macOS deliberately does not. |
-| `Verification / Platform smoke (macos-latest)` | no — post-merge signal | The Tauri app compiles and links on macOS. Same triggers as the Windows leg, cold apart from the Cargo download cache. |
+| `Verification / Platform smoke (windows-latest)` | no — post-merge signal | The Tauri app compiles and links on Windows; ConPTY frame ordering and background inference behavior tests pass, including Claude install fallbacks with a stale PATH. Runs on pushes to `main`, release tags, and manual dispatches — not on pull requests. Caches its Cargo target directory. |
 
 The jobs fan out rather than chain. `Detect changes` classifies the pull
 request's diff (everything else — pushes, the schedule, dispatches, release
@@ -208,15 +207,15 @@ the **non-required** `Rust build (compile)` job, the seven `Rust tests (<group>)
 shards, and the required `Rust tests + TS bindings` aggregate — only starts when
 that classification says Rust moved, and the vitest legs and `Verify-smoke
 (Linux)` only run when it says frontend moved, so a Rust-only pull request never
-boots Chromium and a frontend-only pull request never compiles Rust. The two
-`Platform smoke` jobs are outside all of this: they are not required checks (see
-the table above) and run on pushes, release tags, and manual dispatches rather
-than on pull requests. The shards and the non-shard `Rust export, doc, and
+boots Chromium and a frontend-only pull request never compiles Rust. The
+Windows `Platform smoke` job is outside all of this: it is not a required check
+(see the table above) and runs on pushes, release tags, and manual dispatches
+rather than on pull requests. The shards and the non-shard `Rust export, doc, and
 integration tests` job start together once `Rust build (compile)` has populated
 the shared Cargo cache; the non-shard pass is the longest Rust leg, so it no
 longer waits behind the slowest shard. The `Rust tests + TS bindings` aggregate
-then only checks that `Quality (Linux)`, `Rust build (compile)`, every shard, the
-non-shard pass, and `Detect changes` all succeeded, so it certifies a fully
+then only checks that `Quality (Linux)`, `Rust build (compile)`, `Rust macOS lint
+(Linux)`, every shard, the non-shard pass, and `Detect changes` all succeeded, so it certifies a fully
 green tree without adding a serial stage of its own. The old shape queued
 everything behind one ~10-minute frontend job; this one does not. `Rust build
 (compile)` runs the strict Clippy gate over every target and compiles the
@@ -252,6 +251,38 @@ also leaves a docs-only pull request mergeable over a red `Quality gates
 `scripts/ci/quality-gate.mjs` and are tested per classification class in
 `tests/agent-infra/quality-gate.test.mjs`; the wall-clock win came from running
 `Quality gates (Linux)` and the vitest legs in parallel, not from skipping.
+
+### Why no macOS runner gates a change
+
+GitHub does not guarantee a hosted macOS runner. A job that waits fifteen
+minutes without one is cancelled with "The job was not acquired by Runner of
+type hosted even after multiple attempts", and its run turns red. Between 21 and
+26 December 2026 that happened to 121 of 284 jobs on the arm64 labels, 89 of
+them while no other macOS job of ours was running, and to 2 of 86 on
+`macos-15-intel`. No test failed in any of them. A second runner label or a
+retry lowers those odds and cannot remove them, so nothing that runs for a pull
+request, a push or a release tag's verification uses a macOS runner.
+`tests/agent-infra/release-macos.test.mjs` enforces that.
+
+These parts of the old macOS job now run on Linux:
+
+- **macOS code compiles.** `Rust macOS lint (Linux)` runs strict Clippy for
+  `aarch64-apple-darwin` over all targets
+  (`scripts/ci/check-macos-rust.mjs`). Clippy never links, so the C objects the
+  dependencies build are never read; a stub compiler stands in for Apple's.
+- **The candidate audit CLI works.** Its success path runs in `npm run
+  test:agent` with every macOS command mocked.
+- **Tauri crates and npm packages match.**
+  `tests/agent-infra/tauri-version-pairs.test.mjs` compares the lockfiles, and
+  also covers npm-only changes.
+
+Linking against Apple's frameworks and bundling need a Mac. `Weekly package
+smoke (macos-15-intel)` links both architectures and bundles the Intel `.app`.
+Only the release job builds
+[a disk image](#disk-images-can-fail-with-resource-busy). A linker or bundler
+regression can therefore reach `main` and wait up to a week, or longer if GitHub has no runner for the weekly job, which
+raises no alert. Dispatch `build.yml` by hand after a risky dependency or
+bundle change.
 
 ### After a merge
 
@@ -515,62 +546,16 @@ Check the budget before adding another cache:
 gh api "repos/alondero/buildmesh/actions/caches?per_page=100"
 ```
 
-Two caches are deliberately *not* kept: the macOS platform smoke's target
-directory (the cache action documents macOS target directories as its
-corruption workaround, and that leg is 245s) and the weekly `Weekly package
-smoke` targets (a one-off check does not justify three persistent target
-caches).
+The weekly `Weekly package smoke` targets are deliberately *not* cached: a
+one-off check does not justify three persistent target caches.
+No macOS job keeps a target cache, the release leg included: rust-cache's own
+documentation lists macOS target directories as a source of corrupted caches.
 
-The Intel bundle-name job is the macOS leg that does keep dependency
-artifacts. `macos-candidate-audit-test` runs on `macos-15` (Apple Silicon)
-and cross-compiles `x86_64-apple-darwin`. It uses rust-cache with
-`shared-key: macos-intel-cross-audit`. That key is not
-`linux-rust-target`: a Darwin target directory must not restore over the
-Linux entry. It is also not the Intel fallback job's native-Intel key (see
-below): build scripts and proc macros are compiled for the host architecture,
-so an Intel-host cache is not a valid Apple Silicon-host cache. rust-cache
-works around the macOS
-target-directory corruption that keeps the platform-smoke leg uncached, and
-this job stores dependency artifacts only. rust-cache does not store the
-workspace crate, so a source change still compiles it.
-
-A pull request restores that entry and must not save one. GitHub keeps a
-pull-request cache private to that pull request, and this repository is
-already at the 10 GB cap, so a private copy would evict an entry another
-pull request can read. `save-if` is `github.ref == 'refs/heads/main'`. The
-job also runs on a manual branch dispatch so the cross-compile is exercised
-before a pull request, but only non-pull-request runs on `refs/heads/main` —
-a push to `main`, the weekly schedule, and a manual dispatch on `main` — are
-allowed to publish the entry. A tag push does not match that ref. The first
-push after a lockfile
-change pays the cold build once. Debug symbols are off
-(`CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, and
-`CARGO_INCREMENTAL` are `0`): the job checks bundle file names, and the
-symbols dominate the link and the cache entry. The required Rust gate still
-demands a successful result from this job only on pull requests.
-
-`macos-candidate-audit-fallback` runs the same audit and Intel bundle build
-natively on `macos-15-intel`, but only when GitHub ends the primary job
-without a runner. Since November 2026 the macOS arm64 pools repeatedly
-cancel jobs after about fifteen minutes with "The job was not acquired by
-Runner of type hosted" and no step run, which the needs context reports as
-`abandoned` (a job-level timeout or a lost runner reports `cancelled`). The
-fallback wakes on either result and on no other: a real audit or build
-failure stays red and is not re-run on Intel. It uses rust-cache with
-`shared-key: macos-intel-audit`, kept separate from
-`macos-intel-cross-audit` for the host-architecture reason above, under the
-same only-`main`-publishes rule. The required Rust gate accepts a success
-from either macOS job on a pull request, so a capacity outage on the Apple
-Silicon pool delays a pull request by one Intel build instead of failing a
-tree whose audit never ran.
-
-Both jobs compile the app once with `tauri build --no-bundle`, then package it
-with `tauri bundle` under `scripts/ci/retry-resource-busy.mjs`. macOS sometimes
-holds the new app or disk image open while `hdiutil` creates or ejects it, and
-`hdiutil` then fails with `Resource busy`. The script runs the packaging command
-up to four times when its output contains that text, and adds a warning to the
-run for each retry. Any other failure ends the step at once, and the compile is
-never retried.
+`Rust macOS lint (Linux)` keeps its own dependency entry (`shared-key:
+macos-rust-lint`), because its artifacts are check metadata for another target.
+A pull request restores it and must not save one: a pull request's cache is
+private to it and would evict an entry others can read, so `save-if` is
+`github.ref == 'refs/heads/main'`.
 
 Those names are owned by `.github/workflows/verify.yml`. A job that calls a
 reusable workflow is reported as `<calling job> / <called job>`, so the
@@ -676,11 +661,23 @@ an Intel Mac actually running macOS 10.13 launches the app is a question for
 real hardware, tracked in issue #2484 — do not claim a minimum macOS version
 that no Mac has been run on.
 
-The macOS job sets `retryAttempts: 3` on `tauri-action`, because creating the
-disk image can fail there with the same `Resource busy` error as in
-[the pull-request bundle check](#caching-and-the-10-gb-budget). The action cannot
-tell failures apart, so it also repeats a failed compile, release lookup or
-upload before it gives up. Three is what the action already uses for
+### Disk images can fail with `Resource busy`
+
+Tauri's `bundle_dmg.sh` fills a disk image by mounting it. Spotlight's `mds`
+daemon opens every new volume, even with indexing turned off, and `hdiutil` then
+fails with `Resource busy` when it has to release that volume. In December 2026
+the stock script failed 7 of 161 looped runs on `macos-15-intel`, some in
+`hdiutil create -srcfolder` and some in the last `detach`.
+
+There is no known way to package without that race. A wrapper that avoided
+`-srcfolder` and forced every detach still failed 1 of 102 runs, because macOS
+refused to eject the disk even with `-force`. So no check builds a disk image:
+`Weekly package smoke (macos-15-intel)` builds the `.app` and its updater
+archive, and the DMG is first built by the release job.
+
+The release job sets `retryAttempts: 3` on `tauri-action` for this. The action
+cannot tell failures apart, so it also repeats a failed compile, release lookup
+or upload before it gives up. Three is what the action already uses for
 `latest.json` when the setting is absent, so that step is unchanged.
 
 ### The updater feed has three writers

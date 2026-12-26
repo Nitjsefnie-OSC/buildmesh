@@ -21,7 +21,7 @@ fn read_clipboard_blocking() -> Result<String, String> {
         let output = std::process::Command::new("pbpaste")
             .output()
             .map_err(|e| format!("pbpaste failed: {}", e))?;
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
     #[cfg(not(target_os = "macos"))]
     {

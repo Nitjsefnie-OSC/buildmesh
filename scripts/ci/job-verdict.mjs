@@ -1,7 +1,7 @@
 const QUALITY = ['Detect changes', 'Quality gates (Linux)', 'Quality vitest ('];
 export const AGGREGATE_UPSTREAMS = {
   'Quality (Linux)': QUALITY,
-  'Rust tests + TS bindings': [...QUALITY, 'Quality (Linux)', 'Rust build (compile)', 'Rust tests (', 'Rust export, doc, and integration tests', 'macOS candidate audit'],
+  'Rust tests + TS bindings': [...QUALITY, 'Quality (Linux)', 'Rust build (compile)', 'Rust tests (', 'Rust export, doc, and integration tests', 'Rust macOS lint (Linux)'],
 };
 const baseName = name => name.split(' / ').at(-1);
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);

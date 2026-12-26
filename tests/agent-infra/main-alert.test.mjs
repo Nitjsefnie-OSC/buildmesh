@@ -10,13 +10,13 @@ const GATE = 'Verification / Rust tests + TS bindings';
 const job = (name, conclusion) => ({ name, conclusion, html_url: 'https://x/job', steps: [] });
 
 test('a cancelled runner neither opens nor closes the alert', () => {
-  const jobs = [job('Verification / macOS candidate audit and Intel bundle names', 'cancelled'), job(GATE, 'failure')];
+  const jobs = [job('Verification / Rust macOS lint (Linux)', 'cancelled'), job(GATE, 'failure')];
   assert.equal(decide({ jobs, issue: null }).action, 'none');
   assert.equal(decide({ jobs, runNumber: 50, issue: { run: 50, names: ['macos'] } }).action, 'none');
 });
 
 test('an aggregate is reported unless one of its own upstream jobs explains it', () => {
-  assert.deepEqual(decide({ jobs: [job('Weekly package smoke (macos-latest)', 'cancelled'), job(GATE, 'failure')], issue: null }).names, [GATE]);
+  assert.deepEqual(decide({ jobs: [job('Weekly package smoke (macos-15-intel)', 'cancelled'), job(GATE, 'failure')], issue: null }).names, [GATE]);
   assert.deepEqual(decide({ jobs: [job('Verification / Verify-smoke (Linux)', 'failure'), job(GATE, 'failure')], issue: null }).names, ['Verification / Verify-smoke (Linux)', GATE]);
 });
 

@@ -207,9 +207,9 @@ the emergency bypass are owned by
 [the release procedure](releasing.md#required-checks-and-branch-protection),
 which stays in step with `.github/workflows/verify.yml`; they are deliberately
 not restated here, because a copied list of check names is a claim nothing
-verifies. The Windows and macOS platform smoke builds are post-merge signals:
-they run on pushes to `main`, release tags, and manual dispatches, not on pull
-requests.
+verifies. The Windows platform smoke build is a post-merge signal: it runs on
+pushes to `main`, release tags, and manual dispatches, not on pull requests.
+Native macOS builds run weekly.
 
 ### Source comment lint
 
