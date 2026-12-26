@@ -556,6 +556,10 @@ where
 mod person_tests;
 
 #[cfg(test)]
+#[path = "drive_submit_tests.rs"]
+mod submit_tests;
+
+#[cfg(test)]
 #[path = "drive_waiting_tests.rs"]
 mod waiting_tests;
 

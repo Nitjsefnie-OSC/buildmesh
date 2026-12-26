@@ -588,7 +588,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 #[path = "process_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 // Debug
 //

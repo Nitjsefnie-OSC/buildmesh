@@ -559,3 +559,7 @@ pub async fn is_agent_running(session_id: i64) -> bool {
 #[cfg(test)]
 #[path = "commands_kill_tests.rs"]
 mod kill_tests;
+
+#[cfg(test)]
+#[path = "commands_interrupt_tests.rs"]
+mod interrupt_tests;

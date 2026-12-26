@@ -19,12 +19,12 @@ impl Drop for LiveAgent {
     }
 }
 
-fn node_at_a_permission_request() -> i64 {
-    let mesh = db::create_mesh("coordinator-drive", "/tmp/coordinator-drive").unwrap();
+fn node_at_a_permission_request(path: &str) -> i64 {
+    let mesh = db::create_mesh("coordinator-drive", path).unwrap();
     let node = db::create_agent_node(db::NewAgentNode {
         mesh_id: mesh.id,
         name: "coordinator-drive",
-        path: "/tmp/coordinator-drive",
+        path,
         branch: "main",
         env: crate::models::EnvType::Windows,
         provider: "claude",
@@ -67,7 +67,7 @@ async fn send(node_id: i64) -> (Response, serde_json::Value) {
 #[tokio::test]
 async fn a_node_at_a_permission_request_answers_409_and_the_same_key_works_afterwards() {
     let _serial = db::test_support::shared_global_db();
-    let node_id = node_at_a_permission_request();
+    let node_id = node_at_a_permission_request("/tmp/coordinator-drive");
     let _agent = LiveAgent::start(node_id);
     let untouched = PROCESS_REGISTRY.input_stamp(node_id);
     assert!(untouched.is_some());
@@ -89,4 +89,28 @@ async fn a_node_at_a_permission_request_answers_409_and_the_same_key_works_after
     assert_eq!(body["verdict"], "unverified");
     assert_eq!(body["replayed"], false);
     assert_ne!(PROCESS_REGISTRY.input_stamp(node_id), untouched);
+}
+
+#[tokio::test]
+async fn a_node_with_unsent_text_answers_409_and_the_same_key_works_afterwards() {
+    let _serial = db::test_support::shared_global_db();
+    let node_id = node_at_a_permission_request("/tmp/coordinator-unsent-text");
+    session_lifecycle::on_user_submitted(&DbOnlySink, node_id).unwrap();
+    let _agent = LiveAgent::start(node_id);
+    PROCESS_REGISTRY.write_input(node_id, b"draft").unwrap();
+
+    let (refused, body) = send(node_id).await;
+    assert_eq!(refused.status_code(), 409, "got: {body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("unsent_input: nothing was written; "),
+        "got: {error}"
+    );
+    assert!(error.contains("may hold unsent text"), "got: {error}");
+    assert_eq!(refused.header("Retry-After"), None);
+
+    PROCESS_REGISTRY.write_input(node_id, b"\x03").unwrap();
+    let (sent, body) = send(node_id).await;
+    assert_eq!(sent.status_code(), 200, "got: {body}");
+    assert_eq!(body["replayed"], false);
 }

@@ -62,7 +62,7 @@ fn drive(driver: &PtyDriver<WaitingTarget>) -> Result<DriveOutcome, DriveError> 
     drive_node_idempotent(&DbIdempotencyStore, driver, NODE, "key", PROMPT)
 }
 
-fn ledger_statuses() -> String {
+pub(super) fn ledger_statuses() -> String {
     db::write_conn()
         .query_row(
             "SELECT COALESCE(GROUP_CONCAT(status), '') FROM coordinator_drive_prompts",
