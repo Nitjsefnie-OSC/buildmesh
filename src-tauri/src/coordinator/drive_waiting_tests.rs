@@ -78,7 +78,10 @@ fn a_permission_request_refuses_the_prompt_and_keeps_attention() {
         SessionStatus::AwaitingInput,
         Some(LifecycleKind::PermissionRequested),
     );
-    assert!(driver.send_prompt(NODE, PROMPT).is_err());
+    assert_eq!(
+        driver.send_prompt(NODE, PROMPT),
+        Err(DriveError::BlockedOnPermission)
+    );
     assert!(driver.target.writes.borrow().is_empty());
     assert!(driver.target.cleared.borrow().is_empty());
 }
@@ -93,7 +96,10 @@ fn one_read_decides_even_when_the_node_changes_right_after_it() {
         .target
         .state_after_a_read
         .set(Some((SessionStatus::AwaitingInput, None)));
-    assert!(driver.send_prompt(NODE, PROMPT).is_err());
+    assert_eq!(
+        driver.send_prompt(NODE, PROMPT),
+        Err(DriveError::BlockedOnPermission)
+    );
     assert!(driver.target.writes.borrow().is_empty());
 }
 
@@ -104,7 +110,7 @@ fn a_key_refused_at_a_permission_request_delivers_once_it_is_answered() {
         SessionStatus::AwaitingInput,
         Some(LifecycleKind::PermissionRequested),
     );
-    assert!(drive(&driver).is_err());
+    assert_eq!(drive(&driver), Err(DriveError::BlockedOnPermission));
     assert_eq!(ledger_statuses(), "", "the refused claim is released");
 
     driver.target.state.set((SessionStatus::Ready, None));
@@ -339,7 +345,10 @@ fn a_recorded_permission_request_blocks_until_the_person_submits() {
     let untouched = PROCESS_REGISTRY.input_stamp(node_id);
     assert!(untouched.is_some());
 
-    assert!(driver.send_prompt(node_id, PROMPT).is_err());
+    assert_eq!(
+        driver.send_prompt(node_id, PROMPT),
+        Err(DriveError::BlockedOnPermission)
+    );
     assert_eq!(PROCESS_REGISTRY.input_stamp(node_id), untouched);
     assert_eq!(
         db::get_agent_node_by_id(node_id).unwrap().waiting_on(),

@@ -74,6 +74,9 @@ async fn a_node_at_a_permission_request_answers_409_and_the_same_key_works_after
 
     let (refused, body) = send(node_id).await;
     assert_eq!(refused.status_code(), 409, "got: {body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.starts_with("blocked_on_permission: "), "got: {error}");
+    assert_eq!(refused.header("Retry-After"), None);
     assert_eq!(PROCESS_REGISTRY.input_stamp(node_id), untouched);
     assert_eq!(
         db::get_agent_node_by_id(node_id).unwrap().status,

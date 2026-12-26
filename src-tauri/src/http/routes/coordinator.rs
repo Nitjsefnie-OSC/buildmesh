@@ -257,6 +257,10 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
                 "person_submits_prompts: {harness} takes prompts only from a person typing in its terminal"
             ),
         ),
+        Err(drive::DriveError::BlockedOnPermission) => Response::json_error(
+            "409 Conflict",
+            "blocked_on_permission: nothing was written; a person has to answer the permission request in the node's terminal",
+        ),
         // Issue #1530: the node's PTY input queue refused the prompt. The
         // prompt was never queued, so the ledger claim was released and a
         // retry with the same key is safe. 503 + `Retry-After` matches the

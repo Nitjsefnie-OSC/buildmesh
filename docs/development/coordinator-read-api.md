@@ -309,6 +309,32 @@ Response shape:
 }
 ```
 
+## Send a prompt to a live node
+
+`POST /nodes/{id}/prompt` needs the `drive` token. The body carries `prompt` and
+`idempotency_key`; a `200` answers with `verdict`, `idempotency_key` and
+`replayed`. The verdict describes the node just before the write:
+
+- `delivered`: the node was `ready` for a prompt.
+- `unverified`: the prompt was written while the node was in any other state,
+  for example busy, or waiting for an answer to a question. The text may then
+  become that answer.
+
+Neither verdict proves that the agent submitted the text.
+
+A node blocked on a permission request answers `409` with an `error` that starts
+with `blocked_on_permission`. Nothing was written, the node still asks for
+attention, and the `idempotency_key` is free again: send the same request after
+a person has answered the permission request in the node's terminal. There is no
+`Retry-After`, because waiting alone does not help.
+
+The refusal relies on what the harness has reported to Buildmesh:
+
+- A permission dialog that the harness reports late or never, or that opens
+  between the check and the write, is not caught.
+- An answer given with a key other than Enter is noticed at the harness's next
+  report at the earliest, so the node can stay refused after the dialog has gone.
+
 ## Field reference
 
 ### Spine (always present)
