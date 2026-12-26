@@ -107,7 +107,7 @@ export function HarnessesPane({
   if (pairingsPayload && pairingsPayload !== adopted) {
     setAdopted(pairingsPayload);
     setPairings(pairingsPayload.effective);
-    setPairingVerifications(pairingsPayload.verifications);
+    if (pairingsPayload.verifications !== adopted?.verifications) setPairingVerifications(pairingsPayload.verifications);
   }
 
   // Pure reads off the committed payload — no local copy, so they cannot
@@ -325,19 +325,20 @@ export function HarnessesPane({
     );
     dropReads('pairings');
     const settle = pairingOrders.begin(harnessId, within.map(p => p.provider_id), reorderedWithin.map(p => p.provider_id));
+    const showStored = (settled: { stored: string[] } | null) => {
+      if (!settled) return;
+      setPairings(current => [
+        ...current.filter(p => p.harness_id !== harnessId),
+        ...inOrder(current.filter(p => p.harness_id === harnessId), settled.stored, p => p.provider_id),
+      ]);
+    };
     setPairings([...outside, ...reorderedWithin]);
     setError(null);
     try {
       await api.setProxiedProviderOrder(harnessId, newProviderIds);
-      settle(true);
+      showStored(settle(true));
     } catch (e) {
-      const settled = settle(false);
-      if (settled) {
-        setPairings(current => [
-          ...current.filter(p => p.harness_id !== harnessId),
-          ...inOrder(current.filter(p => p.harness_id === harnessId), settled.stored, p => p.provider_id),
-        ]);
-      }
+      showStored(settle(false));
       setError(formatError(e));
     }
     void reloadPairings();
@@ -355,15 +356,17 @@ export function HarnessesPane({
   const handleReorderHarnesses = async (order: string[]) => {
     const shown = [...new Set(providersRef.current.map(p => p.harness_id))];
     const settle = harnessOrders.begin('order', shown, order);
+    const showStored = (settled: { stored: string[] } | null) => {
+      if (settled) setProviders(prev => inOrder(prev, settled.stored, p => p.harness_id));
+    };
     dropReads('providers');
     setProviders(prev => inOrder(prev, order, p => p.harness_id));
     setError(null);
     try {
       await api.setHarnessOrder(order);
-      settle(true);
+      showStored(settle(true));
     } catch (e) {
-      const settled = settle(false);
-      if (settled) setProviders(prev => inOrder(prev, settled.stored, p => p.harness_id));
+      showStored(settle(false));
       setError(formatError(e));
     }
     void reloadProviders();

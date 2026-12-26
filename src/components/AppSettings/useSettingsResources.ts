@@ -84,6 +84,11 @@ export interface SettingsResourceCallbacks {
      *  probe failed: "unknown", which is not the same as "safe". */
     keysInPreferences: string[] | null;
   }) => void;
+  onStoredPairings?: (data: {
+    effective: api.ProviderPairing[];
+    storedKeys: Set<string>;
+    compatible: Record<string, api.ProviderAccount[]>;
+  }) => void;
   onPairingsLoaded?: (data: {
     effective: api.ProviderPairing[];
     verifications: api.PairingVerification[];
@@ -357,20 +362,24 @@ export function useSettingsResources(
           // Coupling pairings to a strict getAppPreferences call was the
           // failure-isolation bug; now the lookup is best-effort. The read is
           // shared with `loadPreferences` rather than issued a second time.
-          const [prefs, effective, verifications, compatible] = await Promise.all([
+          const owner = requestIdsRef.current.pairings;
+          const storedRead = Promise.all([
             readPreferences().then((p) => p, () => null),
             api.getProviderPairings(),
-            helper(),
             api.compatibleProvidersByHarness(),
-          ]);
-          const stored = prefs?.provider_pairings ?? [];
-          return {
-            effective: Array.isArray(effective) ? effective : [],
-            verifications: Array.isArray(verifications) ? verifications : [],
-            storedKeys: new Set(stored.map((p) => `${p.harness_id}:${p.provider_id}`)),
-            compatible:
-              compatible && typeof compatible === 'object' ? compatible : {},
-          };
+          ]).then(([prefs, effective, compatible]) => {
+            const stored = prefs?.provider_pairings ?? [];
+            const data = {
+              effective: Array.isArray(effective) ? effective : [],
+              storedKeys: new Set(stored.map((p) => `${p.harness_id}:${p.provider_id}`)),
+              compatible:
+                compatible && typeof compatible === 'object' ? compatible : {},
+            };
+            if (requestIdsRef.current.pairings === owner) callbacksRef.current.onStoredPairings?.(data);
+            return data;
+          });
+          const [data, verifications] = await Promise.all([storedRead, helper()]);
+          return { ...data, verifications: Array.isArray(verifications) ? verifications : [] };
         },
         (data) => {
           callbacksRef.current.onPairingsLoaded?.(data);

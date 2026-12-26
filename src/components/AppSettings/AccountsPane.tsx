@@ -133,15 +133,17 @@ export function AccountsPane() {
 
   const handleReorderAccounts = async (order: string[]) => {
     const settle = orderWrites.begin('order', accountsRef.current.map(a => a.id), order);
+    const showStored = (settled: { stored: string[] } | null) => {
+      if (settled) setAccounts(prev => inOrder(prev, settled.stored, a => a.id));
+    };
     dropReads('accounts');
     setAccounts(prev => inOrder(prev, order, a => a.id));
     setError(null);
     try {
       await api.setProviderAccountOrder(order);
-      settle(true);
+      showStored(settle(true));
     } catch (e) {
-      const settled = settle(false);
-      if (settled) setAccounts(prev => inOrder(prev, settled.stored, a => a.id));
+      showStored(settle(false));
       setError(formatError(e));
       void reloadAccounts();
       return;

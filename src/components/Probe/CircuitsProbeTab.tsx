@@ -816,7 +816,7 @@ export function CircuitsProbeTab() {
       console.error('Circuit action failed:', err);
       setActionError(formatError(err));
       if (optimistic && resource.getSnapshot().data === shown) resource.mutate(() => previous);
-      if (optimistic && lastWrite) await load();
+      if (lastWrite) await load();
     } finally {
       if (!optimistic) release();
     }

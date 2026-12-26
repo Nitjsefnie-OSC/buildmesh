@@ -146,10 +146,33 @@ describe('overlapping settings writes', () => {
   });
 });
 
-it('reads pairings once after an attach, through the loader that reports failures', async () => {
+describe('a refused reorder followed by an older one that succeeds', () => {
+  const accountIds = () => accountList().accounts.map(a => a.id);
+  const pairingIds = () => pairingList().pairings.map(p => p.provider_id);
+  const harnessIds = () => harnessList().providers.map(p => p.harness_id);
+  it.each([
+    ['accounts', 'get_provider_accounts', ['b', 'a', 'c'], ['c', 'b', 'a'], (o: string[]) => accountList().onReorder(o), accountIds],
+    ['pairings', 'get_provider_pairings', ['b', 'a', 'c'], ['c', 'b', 'a'], (o: string[]) => pairingList().onReorderProxied('claude', o), pairingIds],
+    ['spawn menu', 'list_providers', ['codex', 'claude', 'pi'], ['pi', 'codex', 'claude'], (o: string[]) => harnessList().onReorder(o), harnessIds],
+  ] as const)('shows the stored order for %s', async (_name, read, older, newer, reorder, ids) => {
+    await openSettings();
+    await act(async () => { void reorder([...older]); });
+    await act(async () => { void reorder([...newer]); });
+    expect(ids()).toEqual(newer);
+    hungReads.add(read);
+    await settle(1, 'newer refused');
+    await settle(0);
+    expect(ids()).toEqual(older);
+  });
+});
+
+it('shows an attached provider before its verification checks finish, from one read', async () => {
   await openSettings();
   const count = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'get_provider_pairings').length;
   const before = count();
-  await act(async () => { await pairingList().onAttach('claude', 'a', null, null, null); });
+  hungReads.add('get_pairing_verifications');
+  reads.get_provider_pairings = ['a', 'b', 'c', 'd'].map(pairing);
+  await act(async () => { await pairingList().onAttach('claude', 'd', null, null, null); });
+  await waitFor(() => expect(pairingList().pairings.map(p => p.provider_id)).toEqual(['a', 'b', 'c', 'd']));
   expect(count()).toBe(before + 1);
 });

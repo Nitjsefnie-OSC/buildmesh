@@ -1008,6 +1008,25 @@ describe('CircuitsProbeTab', () => {
     expect(screen.getByRole('button', { name: 'Move run 22 to top' })).toHaveProperty('disabled', false);
   });
 
+  it('reads the queue again when the last of two overlapping actions is refused', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let refuse!: (error: Error) => void;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'cancel_circuit_runs' ? new Promise((_, reject) => { refuse = reject; }) : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const toTop = await screen.findByRole('button', { name: 'Move run 22 to top' });
+    const cancelAll = screen.getByRole('button', { name: /^Cancel all/ });
+    await act(async () => { toTop.click(); cancelAll.click(); });
+    const reads = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'list_circuit_probe').length;
+    const before = reads();
+    await act(async () => refuse(new Error('cancel refused')));
+    expect(reads()).toBe(before + 1);
+    expect(screen.getByRole('alert').textContent).toContain('cancel refused');
+  });
+
   it('shows the complete queue nearest-first with reorder, top/bottom and cancel controls', async () => {
     mockBackend({ queue: QUEUE });
     const user = userEvent.setup();

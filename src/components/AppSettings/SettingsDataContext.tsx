@@ -169,6 +169,7 @@ export function SettingsDataProvider({
   } = useSettingsResources({
     onPreferencesLoaded: (prefs) => setPreferences(prefs),
     onRoutingLoaded: setRoutingProviders,
+    onStoredPairings: (data) => setPairings(prev => prev && { ...data, verifications: prev.verifications }),
     onPairingsLoaded: (data) => setPairings(data),
     onCoordinatorLoaded: (data) => setCoordinator(data),
     onDevicesLoaded: (list) => setDevices(list),
