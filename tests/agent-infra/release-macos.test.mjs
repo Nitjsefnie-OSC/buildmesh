@@ -256,14 +256,16 @@ test('the macOS job asks for the ad-hoc overlay and a native target', () => {
   assert.match(job, /args: --target \$\{\{ matrix\.target \}\} --config \$\{\{ matrix\.config \}\}/);
 });
 
-test('macOS packaging removes the disk image race instead of retrying it', () => {
-  const job = jobBody('macos-release');
-  const shim = job.indexOf('echo "$GITHUB_WORKSPACE/scripts/ci/macos-bin" >> "$GITHUB_PATH"');
-  assert.ok(shim !== -1 && shim < job.indexOf('tauri-apps/tauri-action@'), 'the hdiutil shim must be on PATH before tauri-action packages');
-  assert.doesNotMatch(job, /retryAttempts/);
+test('the macOS release job retries a failed bundle', () => {
+  assert.match(jobBody('macos-release'), /\n {10}retryAttempts: 3\n/);
+});
+
+test('the weekly macOS check builds both architectures without a disk image', () => {
   const weekly = workflowJob(buildWorkflow, 'package-smoke');
-  assert.ok(weekly.indexOf('scripts/ci/macos-bin:$PATH') < weekly.indexOf('build --target x86_64-apple-darwin'));
+  assert.match(weekly, /build --bundles app --target x86_64-apple-darwin/);
   assert.match(weekly, /build --no-bundle --target aarch64-apple-darwin/);
+  assert.match(weekly, /- name: Build native installers\n {8}if: matrix\.os != 'macos-15-intel'\n/);
+  assert.doesNotMatch(weekly, /hdiutil|dmg/);
 });
 
 test('the macOS job reuses the app-owned minisign key, not an Apple credential', () => {

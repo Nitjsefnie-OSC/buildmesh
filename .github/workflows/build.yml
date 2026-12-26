@@ -115,25 +115,18 @@ jobs:
         if: matrix.os != 'macos-15-intel'
         run: npm run tauri build
 
-      - name: Build the macOS app and check the Intel bundle names
+      - name: Build the macOS app and updater archive without a disk image
         if: matrix.os == 'macos-15-intel'
         run: |
           set -euo pipefail
-          export PATH="$GITHUB_WORKSPACE/scripts/ci/macos-bin:$PATH"
           npm run tauri -- signer generate --ci --write-keys "$RUNNER_TEMP/updater.key"
           export TAURI_SIGNING_PRIVATE_KEY="$RUNNER_TEMP/updater.key"
-          npm run tauri -- build --target x86_64-apple-darwin --config src-tauri/tauri.macos-release-intel.conf.json
-          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          bundle=src-tauri/target/x86_64-apple-darwin/release/bundle
-          ls "$bundle/dmg/Buildmesh_${version}_x64.dmg" "$bundle/macos/Buildmesh.app.tar.gz" "$bundle/macos/Buildmesh.app.tar.gz.sig"
-          mount="$RUNNER_TEMP/dmg"
-          mkdir "$mount"
-          /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$bundle/dmg/Buildmesh_${version}_x64.dmg"
-          test "$(readlink "$mount/Applications")" = /Applications
-          codesign --verify --deep --strict "$mount/Buildmesh.app"
-          diff -r "$bundle/macos/Buildmesh.app" "$mount/Buildmesh.app"
-          test -x "$mount/Buildmesh.app/Contents/MacOS/buildmesh"
-          /usr/bin/hdiutil detach -force "$mount"
+          npm run tauri -- build --bundles app --target x86_64-apple-darwin --config src-tauri/tauri.macos-release-intel.conf.json
+          bundle=src-tauri/target/x86_64-apple-darwin/release/bundle/macos
+          test -x "$bundle/Buildmesh.app/Contents/MacOS/buildmesh"
+          test -s "$bundle/Buildmesh.app.tar.gz"
+          test -s "$bundle/Buildmesh.app.tar.gz.sig"
+          codesign --verify --deep --strict "$bundle/Buildmesh.app"
           npm run tauri -- build --no-bundle --target aarch64-apple-darwin --config src-tauri/tauri.macos-release.conf.json
 
   # A scheduled run has no pull request to turn red and nobody is waiting on a

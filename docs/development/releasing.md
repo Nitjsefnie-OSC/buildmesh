@@ -277,9 +277,10 @@ These parts of the old macOS job now run on Linux:
   also covers npm-only changes.
 
 Linking against Apple's frameworks and bundling need a Mac. `Weekly package
-smoke (macos-15-intel)` does both for both architectures, and the release job
-does them again. A linker or bundler regression can therefore reach `main` and
-wait up to a week, or longer if GitHub has no runner for the weekly job, which
+smoke (macos-15-intel)` links both architectures and bundles the Intel `.app`.
+Only the release job builds
+[a disk image](#disk-images-can-fail-with-resource-busy). A linker or bundler
+regression can therefore reach `main` and wait up to a week, or longer if GitHub has no runner for the weekly job, which
 raises no alert. Dispatch `build.yml` by hand after a risky dependency or
 bundle change.
 
@@ -660,23 +661,24 @@ an Intel Mac actually running macOS 10.13 launches the app is a question for
 real hardware, tracked in issue #2484 — do not claim a minimum macOS version
 that no Mac has been run on.
 
-### Disk images without the mount race
+### Disk images can fail with `Resource busy`
 
 Tauri's `bundle_dmg.sh` fills a disk image by mounting it. Spotlight's `mds`
 daemon opens every new volume, even with indexing turned off, and `hdiutil` then
-fails with `Resource busy` in one of two places: `create -srcfolder`, which
-mounts and releases a volume internally, and the final `detach`. It hit 5 of 84
-Intel bundle builds, on no commit in particular, and 6 of 128 runs of the script
-in a loop. Turning off Spotlight indexing or XProtect did not stop it.
+fails with `Resource busy` when it has to release that volume. In December 2026
+the stock script failed 7 of 161 looped runs on `macos-15-intel`, some in
+`hdiutil create -srcfolder` and some in the last `detach`.
 
-`scripts/ci/macos-bin/hdiutil` goes first on `PATH` for the release and weekly
-packaging and removes both waits. For `create` it makes a blank image, mounts
-it, copies the app in with `ditto`, then flushes and forces the detach; the final
-`detach` is forced the same way. Other commands pass through, and a `create`
-call it does not know fails the build. `makehybrid` avoids the mount altogether
-but leaves Finder metadata on the app, which `codesign --verify --strict`
-rejects. The weekly job mounts the finished DMG, verifies the signature and
-compares the app inside with the one that was built.
+There is no known way to package without that race. A wrapper that avoided
+`-srcfolder` and forced every detach still failed 1 of 102 runs, because macOS
+refused to eject the disk even with `-force`. So no check builds a disk image:
+`Weekly package smoke (macos-15-intel)` builds the `.app` and its updater
+archive, and the DMG is first built by the release job.
+
+The release job sets `retryAttempts: 3` on `tauri-action` for this. The action
+cannot tell failures apart, so it also repeats a failed compile, release lookup
+or upload before it gives up. Three is what the action already uses for
+`latest.json` when the setting is absent, so that step is unchanged.
 
 ### The updater feed has three writers
 
