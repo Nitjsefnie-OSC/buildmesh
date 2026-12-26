@@ -255,7 +255,6 @@ export function CircuitEvidenceHistory({ runId, updatedAt, nodeLabel }: {
   const [recording, setPending] = useState(false);
   const [reading, setReading] = useState(false);
   const shownRun = useRef<number | null>(null);
-  // An outcome names the revision it answers, so wait for the read under way.
   const pending = recording || reading;
   // Live transitions of THIS run, but only while the panel is open.
   // `circuit-run-updated` is owned by `lib/streams/circuitRunStream`
@@ -268,7 +267,6 @@ export function CircuitEvidenceHistory({ runId, updatedAt, nodeLabel }: {
   useEffect(() => {
     if (!open) return;
     let current = true;
-    // A live run re-reads often. Only another run's history is wrong to keep.
     if (shownRun.current !== runId) {
       shownRun.current = runId;
       setRows(null);

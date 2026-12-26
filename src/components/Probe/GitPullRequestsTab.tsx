@@ -240,14 +240,11 @@ export function GitPullRequestsTab() {
   const [stateFilter, setStateFilter] = useState<StateFilter>('open');
   const resource = useProbeResource(PROBE_TAB_DEFINITIONS.pulls.load, { meshId: activeMeshId, filter: stateFilter }, `${activeMeshId}:${stateFilter}`, { remember: true });
   const { loading, error, stale } = resource.state;
-  // A merge acts on what the row says, so it needs rows GitHub has just confirmed.
   const rowsConfirmed = !stale && error === null;
   // The first page is the resource's own read; every further page is appended
   // here by "Load more". `morePages` keeps its own cursor because once a page
   // has been appended, the next cursor comes from that page, not the first.
   //
-  // A merged PR cannot reopen, so it leaves the open list as soon as GitHub
-  // accepts the merge, even while a lagging read still lists it.
   const [mergedUrls, setMergedUrls] = useState<ReadonlySet<string>>(new Set());
   const listed = useCallback(
     (pr: GitHubPullRequest) => stateFilter !== 'open' || !mergedUrls.has(pr.url),
@@ -291,7 +288,6 @@ export function GitPullRequestsTab() {
   // While more pages are available, the "Load more" button is the affordance
   // and the truncation note would only repeat it. Once paging stops (end of
   // list, or the page budget) the note describes what the list actually holds.
-  //
   // The last page read owns the completeness: it may report `complete: false`
   // with no cursor at all when GitHub says "more pages" but hands back no
   // `endCursor`, and inferring completeness from `nextCursor === null` would
@@ -540,7 +536,6 @@ export function GitPullRequestsTab() {
         }
       }
       setMergedUrls(previous => new Set(previous).add(pr.url));
-      // Also drop it from the held data, which a reopened tab starts from.
       resource.mutate(feed => feed && { ...feed, items: feed.items.filter(item => item.url !== pr.url) });
       clearRows();
       void reload();

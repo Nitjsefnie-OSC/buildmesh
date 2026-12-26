@@ -72,6 +72,7 @@ export function ProjectFilesTab() {
   const handleTreeError = useCallback((error: string | null, retry: () => void) => {
     setTreeFailure(error ? { error, retry } : null);
   }, []);
+
   // ProbeTabBody guarantees `activePath` and `activeMeshId` are non-null by the
   // time this component renders (it shows the explicit missing-Mesh empty state
   // otherwise). The guard keeps the context's types narrow without a runtime
@@ -142,9 +143,8 @@ export function ProjectFilesTab() {
             onReadError={handleTreeError}
             showGitStatus
             selectedFile={null}
-            // The overlay owns the open file; the tree keeps no selection.
             onFileSelect={() => {}}
-                onChangedFileSelect={(_path, relativePath) => handleChangedFileSelect(relativePath)}
+            onChangedFileSelect={(_path, relativePath) => handleChangedFileSelect(relativePath)}
             onUnchangedFileSelect={handleUnchangedFileSelect}
           /></div>
         )}

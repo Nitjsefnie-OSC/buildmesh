@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Times the wait between a click and the screen answering it, in Chromium,
- * against production bundles with a slow, large or failing mock backend.
- *
- *   npx vite build --outDir <dir>/desktop --emptyOutDir
- *   npx vite build --mode mobile --outDir <dir>/mobile --emptyOutDir
- *   node scripts/interaction-timings.mjs <dir> [--runs 3] [--only text] [--out file.json] [--video dir]
- *
- * Run it on two bundles to compare them. The backend is a mock, so this shows
- * what the interface does with a given delay, not how long the backend takes.
- */
 import { createServer } from 'node:http';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -24,8 +13,8 @@ const runs = Number(flag('--runs', 3));
 const only = flag('--only', '');
 const videoDir = flag('--video', null);
 
-const READ = 600; // a local read or write
-const GITHUB = 1500; // a call that reaches GitHub or a provider
+const READ = 600;
+const GITHUB = 1500;
 const GIVE_UP = 9000;
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
@@ -56,14 +45,11 @@ const issue = number => ({
 });
 const many = (count, make) => Array.from({ length: count }, (_, index) => make(index + 1));
 
-/** Clicks through `act`, then counts frames until `until` holds in the page. */
 async function time(page, act, until, arg) {
   await page.evaluate(() => {
     window.__clickedAt = null;
-    // The last click is the one being answered; earlier ones only got there.
     addEventListener('click', () => { window.__clickedAt = performance.now(); }, { capture: true });
   });
-  // The watcher starts before the click so a fast answer is not missed.
   const answered = page.evaluate(({ source, value, limit }) => new Promise(done => {
     const holds = new Function(`return (${source})`)();
     const started = performance.now();
@@ -115,7 +101,6 @@ async function desktop(browser, url, { large = false, video } = {}) {
   await page.getByRole('button', { name: mesh.name, exact: true }).click();
   await page.getByTestId('titlebar-inspector').click();
   await page.getByTestId('probe-tool-rail').waitFor();
-  // Issues and pull requests share one tool; its switcher opens the other.
   const open = async tab => {
     const switcher = page.getByRole('tab', { name: /^(Issues|Pull requests|PRs)/i });
     if (tab !== 'pulls' || !await switcher.count()) {
@@ -208,7 +193,6 @@ const scenarios = [
       await app.open('pulls');
       await app.page.getByRole('button', { name: 'Merge pull request #7', exact: true }).click();
       await app.slow();
-      // The merged list is what GitHub serves once the merge is in.
       await app.page.evaluate(rows => { window.__BUILDMESH_MOCK__.on('get_repo_pulls', rows); }, feed(many(20, pull).filter(row => row.number !== 7)));
       return [app, await time(app.page, () => app.page.getByRole('button', { name: 'Confirm squash merge of pull request #7' }).click(), lacks, 'Pull request 7')];
     },
@@ -269,7 +253,6 @@ const scenarios = [
     },
   },
   {
-    // At base the re-read replaces every card, so an open one closes.
     name: 'Desktop: save a provider key until the cards are usable',
     async run(browser, urls, options) {
       const app = await desktop(browser, urls.desktop, options);
@@ -392,7 +375,6 @@ for (const scenario of scenarios.filter(entry => entry.name.includes(only))) {
     for (const context of contexts) await context.close();
     if (clip) await rename(clip, join(videoDir, `${scenario.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.webm`));
   }
-  // One failed sample makes the row unusable; never report a median without it.
   results[scenario.name] = samples.includes(null) ? null : Math.round(median([...samples]));
   console.log(`${String(results[scenario.name]).padStart(6)}  ${scenario.name}  [${samples.map(value => (value === null ? 'none' : Math.round(value))).join(', ')}]`);
 }

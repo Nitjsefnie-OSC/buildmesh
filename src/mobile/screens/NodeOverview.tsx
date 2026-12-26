@@ -42,7 +42,6 @@ export default function NodeOverview({
   onTerminalNode?: (node: AgentNode) => void;
   onActionBusyChange?: (busy: boolean) => void;
   onChanges: () => void;
-  /** The desktop accepted a new name, so later screens show it too. */
   onRenamed?: (node: AgentNode) => void;
   onAuthFailed: () => void;
   prompt?: string;
@@ -195,8 +194,6 @@ export default function NodeOverview({
     setControlNotice("");
     setRenaming(true);
   }
-  // The new name shows at once and stays on top of polls until the desktop
-  // answers. A refusal puts the old name back and reopens the form as typed.
   async function submitRename() {
     if (controlBusy) return;
     const typed = renameValue;

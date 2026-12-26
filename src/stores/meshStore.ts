@@ -142,11 +142,6 @@ export const useMeshStore = create<MeshState>((set, get) => {
     if (get().meshesById.has(id)) collectionRevision += 1;
   }
 
-  /**
-   * Show one field's new value now, then store it. A refusal puts the old value
-   * back unless something newer replaced it. The revision moves on both sides
-   * of the write, so a list read that overlaps it cannot bring the old value back.
-   */
   async function writeRowField<K extends 'name' | 'color' | 'layout'>(
     id: number, field: K, value: Mesh[K], write: () => Promise<unknown>,
   ): Promise<void> {

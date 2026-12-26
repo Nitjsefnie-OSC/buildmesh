@@ -29,8 +29,6 @@ type JumpData = {
 
 type FeedRows<T> = { meshId: number; items: T[] }[];
 
-// Browsers open six connections per host and the desktop takes one request on
-// each, so this leaves room for a tap that needs an answer now.
 const GITHUB_READS_AT_ONCE = 4;
 
 function rowsFor<T>(meshes: Mesh[], rows: FeedRows<T>): FeedRows<T> {
@@ -108,8 +106,6 @@ export default function JumpScreen({
           listNodes(signal),
         ]);
         if (signal.aborted) return;
-        // Meshes and agents are searchable now. Each mesh's issues and pull
-        // requests join them as GitHub answers.
         setData((current) => ({
           meshes,
           nodes,

@@ -181,10 +181,6 @@ export function useSettingsResources(
     for (const key of Object.keys(requestIdsRef.current) as ResourceKey[]) requestIdsRef.current[key]++;
   }, []);
 
-  /** Generic loader that does the bookkeeping: bump request id,
-   *  flip to `loading` unless data is already shown, run the loader, commit only if our id is
-   *  still current, fire the success callback. Returns the data on
-   *  success, `null` on failure OR if the request was superseded. */
   const withResourceLoad = useCallback(
     async <T,>(
       key: ResourceKey,
@@ -192,9 +188,6 @@ export function useSettingsResources(
       onSuccess: (data: T) => void,
     ): Promise<T | null> => {
       const myId = ++requestIdsRef.current[key];
-      // `loading` means there is nothing to show yet. Every save re-reads its
-      // resource, and dropping back to `loading` for that would disable the
-      // panes and unmount cards that hold unsaved drafts.
       setResourcesState((prev) => (
         prev[key].status === 'loaded' ? prev : { ...prev, [key]: { status: 'loading', error: null } }
       ));

@@ -37,8 +37,6 @@ const { Component: UsageScreen, preload: loadUsage } = lazyComponent(() => impor
 const { Component: SettingsScreen, preload: loadSettings } = lazyComponent(() => import("./screens/SettingsScreen"));
 const { Component: JumpScreen, preload: loadJump } = lazyComponent(() => import("./screens/JumpScreen"));
 
-// The screens one tap away from where the user is. The terminal's large chunk
-// waits until an agent is open, so browsing the list never pays for it.
 const NEXT_SCREENS: Partial<Record<Screen["kind"], (() => Promise<unknown>)[]>> = {
   list: [loadJump, loadIssues, loadUsage, loadArchive, loadSettings],
   overview: [loadChanges, loadTerminal],
@@ -273,7 +271,6 @@ export default function App() {
   const [prCreatedUrl, setPrCreatedUrl] = useState<string | null>(null);
   const [toastStack, setToastStack] = useState<HTMLElement | null>(null);
   const [screenCache] = useState(() => new ScreenCache());
-  // The first list read goes first: preloads wait for the desktop to answer.
   const [answered, setAnswered] = useState(false);
   useEffect(
     () => (answered ? preloadWhenIdle(NEXT_SCREENS[screen.kind] ?? []) : undefined),

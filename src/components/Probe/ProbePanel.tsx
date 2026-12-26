@@ -71,7 +71,6 @@ export function ProbePanel() {
  * the closed-state `ProbePanel` render cost is one boolean comparison.
  */
 function ProbePanelContent() {
-  // With one tool open, the others are a click away.
   useEffect(() => preloadWhenIdle(Object.values(PROBE_TAB_DEFINITIONS).map(tab => tab.preload)), []);
   const probeTab = useUIStore((s) => s.probeTab);
   const toggleProbe = useUIStore((s) => s.toggleProbe);

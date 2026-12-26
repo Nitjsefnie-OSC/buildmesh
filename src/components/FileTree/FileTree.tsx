@@ -86,9 +86,6 @@ interface FileTreeSelectionProps {
   onReadError?: (error: string | null, retry: () => void) => void;
 }
 
-// A badged changed file must have a diff action; it cannot fall through to
-// the unchanged-file editor action. The callback carries an absolute selection
-// path and a repository-relative action path.
 type FileTreeProps = FileTreeSelectionProps & (
   | { showGitStatus: true; onChangedFileSelect: ChangedFileSelect }
   | { showGitStatus: false; onChangedFileSelect?: ChangedFileSelect }
@@ -122,6 +119,7 @@ export function FileTree({
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
   // Roving tabindex — exactly one row is `tabIndex={0}` at a time.
   const [activeIndex, setActiveIndex] = useState(0);
+
   useAsyncEffect((signal) => {
     if (!rootPath) return;
     setLoadingState(true);
@@ -176,8 +174,6 @@ export function FileTree({
     [changedFiles, gitRootPath, rootPath],
   );
 
-  // Report the click; the destination loads the diff and shows its own progress
-  // and failure. Loading it here first would leave the click unanswered.
   const handleFileClick = useCallback(
     (path: string, relPath: string, isChanged: boolean) => {
       if (isChanged && onChangedFileSelect) {

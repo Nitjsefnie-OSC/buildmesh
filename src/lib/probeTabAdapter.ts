@@ -7,7 +7,7 @@ export function probeTabAdapter<T>(importTab: () => Promise<{
   Component: ComponentType;
   load: ProbeLoader<T>;
 }>, sharedRead?: ProbeLoader<T>) {
-  // One import serves React.lazy, preloading and the read. A rejected import
+  // Cache the import for both React.lazy and test preloading. A rejected import
   // is retryable rather than permanently poisoning future preloads/reads.
   let loaded: Awaited<ReturnType<typeof importTab>> | undefined;
   const importOnce = preloadable(async () => (loaded = await importTab()));

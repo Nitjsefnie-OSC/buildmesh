@@ -18,7 +18,6 @@ const mockInvoke = invoke as ReturnType<typeof vi.fn>;
 const agentStoreMock = vi.hoisted(() => {
   const fetchAgentNodes = vi.fn().mockResolvedValue(undefined);
   const setActiveNode = vi.fn();
-  // Mirrors the store: dropping a row clears the focus that pointed at it.
   const removeAgentNode = vi.fn();
   const state: {
     nodesById: Record<number, AgentNode>;

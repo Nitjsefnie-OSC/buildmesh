@@ -1031,7 +1031,6 @@ describe('CircuitsProbeTab', () => {
     });
   });
 
-
   it('queues a free-text prompt through the sole enabled issue review circuit', async () => {
     mockBackend({ circuits: [ISSUE_REVIEW_CIRCUIT], runs: [], queue: [] });
     const user = userEvent.setup();
@@ -2668,7 +2667,6 @@ describe('CircuitsProbeTab run diagnostics (#1468)', () => {
     try {
       mockBackend({ runs: [RUN_DONE] });
       openProbeDestination('circuits');
-      // Past the panel's one-shot idle preload, which is not a clock.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });

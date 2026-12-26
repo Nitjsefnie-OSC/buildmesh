@@ -89,11 +89,8 @@ export default function IssuesScreen({
     // `pending` guards one launch per visit, so a visit that has moved on has
     // to release it: `spawn` early-returns while it is set, and `dismissMenu`
     // and the Back gate both refuse while it is set too, so leaving it behind
-    // would leave the sheet both undismissable and unlaunchable.
+    // would leave the sheet both undismissable and unlaunchable (issue #2327).
     pending.current = false;
-    // `visitId` is a dep for the same reason `mesh.id` is: a new visit is a new
-    // screen load, and this effect's cleanup is what aborts the previous
-    // visit's in-flight launch.
   }, [mesh.id, visitId, initialFilter, cache]);
 
   useAsyncEffect((signal) => {

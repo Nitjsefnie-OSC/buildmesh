@@ -13,7 +13,6 @@ import { useMeshStore } from '../../src/stores/meshStore';
 import { useUIStore } from '../../src/stores/uiStore';
 import type { Mesh } from '../../src/types/generated/Mesh';
 
-// The canvas needs a measured layout; the overlay only has to keep it mounted.
 vi.mock('../../src/components/Circuits/CircuitFlowEditor', () => ({
   CircuitFlowEditor: () => <input aria-label="Unsaved canvas edit" />,
 }));
@@ -170,7 +169,6 @@ describe('Settings', () => {
     fireEvent.click(save);
     await waitFor(() => expect(accountReads).toBe(2));
     expect(draft.isConnected && draft.value).toBe('unsaved-draft');
-    // The re-read is still pending; the saved card is ready for the next edit.
     await waitFor(() => expect(save.disabled).toBe(false));
   });
 });

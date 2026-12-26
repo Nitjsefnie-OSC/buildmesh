@@ -385,8 +385,6 @@ pub fn update_circuit_graph(circuit_id: i64, graph_json: String) -> Result<(), S
     Ok(())
 }
 
-/// Cancelling waits, up to a bound, for spawns in flight to settle and then
-/// stops agents, so it must not run on the UI thread.
 #[command]
 pub async fn cancel_circuit_run(app: AppHandle, run_id: i64) -> Result<(), String> {
     crate::blocking::run_blocking("cancel_circuit_run", move || {

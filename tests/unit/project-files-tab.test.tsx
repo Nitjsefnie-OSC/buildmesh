@@ -175,7 +175,6 @@ describe('ProjectFilesTab (#376)', () => {
     expect(useUIStore.getState().activeDiffFile?.filePath).toBe('app.ts');
     fireEvent.click(screen.getByRole(role, { name: /other.ts/ }));
     expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
-    // The overlay owns the read; the click must not issue a second one.
     expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === 'diff_file_against_head')).toBe(false);
   });
 

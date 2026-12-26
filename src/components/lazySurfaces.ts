@@ -105,12 +105,6 @@ export const LAZY_SURFACE_LOADERS = {
   helpSupportModal: loadHelpSupportModal,
 } as const;
 
-/**
- * The surfaces a click or shortcut opens at any moment. The desktop shell
- * loads them once it is idle, so the first open renders at once and launch
- * still pays for none of them. The circuit editor is left out: its chunk is
- * the largest and most sessions never open it.
- */
 export const IDLE_SURFACE_LOADERS = [
   loadProbePanel, loadCommandOmnibar, loadCanvasSpawnMenu, loadAppSettingsModal,
   loadMeshCreateModal, loadRemoteAccessModal, loadShortcutCheatsheet, loadHelpSupportModal,

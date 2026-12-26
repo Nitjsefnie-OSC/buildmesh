@@ -62,8 +62,6 @@ export default function ChangesScreen({
     setRefreshing(true);
     const remember = (part: ChangesSnapshot) =>
       cache?.set(`changes:${node.id}`, { ...cache.get(`changes:${node.id}`), ...part });
-    // Each read paints when it lands. The files are what this screen is for,
-    // and the GitHub check behind the PR button is a request to github.com.
     const settle = async <T,>(read: Promise<T>, commit: (value: T) => void, failed: (e: Error) => void) => {
       try {
         const value = await read;

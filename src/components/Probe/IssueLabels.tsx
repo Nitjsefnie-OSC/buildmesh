@@ -18,8 +18,6 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  // Tag edits on their way to GitHub, lower-cased label to wanted state. The row
-  // shows them at once; a failed write drops its entry, which is the rollback.
   const [pendingEdits, setPendingEdits] = useState<ReadonlyMap<string, { label: string; present: boolean }>>(new Map());
   const busy = pendingEdits.size > 0;
   const [writeError, setWriteError] = useState<string | null>(null);

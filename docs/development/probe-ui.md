@@ -240,6 +240,24 @@ the server decides (merge, cancel, pause, resume, delete) are never predicted.
 A merged pull request leaves the list on its acknowledgement and stays out if
 the next read still lists it.
 
+### Timing an interaction
+
+`scripts/interaction-timings.mjs` measures the wait between a click and the
+screen answering it, on desktop and phone, against a mock backend that is slow
+(600 ms a local call, 1.5 s a GitHub call), large or failing. Build a bundle for
+each commit to compare, then run the script on each:
+
+```bash
+npx vite build --outDir /tmp/after/desktop --emptyOutDir
+npx vite build --mode mobile --outDir /tmp/after/mobile --emptyOutDir
+node scripts/interaction-timings.mjs /tmp/after --runs 3 --only Phone
+```
+
+`--only` filters by name, `--out` writes JSON and `--video` records each run. A
+row with a failed sample prints `null`. The backend is a mock, so the numbers
+show what the interface does with a given delay, not how long a real desktop or
+GitHub takes.
+
 ## Probe Context Lenses (issue #1456)
 Probe destinations have explicit ownership in `src/lib/probeContext.ts`; the
 complete `PROBE_TAB_DEFINITIONS` record is the source of truth for ownership

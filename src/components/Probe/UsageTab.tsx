@@ -216,7 +216,6 @@ export function usageCountLabel(meters: ProviderMeters[]): string {
 export function UsageTab() {
   const resource = useProbeResource(PROBE_TAB_DEFINITIONS.usage.load, { meshId: null }, 'host', { remember: true });
   const { error, attempted, stale } = resource.state;
-  // Remembered rows count as refreshing until the first read settles.
   const isRefreshing = resource.state.refreshing || (stale && resource.state.loading);
   const meters = resource.state.data?.meters ?? null;
   const accounts = resource.state.data?.accounts ?? [];

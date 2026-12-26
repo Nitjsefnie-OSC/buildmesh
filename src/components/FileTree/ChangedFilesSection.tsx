@@ -34,8 +34,6 @@ interface ChangedFilesSectionProps {
   rootPath: string;
   /** Currently open diff path, to highlight the active row. */
   selectedFile: string | null;
-  /** Called with the file's path relative to the repo root. The destination
-   *  loads the diff, so the click is answered at once. */
   onChangedFileSelect: (path: string) => void;
 }
 

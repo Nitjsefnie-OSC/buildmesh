@@ -85,12 +85,9 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
   onSpawningPrChange: (pr: number | null) => void;
 }) {
   const cache = useScreenCache();
-  // A node's own list is matched on its branch, so it needs both to be known.
   const [cachedBranch] = useState(() => (nodeId === undefined ? '' : cache?.get(`changes:${nodeId}`)?.branch));
   const [feed, setFeed] = useState<GitHubPullRequestFeed | null>(() =>
     (cachedBranch === undefined ? undefined : cache?.get(`pulls:${meshId}:open`)) ?? null);
-  // The rows came from a read that is still the latest word. Rows kept from an
-  // earlier visit, or through a failed refresh, are shown but cannot be merged.
   const [live, setLive] = useState(false);
   const [stateFilter, setStateFilter] = useState<StateFilter>('open');
   const [branch, setBranch] = useState(cachedBranch ?? '');
@@ -154,9 +151,6 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
     if (next === filter.current) return;
     filter.current = next;
     setStateFilter(next);
-    // The old rows belong to the previous filter, so an open PR never lingers
-    // under the "Closed" heading. The last read of this filter may stand in
-    // while the new one is in flight.
     setFeed(cache?.get(`pulls:${meshId}:${next}`) ?? null);
     setLive(false);
     setConfirm(null);

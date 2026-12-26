@@ -39,15 +39,6 @@ type Entries = {
 
 const MAX_ENTRIES = 40;
 
-/**
- * The last successful read behind each screen, so returning to one paints it
- * at once and refreshes behind it.
- *
- * Memory only, and owned by one connected App: `clear` runs when the phone
- * disconnects, so nothing read from a desktop outlives the pairing. A cached
- * row is a claim about the past. Screens may show and navigate from it, but an
- * approval or a merge waits for the read this visit started.
- */
 export class ScreenCache {
   private readonly entries = new Map<string, unknown>();
 
@@ -87,7 +78,6 @@ export class ScreenCache {
 const ScreenCacheContext = createContext<ScreenCache | null>(null);
 export const ScreenCacheProvider = ScreenCacheContext.Provider;
 
-/** `null` outside a connected App: the screen then always starts from a read. */
 export function useScreenCache(): ScreenCache | null {
   return useContext(ScreenCacheContext);
 }

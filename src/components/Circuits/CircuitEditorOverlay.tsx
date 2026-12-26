@@ -54,8 +54,6 @@ function LoadedCircuitEditor({
   const [version, setVersion] = useState(0);
   const chatOpen = useUIStore(s => s.viewMode === 'chat');
 
-  // The canvas needs only the circuit, so it does not wait for the run ledger.
-  // A failed re-read must not take the canvas away: it holds unsaved edits.
   const load = useCallback(async () => {
     const circuitRead = getCircuit(circuitId).then(setCircuit);
     const runsRead = listCircuitRuns(circuitId, 30).then(setRuns);

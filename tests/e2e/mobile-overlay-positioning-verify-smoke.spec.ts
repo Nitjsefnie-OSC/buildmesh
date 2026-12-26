@@ -421,7 +421,6 @@ test('the PR-created toast follows the screen it is shown on', async ({ page }) 
   await expect(page.getByTestId('node-list')).toBeVisible();
   server.replies['/api/nodes'] = 'unreachable';
   await refetchNodes(page);
-  // A list that has loaded stays readable when the PC goes away.
   await expect(page.getByTestId('stale-notice')).toBeVisible();
   await expect(page.getByTestId('offline-overlay')).toHaveCount(0);
   await expectToastAboveNav(page, toast);

@@ -53,7 +53,6 @@ function load(): void {
 function ensureListening(): void {
   if (listening) return;
   listening = true;
-  // Menus keep offering the rows they have until the new list replaces them.
   subscribeProviderListChanges(() => {
     inflight = null;
     load();

@@ -21,7 +21,6 @@ export interface ProbeResourceState<T> {
   error: string | null;
   attempted: boolean;
   refreshing: boolean;
-  /** `data` was remembered from an earlier visit and no read has confirmed it yet. */
   stale: boolean;
 }
 
@@ -36,15 +35,9 @@ export interface ProbeResourceOptions {
   pollIntervalMs?: number;
   refreshToken?: string;
   discardOnError?: boolean;
-  /**
-   * Start from this subject's last rows when the view is opened again, marked
-   * `stale` until a read confirms them. Ignored with `discardOnError`: that
-   * option exists because old data there must not be believed.
-   */
   remember?: boolean;
 }
 
-/** Last data per loader and subject key, newest last. Memory only, bounded. */
 const remembered = new Map<unknown, Map<string, unknown>>();
 const MAX_REMEMBERED_PER_LOADER = 8;
 
@@ -167,7 +160,6 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       if (!active || state.data === null) return;
       request?.abort();
       publish({ data: update(state.data), loading: false, refreshing: false });
-      // Remembered rows still need the read this write just cancelled.
       if (state.stale) void resource.reload();
     },
     reportError(error: string | null) {

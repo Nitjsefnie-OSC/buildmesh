@@ -77,18 +77,15 @@ export function AccountsPane() {
     setError(null);
     try {
       await api.upsertProviderAccount(account);
-      // A new provider shows its card on the acknowledgement.
       setAccounts(prev => (prev.some(a => a.id === account.id) ? prev : [...prev, account]));
       // Issue #1534 (review round 2) — refresh through the loaders
       // so any failure surfaces in the resource banner instead of
       // silently leaving the optimistic data stale. The optimistic
       // roll-back below catches the *mutation* failure; the loader
-      // catches the *refresh* failure. The save is already acknowledged, so
-      // the caller does not wait for the menu to be derived again.
+      // catches the *refresh* failure.
       void refreshAccountsAndCatalog();
       return true;
     } catch (e) {
-      // Only this card: another one may have been saved meanwhile.
       if (previous) setAccounts(prev => prev.map(a => (a.id === account.id ? previous : a)));
       setError(formatError(e));
       return false;

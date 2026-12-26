@@ -8,7 +8,6 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   className?: string;
-  /** Set while the confirmed action runs; replaces the confirm label. */
   busyLabel?: string | null;
 }
 

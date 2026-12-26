@@ -117,7 +117,6 @@ import { CircuitHistoryIcon, CircuitManageIcon } from './probeIcons';
 import { ProbeViewTabs, ProbeViewTabPanel } from './ProbeChoiceStrip';
 import { setCircuitReviewRoundLimit } from '../../lib/tauri/circuit';
 
-
 /** Page size for the queue list — full `<ol>` render wedges on long
  * backlogs, so the list windows and reveals more on demand. */
 const QUEUE_PAGE_SIZE = 50;
@@ -133,7 +132,6 @@ export function reorderQueueIds(ids: number[], activeId: number, overId: number)
   return arrayMove(ids, from, to);
 }
 
-/** The queue order after one arrow or edge button, matching `move_circuit_run`. */
 export function moveQueueId(ids: number[], runId: number, direction: 'up' | 'down' | 'top' | 'bottom'): number[] {
   const from = ids.indexOf(runId);
   if (from === -1) return ids;
@@ -149,7 +147,6 @@ function orderQueue(queue: CircuitQueueEntry[], ids: number[]): CircuitQueueEntr
     return entry ? [{ ...entry, queue_rank: index + 1 }] : [];
   });
 }
-
 
 function isPromptReviewCircuit(circuit: AutopilotCircuit): boolean {
   if (!circuit.enabled || circuit.is_preset) return false;
@@ -773,16 +770,6 @@ export function CircuitsProbeTab() {
   // static reading fixed by their own `updated_at` with no interval at
   // all. Live updates still ride the `circuit-run-updated` event above.
 
-  /**
-   * Run one backend action, then re-read the tab.
-   *
-   * `optimistic` shows the outcome before the backend answers, and puts the
-   * previous rows back if it refuses. Use it only for edits the user can undo
-   * by hand (queue order, enabled): starting, cancelling, approving or
-   * deleting must not look done before it is. Controls stay locked until the
-   * write settles; without `optimistic` they stay locked until the re-read
-   * lands, because the rows still describe the run as it was.
-   */
   const runAction = async (
     fn: () => Promise<unknown>,
     options: { optimistic?: (snapshot: CircuitProbeSnapshot) => CircuitProbeSnapshot } = {},
@@ -810,10 +797,7 @@ export function CircuitsProbeTab() {
       if (!ownsTab()) return;
       console.error('Circuit action failed:', err);
       setActionError(formatError(err));
-      // A live update that landed meanwhile is newer than `previous`.
       if (optimistic && resource.getSnapshot().data === shown) resource.mutate(() => previous);
-      // A refused edit often means the list moved on (a reorder against a
-      // changed queue), so read again rather than leave it behind the error.
       if (optimistic) await load();
     } finally {
       if (!optimistic) release();

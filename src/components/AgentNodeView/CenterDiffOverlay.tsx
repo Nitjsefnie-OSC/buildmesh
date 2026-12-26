@@ -473,8 +473,6 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   {drawerOpen ? '◂ Hide files' : '▸ Show files'}
                 </button>
               </div>
-              {/* The drawer above stays mounted while a file loads or fails, so
-                  the next file is always one click away. */}
               <div className="flex-1 min-h-0 overflow-auto">
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">

@@ -1,7 +1,3 @@
-/**
- * A refresh failed while rows from an earlier read are still on screen. It sits
- * outside the scroller, so it cannot scroll out of sight.
- */
 export function ProbeRefreshError({ error, testId }: { error: string; testId?: string }) {
   return (
     <div role="alert" data-testid={testId} title={error}

@@ -18,32 +18,15 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   const [cached] = useState(() => cache?.get('list'));
   const [meshes, setMeshes] = useState<Mesh[] | null>(cached?.meshes ?? null);
   const [nodes, setNodes] = useState<AgentNode[] | null>(cached?.nodes ?? null);
-  // False until a read started by this visit lands. Cached rows are fine to
-  // look at and open, but a request on one may already have been answered or
-  // replaced, so the quick replies wait for this.
   const [live, setLive] = useState(false);
   const hasSnapshot = useRef(cached !== undefined);
   // Circuit Runs by implementation node id (issue #2314). Secondary data: it
   // never gates or discards the node list it decorates.
   const [circuitRuns, setCircuitRuns] = useState<Map<number, NodeCircuitRun>>(cached?.circuitRuns ?? new Map());
   const [providers, setProviders] = useState<Provider[]>(cached?.providers ?? []);
-  /**
-   * The desktop answered but could not read its own state (issue #2330).
-   *
-   * The list below is the last successful read, not a live one. Showing that
-   * as a plain list would be a lie, and replacing it with an empty list would
-   * be a worse one — so the data stays and this notice says why it may be
-   * stale. `unreachable` is the same promise for a request that got no answer;
-   * the offline overlay is only for a phone that has no list to show.
-   */
   const [staleNotice, setStaleNotice] = useState<StaleReason | null>(null);
-  // Reads are ordered by when they started. One commits unless a read that
-  // started later already has, so a steady stream of events cannot keep a slow
-  // link from ever committing.
   const readsStarted = useRef(0);
   const newestSettled = useRef(0);
-  // Lifecycle patches that landed while a read was in flight. The read may
-  // predate them, so they are replayed over it.
   const patches = useRef<{ after: number; apply: (node: AgentNode) => AgentNode }[]>([]);
 
   useEffect(() => {
@@ -120,8 +103,6 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
   // 30-line timer dance that used to live inline here.
   useVisibilityPolling(refresh, 5000);
 
-  // One event-driven read at a time, plus one more for whatever arrived while
-  // it ran: a burst costs two reads instead of three requests per event.
   const eventRead = useRef<'idle' | 'reading' | 'again'>('idle');
   const refreshForEvent = useCallback(async () => {
     if (eventRead.current !== 'idle') {
@@ -175,7 +156,6 @@ export function useNodeListSnapshot({ mountedRef, clearSentMarker, onOffline, on
         if (isAuthError(e)) onAuthFailed();
       });
   }, [mountedRef, onAuthFailed]);
-
 
   return { meshes, nodes, circuitRuns, providers, setProviders, live, staleNotice, setStaleNotice, refresh };
 }

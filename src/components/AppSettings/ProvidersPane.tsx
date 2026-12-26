@@ -55,8 +55,6 @@ export function ProvidersPane({ onManageConfigurations }: { onManageConfiguratio
   // trivial content and shouldn't inherit the node's model.
   const [namingProvider, setNamingProvider] = useState<string | null>(null);
   const [namingSaving, setNamingSaving] = useState(false);
-  // The chosen AI Assistant while its save is in flight; undefined defers to
-  // the stored preference.
   const [companionPending, setCompanionPending] = useState<string | null | undefined>(undefined);
   // The preferences payload whose picker values are currently rendered.
   const [adoptedPrefs, setAdoptedPrefs] = useState<AppPreferences | null>(null);

@@ -5,7 +5,6 @@ import { useMeshStore } from '../../stores/meshStore';
 
 /** Mount with a mesh-id key so an old save cannot update the next mesh's controls. */
 export function CircuitRunCapacity({ meshId, capacity }: { meshId: number; capacity: number }) {
-  // The chosen value shows at once and stays until the mesh list confirms it.
   const [chosen, setChosen] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +41,6 @@ export function CircuitRunCapacity({ meshId, capacity }: { meshId: number; capac
       await useMeshStore.getState().refreshMeshes();
       if (isLatest()) setChosen(null);
     } catch (cause) {
-      // The write is stored, so keep showing it.
       if (isLatest()) setError(`Saved, but the mesh list could not be refreshed: ${formatError(cause)}`);
     }
   }

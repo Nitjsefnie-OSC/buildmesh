@@ -15,8 +15,6 @@ export async function deleteMeshWithCleanup(meshId: number): Promise<void> {
 
   await useMeshStore.getState().deleteMesh(meshId);
 
-  // The backend deleted the mesh's agents with it, so take them off screen now
-  // and let the re-read confirm it.
   for (const nodeId of doomedNodeIds) useAgentNodeStore.getState().removeAgentNode(nodeId);
 
   const meshAfter = useMeshStore.getState();

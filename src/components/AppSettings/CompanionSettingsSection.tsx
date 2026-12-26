@@ -6,7 +6,6 @@ import { useSettingsData } from './SettingsDataContext';
 
 export function CompanionSettingsSection() {
   const { preferences, prefsLoaded, loadPreferences, setError } = useSettingsData();
-  // The chosen limit shows at once; null defers to the stored preference.
   const [chosenLimit, setChosenLimit] = useState<number | null>(null);
   const settings = preferences?.companion ?? { launch_configuration: null, spawn_limit: 5 };
   const saveLimit = async (limit: number) => {
