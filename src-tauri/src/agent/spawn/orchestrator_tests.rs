@@ -1,13 +1,21 @@
 use super::intent;
 use super::orchestrator::{
     decide_startup_resume, intent_replaces_conversation, prepare_initial_prompt,
-    spawn_with_intent_inner, split_initial_prompt, ResumeSkipDecision, SpawnEffects, SpawnOptions,
+    record_launch_failure, spawn_with_intent_inner, split_initial_prompt, ResumeSkipDecision,
+    SpawnEffects, SpawnOptions,
 };
 use super::prepare::SpawnInFlightClaim;
 use super::{
     ExplicitSpawnOverrides, IssueContext, ResumeCause, SpawnIntent, SpawnOutcome, SpawnRequest,
     TerminalSize,
 };
+use crate::agent::session_lifecycle::testing::RecordingSink;
+use crate::agent::session_lifecycle::{
+    self, DbOnlySink, HookSignalDetail, LifecycleKind, SessionLifecycleSink,
+};
+use crate::models::{AgentNode, SessionStatus};
+use crate::preferences::launch_configurations;
+use crate::preferences::spawn_configurations::SpawnConfiguration;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -680,6 +688,258 @@ async fn overlapping_request_is_skipped_while_first_is_held_in_launch() {
         !super::is_spawn_in_flight(node_id),
         "the claim must be released once no spawn is in flight for the node"
     );
+}
+
+#[derive(Default)]
+struct FailingLaunch {
+    resume_failed_reports: AtomicUsize,
+}
+
+impl SpawnEffects for FailingLaunch {
+    fn run_phases<'a>(
+        &'a self,
+        _claim: &'a SpawnInFlightClaim,
+        opts: SpawnOptions,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            session_lifecycle::on_killed(&DbOnlySink, opts.session_id, false)?;
+            session_lifecycle::on_spawn_started(&DbOnlySink, opts.session_id)?;
+            let adapter = opts.provider.adapter();
+            if opts.resume.is_none()
+                && adapter.descriptor().supports_resume
+                && !adapter.self_assigns_session_id()
+            {
+                crate::db::update_cli_session_id(opts.session_id, "assigned")
+                    .map_err(|e| e.to_string())?;
+            }
+            Err("harness not found on PATH".to_string())
+        })
+    }
+
+    fn report_failure(
+        &self,
+        node_id: i64,
+        is_resume_intent: bool,
+        new_conversation_failed: bool,
+        error: &str,
+    ) {
+        let emitted = RecordingSink::new();
+        for sink in [&DbOnlySink as &dyn SessionLifecycleSink, &emitted] {
+            record_launch_failure(
+                sink,
+                node_id,
+                is_resume_intent,
+                new_conversation_failed,
+                error,
+            )
+            .unwrap();
+        }
+        let stored = crate::db::get_agent_node_by_id(node_id).unwrap();
+        assert_eq!(
+            emitted.lifecycle_changed()[0].new_conversation_failed,
+            recorded_new_conversation_failure(&stored)
+        );
+        self.resume_failed_reports
+            .fetch_add(emitted.resume_failed().len(), Ordering::SeqCst);
+    }
+
+    fn deliver_typed_prompt(
+        &self,
+        _node_id: i64,
+        _provider: crate::models::Provider,
+        _prompt: String,
+    ) {
+    }
+
+    fn emit_spawn_completed(&self, _node_id: i64) {}
+}
+
+fn node_for_failed_launch(name: &str, provider: &str) -> i64 {
+    let path = format!("C:/{name}-fixture");
+    let mesh = crate::db::create_mesh(name, &path).unwrap();
+    crate::db::create_agent_node(crate::db::NewAgentNode {
+        mesh_id: mesh.id,
+        name,
+        path: &mesh.path,
+        branch: "main",
+        env: crate::models::EnvType::Windows,
+        provider,
+        worktree_name: None,
+        source_issue: None,
+        source_pr: None,
+        source_pr_pinned_sha: None,
+        use_worktree: false,
+        head_repo_owner: None,
+        head_repo_clone_url: None,
+        worktree_path: None,
+        spawn_configuration: None,
+    })
+    .unwrap()
+    .id
+}
+
+async fn fail_launch(node_id: i64, intent: SpawnIntent) -> (AgentNode, usize) {
+    let request = SpawnRequest::new(node_id, intent, TerminalSize::default());
+    let effects = FailingLaunch::default();
+    spawn_with_intent_inner(None, request, &effects)
+        .await
+        .expect_err("the launch must fail");
+    let node = crate::db::get_agent_node_by_id(node_id).unwrap();
+    assert_eq!(node.status, SessionStatus::Error);
+    (node, effects.resume_failed_reports.load(Ordering::SeqCst))
+}
+
+fn recorded_new_conversation_failure(node: &AgentNode) -> Option<bool> {
+    node.lifecycle
+        .as_ref()
+        .expect("the row must keep its lifecycle snapshot")
+        .new_conversation_failed
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_launch_records_whether_it_began_a_new_conversation() {
+    let _db = crate::db::test_support::isolated();
+    let resume = || SpawnIntent::Resume {
+        cause: ResumeCause::Explicit,
+    };
+    let refused_before_launch = SpawnIntent::Command {
+        command: "ls".into(),
+    };
+    let new = Some(true);
+    for (name, provider, intent, stored_id, expected, id_after, resume_failed) in [
+        (
+            "fresh",
+            "anthropic",
+            SpawnIntent::Fresh,
+            Some("real"),
+            new,
+            Some("assigned"),
+            0,
+        ),
+        (
+            "fresh-self-assigned",
+            "codex",
+            SpawnIntent::Fresh,
+            Some("real"),
+            None,
+            None,
+            0,
+        ),
+        (
+            "fresh-no-resume",
+            "terminal",
+            SpawnIntent::Fresh,
+            Some("real"),
+            None,
+            None,
+            0,
+        ),
+        (
+            "resume-no-id",
+            "anthropic",
+            resume(),
+            None,
+            new,
+            Some("assigned"),
+            1,
+        ),
+        (
+            "resume-id",
+            "anthropic",
+            resume(),
+            Some("real"),
+            None,
+            Some("real"),
+            1,
+        ),
+        (
+            "refused",
+            "anthropic",
+            refused_before_launch,
+            Some("real"),
+            None,
+            Some("real"),
+            0,
+        ),
+        (
+            "fresh-unresolvable-plan",
+            "claude",
+            SpawnIntent::Fresh,
+            Some("real"),
+            None,
+            Some("real"),
+            0,
+        ),
+    ] {
+        let node_id = node_for_failed_launch(name, provider);
+        if name == "fresh-unresolvable-plan" {
+            let mut plan =
+                launch_configurations::capture(&Default::default(), provider, &Default::default())
+                    .unwrap();
+            plan.spawn_option_id = "removed-harness".into();
+            let saved = SpawnConfiguration {
+                spawn_option_id: provider.into(),
+                resolved: Some(plan),
+                ..Default::default()
+            };
+            crate::db::set_node_launch_snapshot(node_id, &saved).unwrap();
+        }
+        if let Some(id) = stored_id {
+            crate::db::update_cli_session_id(node_id, id).unwrap();
+        }
+
+        let (node, reports) = fail_launch(node_id, intent).await;
+
+        assert_eq!(recorded_new_conversation_failure(&node), expected, "{name}");
+        assert_eq!(node.cli_session_id.as_deref(), id_after, "{name}");
+        assert_eq!(reports, resume_failed, "{name}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_resume_of_an_unstarted_conversation_keeps_the_record() {
+    let _db = crate::db::test_support::isolated();
+    let node_id = node_for_failed_launch("unstarted", "anthropic");
+    let (first, _) = fail_launch(node_id, SpawnIntent::Fresh).await;
+    assert_eq!(recorded_new_conversation_failure(&first), Some(true));
+
+    let resume = SpawnIntent::Resume {
+        cause: ResumeCause::Explicit,
+    };
+    let (second, _) = fail_launch(node_id, resume).await;
+
+    assert_eq!(second.cli_session_id.as_deref(), Some("assigned"));
+    assert_eq!(recorded_new_conversation_failure(&second), Some(true));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_later_launch_and_a_later_agent_error_do_not_carry_the_record() {
+    let _db = crate::db::test_support::isolated();
+    let node_id = node_for_failed_launch("recovered", "anthropic");
+    let (failed, _) = fail_launch(node_id, SpawnIntent::Fresh).await;
+    assert_eq!(recorded_new_conversation_failure(&failed), Some(true));
+
+    session_lifecycle::on_killed(&DbOnlySink, node_id, false).unwrap();
+    session_lifecycle::on_spawn_started(&DbOnlySink, node_id).unwrap();
+    assert!(session_lifecycle::on_spawn_complete(&DbOnlySink, node_id, true).unwrap());
+    let running = crate::db::get_agent_node_by_id(node_id).unwrap();
+    assert_eq!(running.status, SessionStatus::Running);
+    assert_eq!(recorded_new_conversation_failure(&running), None);
+
+    let reported = HookSignalDetail {
+        kind: Some(LifecycleKind::Error),
+        provider_event: Some("StopFailure".into()),
+        ..HookSignalDetail::default()
+    };
+    assert!(
+        session_lifecycle::on_attention_with_signal(&DbOnlySink, node_id, None, &reported).unwrap()
+    );
+    let errored = crate::db::get_agent_node_by_id(node_id).unwrap();
+    assert_eq!(
+        errored.lifecycle.as_ref().unwrap().kind,
+        LifecycleKind::Error
+    );
+    assert_eq!(recorded_new_conversation_failure(&errored), None);
 }
 
 /// spawn_with_intent is the sole owner of terminal spawn-failure reporting.

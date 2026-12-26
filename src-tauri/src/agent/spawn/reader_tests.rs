@@ -430,3 +430,32 @@ fn only_a_resume_launch_blames_an_expired_session() {
     assert!(early_exit_reason(true).contains("session may have expired"));
     assert!(!early_exit_reason(false).contains("session"));
 }
+
+#[test]
+fn only_an_early_exit_under_an_assigned_id_records_a_failed_new_conversation() {
+    use crate::agent::session_lifecycle::testing::RecordingSink;
+    use crate::models::SessionStatus;
+
+    let early = std::time::Duration::from_millis(500);
+    for (mode, expected) in [
+        (SessionIdMode::Assign("assigned".into()), Some(true)),
+        (SessionIdMode::Resume("stored".into()), None),
+        (SessionIdMode::None, None),
+    ] {
+        let sink = RecordingSink::new();
+        let action = post_exit_action(false, false, early);
+        apply_status_verdict(&sink, 7, action, early, &mode, None);
+
+        let events = sink.lifecycle_changed();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].status, SessionStatus::Error);
+        assert_eq!(events[0].new_conversation_failed, expected);
+        assert_eq!(sink.resume_failed().len(), 1);
+    }
+
+    assert_eq!(
+        classify_post_exit(post_exit_action(false, true, early), None),
+        EpilogueOutcome::LeaveStatusAlone,
+        "a deliberate kill must not reach the verdict"
+    );
+}

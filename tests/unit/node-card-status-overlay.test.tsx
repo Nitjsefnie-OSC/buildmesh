@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { focusNodeMock, apiSpawnAgentMock } = vi.hoisted(() => ({
@@ -39,6 +39,7 @@ import { useToastStore } from '../../src/stores/toastStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
+import type { LifecycleChangedPayload } from '../../src/types/generated/LifecycleChangedPayload';
 
 const realSpawnAgent = useAgentNodeStore.getState().spawnAgent;
 const realRestartFreshAgent = useAgentNodeStore.getState().restartFreshAgent;
@@ -59,6 +60,22 @@ function makeNode(overrides: Partial<AgentNode> = {}): AgentNode {
     ...overrides,
   };
 }
+
+const newConversationFailed: LifecycleChangedPayload = {
+  session_id: 5,
+  provider: null,
+  kind: 'error',
+  status: 'error',
+  message: 'claude binary not found on PATH',
+  provider_event: null,
+  provider_session_id: null,
+  completion_reason: null,
+  transcript_path: null,
+  timestamp: '2026-10-03T14:32:26+00:00',
+  signal_health: 'ok',
+  semantic_turn: null,
+  new_conversation_failed: true,
+};
 
 function renderCard(node: AgentNode, nodeErrors: Record<number, string> = {}) {
   useAgentNodeStore.setState({
@@ -169,6 +186,54 @@ describe('NodeCard status overlay', () => {
 
     await user.click(screen.getByRole('button', { name: 'Node details' }));
     expect(focusNodeMock).toHaveBeenCalledWith(5, { probeTab: 'properties' });
+  });
+
+  it('leads with Start fresh when the launch of a new conversation failed', async () => {
+    const user = userEvent.setup();
+    renderCard(makeNode({ status: 'error', cli_session_id: 'sess-1', lifecycle: newConversationFailed }));
+
+    const overlay = within(screen.getByTestId('node-terminal-overlay'));
+    expect(overlay.getByRole('heading').textContent).toBe('Agent failed to start');
+    expect(overlay.getByText(/Start fresh to launch again/)).toBeTruthy();
+    expect(overlay.queryByText(/Retry/)).toBeNull();
+    const [first, second] = overlay.getAllByRole('button');
+    expect(first.textContent).toBe('Start fresh');
+    expect(first.className).toContain('text-on-accent-cyan');
+    expect(second.textContent).toBe('Resume');
+    expect(second.className).not.toContain('text-on-accent-cyan');
+
+    await user.click(first);
+    expect(restartFreshAgentSpy).toHaveBeenCalledWith(5);
+    expect(spawnAgentSpy).not.toHaveBeenCalled();
+    await user.click(second);
+    expect(spawnAgentSpy).toHaveBeenCalledWith(5, 'anthropic');
+  });
+
+  it.each<[string, Partial<AgentNode>, string, string[]]>([
+    [
+      'a failed launch of a stored conversation',
+      { cli_session_id: 'sess-1', lifecycle: { ...newConversationFailed, new_conversation_failed: undefined } },
+      'Agent stopped with an error',
+      ['Resume', 'Start fresh'],
+    ],
+    [
+      'a record of an earlier status',
+      { cli_session_id: 'sess-1', lifecycle: { ...newConversationFailed, status: 'suspended' } },
+      'Agent stopped with an error',
+      ['Resume', 'Start fresh'],
+    ],
+    [
+      'a node without a stored conversation',
+      { cli_session_id: null, lifecycle: newConversationFailed },
+      'Agent failed to start',
+      ['Retry', 'Node details'],
+    ],
+  ])('keeps the launch button first for %s', (_case, overrides, title, buttons) => {
+    renderCard(makeNode({ status: 'error', ...overrides }));
+
+    const overlay = within(screen.getByTestId('node-terminal-overlay'));
+    expect(overlay.getByRole('heading').textContent).toBe(title);
+    expect(overlay.getAllByRole('button').slice(0, 2).map((button) => button.textContent)).toEqual(buttons);
   });
 
   it('copies the complete error message and reports a refused copy', async () => {
