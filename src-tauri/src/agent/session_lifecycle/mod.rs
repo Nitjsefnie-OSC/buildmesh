@@ -968,7 +968,6 @@ pub(crate) fn node_suspends_on_exit(node_id: i64) -> bool {
 #[path = "person_exit_tests.rs"]
 mod person_exit_tests;
 
-/// A resume attempt failed — write `Error` (unless already terminal)
 pub fn on_resume_failed(
     sink: &dyn SessionLifecycleSink,
     node_id: i64,
