@@ -80,4 +80,4 @@ request?: InputRequest,
  * resume the very id the backend just discarded. Present means "drop
  * this id from your copy"; absent means the identity is unchanged.
  */
-cleared_session_id?: string, };
+cleared_session_id?: string, new_conversation_failed?: boolean, };

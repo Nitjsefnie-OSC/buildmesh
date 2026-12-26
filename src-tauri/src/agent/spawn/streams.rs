@@ -120,7 +120,7 @@ pub(super) async fn start_streams(
             remote_session: adapter.descriptor().remote_session,
             extract_session_id: adapter.pty_session_id_extractor(),
             generation,
-            resume_attempt,
+            session_id_mode: session_id_mode.clone(),
         },
     );
 

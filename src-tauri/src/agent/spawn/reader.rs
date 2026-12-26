@@ -173,14 +173,15 @@ pub(super) fn early_exit_reason(resume_attempt: bool) -> &'static str {
 ///
 /// `cleared_session_id` is the id the caller just erased, announced on the
 /// `Idle` transition so clients drop their own copy of it.
-fn apply_status_verdict(
-    sink: &session_lifecycle::AppSessionLifecycleSink<'_>,
+pub(super) fn apply_status_verdict(
+    sink: &dyn session_lifecycle::SessionLifecycleSink,
     session_id: i64,
     action: PostExitAction,
     elapsed: std::time::Duration,
-    resume_attempt: bool,
+    session_id_mode: &SessionIdMode,
     cleared_session_id: Option<&str>,
 ) {
+    let resume_attempt = matches!(session_id_mode, SessionIdMode::Resume(_));
     match action {
         // `LeaveStatusAlone` is filtered out by `classify_post_exit` before we
         // get here; treating it as `Idle` keeps this total.
@@ -200,14 +201,12 @@ fn apply_status_verdict(
                 elapsed,
                 resume_attempt
             );
-            // The `unless_in(Error, Archived)` guard (#654) lives inside
-            // `on_resume_failed`, and `resume-failed` is emitted from exactly
-            // one place (the lifecycle sink).
-            let _ = session_lifecycle::on_resume_failed(
-                sink,
-                session_id,
-                early_exit_reason(resume_attempt),
-            );
+            let reason = early_exit_reason(resume_attempt);
+            let _ = if matches!(session_id_mode, SessionIdMode::Assign(_)) {
+                session_lifecycle::on_new_conversation_failed(sink, session_id, reason, true)
+            } else {
+                session_lifecycle::on_resume_failed(sink, session_id, reason)
+            };
         }
     }
 }
@@ -366,12 +365,7 @@ pub(super) struct ReaderStart {
     /// The registry generation `register_agent` returned, used by the
     /// epilogue's compare-and-remove reap (issue #1531).
     pub generation: u64,
-    /// This incarnation was launched with `--resume
-    /// <stored id>`. The epilogue's resume guard (issue #2137) only
-    /// invalidates a session identity that was actually asked for: a fresh
-    /// spawn's pre-assigned UUID is not evidence that the conversation it
-    /// names is missing.
-    pub resume_attempt: bool,
+    pub session_id_mode: SessionIdMode,
 }
 
 /// Start the PTY reader thread. Returns the `JoinHandle` so the caller
@@ -400,11 +394,6 @@ pub(super) struct ReaderStart {
 ///   `first_pty_output` checkpoint log so it lines up with every other
 ///   `spawn_timing:` line (all measured against the same "user clicked
 ///   Spawn" instant).
-/// * `resume_attempt` — this incarnation was launched with `--resume
-///   <stored id>`. The epilogue's resume guard (issue #2137) only
-///   invalidates a session identity that was actually asked for: a fresh
-///   spawn's pre-assigned UUID is not evidence that the conversation it
-///   names is missing.
 pub(super) fn start_reader(
     app: tauri::AppHandle,
     start: ReaderStart,
@@ -419,8 +408,9 @@ pub(super) fn start_reader(
         remote_session,
         extract_session_id,
         generation,
-        resume_attempt,
+        session_id_mode,
     } = start;
+    let resume_attempt = matches!(session_id_mode, SessionIdMode::Resume(_));
     let super::process::SpawnedSession {
         session_id,
         reader_alive,
@@ -665,7 +655,7 @@ pub(super) fn start_reader(
                     session_id,
                     action,
                     elapsed,
-                    resume_attempt,
+                    &session_id_mode,
                     cleared.as_deref(),
                 );
             }
@@ -673,7 +663,7 @@ pub(super) fn start_reader(
             | EpilogueOutcome::MarkSuspended
             | EpilogueOutcome::MarkErrorResumeFailed => {
                 let sink = session_lifecycle::AppSessionLifecycleSink { app: &app_clone };
-                apply_status_verdict(&sink, session_id, action, elapsed, resume_attempt, None);
+                apply_status_verdict(&sink, session_id, action, elapsed, &session_id_mode, None);
             }
         }
 

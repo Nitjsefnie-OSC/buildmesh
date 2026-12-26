@@ -462,6 +462,42 @@ test.describe('verify-smoke (issue #157)', () => {
     await expect(page.locator(`[data-node-id="${SMOKE_NODE_ID}"] .xterm`)).toBeVisible();
   });
 
+  test('a Build without a command leads to Commands by keyboard and starts once one is set', async ({ page }) => {
+    await page.addInitScript(buildInitScript({ ...SMOKE_FIXTURES, build_run: null }));
+    await page.goto('/');
+    await page.getByRole('button', { name: `Show agents for ${SMOKE_MESH_NAME}` }).click();
+    await page.locator(`[data-session-id="${SMOKE_NODE_ID}"]`).click();
+    const chooseBuild = async () => {
+      await page.getByTestId('grid-node-header').getByRole('button', { name: 'Open build menu' }).click();
+      await page.getByRole('menuitem', { name: /^Build/ }).click();
+    };
+    await chooseBuild();
+    const panel = page.getByRole('tabpanel', { name: /^Build/ });
+    const card = panel.getByRole('region', { name: 'No build command configured' });
+    const manage = card.getByRole('button', { name: 'Manage commands' });
+    await expect(card).toBeVisible();
+    await expect(manage).toBeFocused();
+
+    const buildTab = page.getByRole('tab', { name: /^Build/ });
+    await buildTab.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: /^All sessions/ })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(manage).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab', { name: 'Commands', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(buildTab).toHaveAttribute('aria-selected', 'true');
+    await expect(card).toBeVisible();
+
+    await page.evaluate(() => {
+      const host = window as unknown as { __BUILDMESH_MOCK__: { on(command: string, response: number): void } };
+      host.__BUILDMESH_MOCK__.on('build_run', 7);
+    });
+    await chooseBuild();
+    await expect(card).toHaveCount(0);
+    await expect(panel.locator('.xterm-helper-textarea')).toBeFocused();
+  });
+
   // Issue #1947: switching away from a terminal tab detaches its view. When
   // the tab is selected again, the existing terminal element and its buffer
   // should be reused.

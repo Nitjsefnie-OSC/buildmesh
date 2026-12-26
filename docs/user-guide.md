@@ -2556,9 +2556,11 @@ renderers.
 
 Configure **Build command** and **Run command** in Project Settings, or choose a
 detected project preset. Optional Root Build and Root Run commands execute from
-the Mesh root; leaving them blank falls back to the ordinary commands. Build
-and Run use separate utility processes from agent processes and do not survive
-an app restart.
+the Mesh root; leaving them blank falls back to the ordinary commands. If you
+choose Build or Run on a node before its command is set, the panel says so and
+**Manage commands** opens the right page of Project Settings; choose Build or
+Run again once the command is saved. Build and Run use separate utility
+processes from agent processes and do not survive an app restart.
 
 The Mesh sidebar context menu offers **Open terminal at mesh root** at any time,
 plus **Build** and **Run** when the effective root commands are configured. These

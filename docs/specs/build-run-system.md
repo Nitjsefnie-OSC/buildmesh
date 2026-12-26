@@ -72,7 +72,7 @@ The Build/Run system allows users to execute build and run commands directly fro
 
 **Error handling:**
 - Worktree doesn't exist → returns error suggesting agent hasn't been spawned
-- Command not configured (i.e. `build_command`/`run_command` is null on the `meshes` row) → returns error with helpful message
+- No command configured for the chosen mode → returns `null` instead of a generation, and the panel offers a button that opens **Commands** in Project Settings (see [Build and Run without a command](../development/terminals.md#build-and-run-without-a-command))
 
 ### Frontend (`src/components/BuildRun/`, `src/components/Terminal/BuildRunTerminal.tsx`)
 
@@ -159,7 +159,7 @@ The Build/Run system allows users to execute build and run commands directly fro
 | `src-tauri/src/lib.rs` | Command handler registration |
 | `src/components/BuildRun/BuildRunDropdown.tsx` | Dropdown button component |
 | `src/components/BuildRun/index.ts` | Barrel export |
-| `src/components/Terminal/BuildRunTerminal.tsx` | Thin React wrapper around the registry (DOM host only) |
+| `src/components/Terminal/BuildRunTerminal.tsx` | Thin React wrapper around the registry: hosts the xterm element and draws the card for a missing command |
 | `src/components/Terminal/BuildRunTerminalRegistry.ts` | Singleton that owns xterm + PTY + listener, mirrors `TerminalRegistry`'s attach/detach/dispose contract |
 | `src/components/AgentNodeView/AgentNodeView.tsx` | State management + layout (owns `openBuildRun`) |
 | `tests/unit/build-run-terminal-persistence.test.tsx` | Regression tests pinning the persistence contract |

@@ -39,8 +39,8 @@ On Windows, an error naming a Git under an MSYS2 folder, such as
 copy's MSYS runtime stopped before Git ran. Buildmesh uses a native Git from
 your `PATH` or a standard Git for Windows location instead, and falls back to
 the MSYS2 copy only when it finds no other. Install Git for Windows, restart
-Buildmesh, then select **Retry** on the node. **Copy error** puts the complete
-message on the clipboard for a report.
+Buildmesh, then launch the node again with the first button on its card.
+**Copy error** puts the complete message on the clipboard for a report.
 
 ## WSL worktree launch fails with an ownership error
 
@@ -366,6 +366,8 @@ any changes you need.
 A spawn that fails before the harness starts leaves the node red. The reason
 arrives as a **Spawn** toast (prefixed with `Node <id>: `), and the reason
 itself is stored with the node's lifecycle record, so it survives a restart.
+If the spawn had begun a new conversation, the node's card says **Agent failed
+to start** and its first button starts a new conversation.
 
 A spawn started from the canvas Spawn Menu does not end on an empty canvas: the
 dialog stays open while the agent starts, and when the spawn fails it keeps the

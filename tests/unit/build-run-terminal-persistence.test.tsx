@@ -17,6 +17,7 @@
  * instead of as a "the terminal wiped again" report.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { TERMINAL_RESIZE_QUIET_MS } from '../../src/components/Terminal/TerminalResizeScheduler';
@@ -144,10 +145,34 @@ vi.mock('@xterm/addon-webgl', () => ({
   WebglAddon: class { dispose = vi.fn(); onContextLoss = vi.fn(); },
 }));
 
+vi.mock('@dnd-kit/core', () => ({
+  useDraggable: () => ({ setNodeRef: vi.fn(), listeners: {}, attributes: {}, isDragging: false }),
+  useDroppable: () => ({ setNodeRef: vi.fn() }),
+}));
+vi.mock('../../src/components/AgentNodeView/nodeDrag', () => ({ NodeDropCue: () => null }));
+vi.mock('../../src/components/Terminal/Terminal', () => ({
+  AgentTerminal: () => <textarea aria-label="Agent terminal" />,
+  terminalManager: { getInstance: () => undefined },
+}));
+vi.mock('../../src/components/AgentNodeView/GridNodeHeader', () => ({
+  GridNodeHeader: ({ nodeId, onBuildRun }: { nodeId: number; onBuildRun: (id: number, mode: string) => void }) => <>
+    <button onClick={() => onBuildRun(nodeId, 'build')}>Build</button>
+    <button onClick={() => onBuildRun(nodeId, 'run')}>Run</button>
+  </>,
+}));
+
 // Imports AFTER the mock override above so the registry picks up the
 // tracked Terminal constructor.
 import { buildRunTerminalManager } from '../../src/components/Terminal/BuildRunTerminalRegistry';
 import { terminalWebglPool } from '../../src/components/Terminal/WebglRendererPool';
+import { NodeCard } from '../../src/components/AgentNodeView/NodeCard';
+import { focusNode } from '../../src/lib/navigation';
+import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
+import { useMeshStore } from '../../src/stores/meshStore';
+import { useNodeActivityStore, type UtilityMode } from '../../src/stores/nodeActivityStore';
+import { useUIStore } from '../../src/stores/uiStore';
+import type { AgentNode } from '../../src/types/generated/AgentNode';
+import { seedAgentNodes } from './helpers/seedAgentNodes';
 
 beforeEach(() => {
   globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
@@ -641,6 +666,117 @@ describe('BuildRunTerminalRegistry — persistence across remount (issue: build-
     // But refresh() ran, which is what repaints the accumulated scrollback.
     expect(term.refresh).toHaveBeenCalled();
   });
+
+  describe('when build_run starts no process or answers after a dispose', () => {
+    const NODE = 87;
+    let answers: Array<() => Promise<unknown>>;
+    let unsubscribe: () => void;
+    let defaultInvoke: typeof invoke | undefined;
+    const attachBuild = () =>
+      buildRunTerminalManager.attach(NODE, 'build', true, document.createElement('div'));
+    const instance = () => buildRunTerminalManager.getInstance(NODE, 'build', true);
+    const launches = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'build_run');
+    const watch = (notify: () => void) => { unsubscribe = buildRunTerminalManager.subscribe(notify); };
+    const pendingAnswer = () => {
+      let resolve!: (value: unknown) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      answers.push(() => promise);
+      return { resolve, reject };
+    };
+
+    beforeEach(() => {
+      answers = [];
+      unsubscribe = () => {};
+      defaultInvoke = vi.mocked(invoke).getMockImplementation();
+      vi.mocked(invoke).mockImplementation((command: string) =>
+        command === 'build_run' ? answers.shift()!() : Promise.resolve({}),
+      );
+    });
+
+    afterEach(() => {
+      unsubscribe();
+      if (defaultInvoke) vi.mocked(invoke).mockImplementation(defaultInvoke);
+    });
+
+    it('is idle again, also for subscribers, when no command is configured', async () => {
+      answers = [() => Promise.resolve(null)];
+      const notified: unknown[] = [];
+      watch(() => notified.push(instance()?.lifecycle));
+
+      const inst = await attachBuild();
+
+      expect(inst?.commandMissing).toBe(true);
+      expect(inst?.lifecycle).toBe('idle');
+      expect(notified).toEqual(['idle']);
+    });
+
+    it('is idle again when the launch is rejected', async () => {
+      answers = [() => Promise.reject('Spawn the agent first')];
+
+      const inst = await attachBuild();
+
+      expect(inst?.lifecycle).toBe('idle');
+    });
+
+    it('is idle again for subscribers when a relaunch is rejected', async () => {
+      answers = [() => Promise.resolve(null), () => Promise.reject('Spawn the agent first')];
+      const inst = (await attachBuild())!;
+      expect(inst.commandMissing).toBe(true);
+      const notified: unknown[] = [];
+      watch(() => notified.push(inst.lifecycle));
+
+      await buildRunTerminalManager.relaunch(NODE, 'build', true);
+
+      expect(notified).toEqual(['idle']);
+      expect(inst.commandMissing).toBe(false);
+    });
+
+    it('tells no subscriber about a missing command after a dispose', async () => {
+      const launch = pendingAnswer();
+      const attached = attachBuild();
+      await waitFor(() => expect(launches()).toHaveLength(1));
+      const inst = instance()!;
+      const disposed = buildRunTerminalManager.dispose(NODE, 'build', true);
+      const notify = vi.fn();
+      watch(notify);
+
+      launch.resolve(null);
+      await Promise.all([attached, disposed]);
+
+      expect(notify).not.toHaveBeenCalled();
+      expect(inst.commandMissing).toBe(false);
+    });
+
+    it.each([
+      ['rejection', (launch: ReturnType<typeof pendingAnswer>) => launch.reject('Spawn the agent first'), 0],
+      ['started process', (launch: ReturnType<typeof pendingAnswer>) => launch.resolve(7), 1],
+    ])('tells no subscriber about a %s after a relaunch was disposed', async (_name, settle, closed) => {
+      answers = [() => Promise.resolve(null)];
+      const inst = (await attachBuild())!;
+      expect(inst.commandMissing).toBe(true);
+      const launch = pendingAnswer();
+      const relaunched = buildRunTerminalManager.relaunch(NODE, 'build', true);
+      await waitFor(() => expect(launches()).toHaveLength(2));
+      const disposed = buildRunTerminalManager.dispose(NODE, 'build', true);
+      const notify = vi.fn();
+      watch(notify);
+      let lifecycle = inst.lifecycle;
+      const later: string[] = [];
+      Object.defineProperty(inst, 'lifecycle', {
+        get: () => lifecycle,
+        set: (next: typeof lifecycle) => { lifecycle = next; later.push(next); },
+      });
+
+      settle(launch);
+      await Promise.all([relaunched, disposed]);
+
+      expect(later).not.toContain('idle');
+      expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'close_build_run')).toHaveLength(closed);
+      expect(notify).not.toHaveBeenCalled();
+      expect(inst.commandMissing).toBe(true);
+    });
+  });
 });
 
 describe('BuildRunTerminal component — survival of the user-reported bug', () => {
@@ -877,4 +1013,271 @@ describe('BuildRunTerminal component — survival of the user-reported bug', () 
     // writer bound unparsed payloads instead of feeding xterm every frame.
     expect(term.write).toHaveBeenCalledWith(startupFrame, expect.any(Function));
   });
+});
+
+describe('Build and Run from the node card', () => {
+  const NODE = 90;
+  const OTHER_NODE = 91;
+  const MESH = 3;
+  let answers: Array<() => Promise<unknown>>;
+  let subscribed: Promise<unknown>;
+
+  const makeNode = (id: number): AgentNode => ({
+    id, mesh_id: MESH, name: `node-${id}`, path: '/a', branch: 'main', env: 'windows',
+    provider: 'anthropic', status: 'idle', created_at: '', use_worktree: true, position: id,
+  } as AgentNode);
+  const answer = (value: unknown) => () => Promise.resolve(value);
+  const launches = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'build_run');
+  const card = () => screen.queryByTestId('build-run-command-missing');
+  const manageButton = () => screen.queryByRole('button', { name: 'Manage commands' });
+  const output = () => terminalInstances[0].write.mock.calls.map(([data]) => data).join('');
+  const choose = (name: 'Build' | 'Run') => fireEvent.click(screen.getByRole('button', { name }));
+  const selectTab = (name: RegExp) => {
+    const tab = screen.getByRole('tab', { name });
+    tab.focus();
+    fireEvent.click(tab);
+  };
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  const activate = (id: number, utility?: boolean, utilityMode?: UtilityMode, focusTerminal?: boolean) => {
+    focusNode(id, { utility, utilityMode, focusTerminal });
+  };
+  const nodeCard = (terminalVisible = true) =>
+    <NodeCard nodeId={NODE} isActive={false} onActivate={activate} terminalVisible={terminalVisible} />;
+  const renderCard = () => render(nodeCard());
+
+  beforeEach(() => {
+    terminalInstances.length = 0;
+    answers = [];
+    subscribed = Promise.resolve({});
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === 'build_run') return (answers.shift() ?? answer(42))();
+      if (command === 'subscribe_build_run_output') return subscribed;
+      return Promise.resolve(command === 'get_mesh_setup_review' ? null : {});
+    });
+    seedAgentNodes([makeNode(NODE), { ...makeNode(OTHER_NODE), mesh_id: 9 }], NODE);
+    useNodeActivityStore.setState({
+      selections: {}, utilities: {}, terminalFocusRequests: {}, consumedTerminalFocusRequests: {}, groups: [],
+    });
+    useUIStore.setState({ probeOpen: false, probeTab: 'files', pendingProjectSettingsView: null, viewMode: 'all', activeCircuitEditorId: null });
+    useMeshStore.setState({ selectedMeshId: MESH });
+  });
+
+  afterEach(() => {
+    buildRunTerminalManager.destroy();
+  });
+
+  it.each([['Build', 'build'], ['Run', 'run']] as const)(
+    '%s without a command says so and offers the commands instead of an error',
+    async (choice, mode) => {
+      answers = [answer(null), answer(null)];
+      renderCard();
+      choose(choice);
+
+      await waitFor(() => expect(card()?.textContent ?? '').toContain(`No ${mode} command configured`));
+      expect(card()?.textContent ?? '').toContain(`choose ${choice} again`);
+      expect(output()).not.toContain('Error');
+      await waitFor(() => expect(document.activeElement).toBe(manageButton()));
+
+      terminalInstances[0].focus.mockClear();
+      choose(choice);
+      await waitFor(() => expect(launches()).toHaveLength(2));
+      await settle();
+      expect(card()).not.toBeNull();
+      expect(terminalInstances[0].focus).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows the text of another launch error without the button, and tries again on the next choice', async () => {
+    answers = [() => Promise.reject('Spawn the agent first'), answer(7)];
+    renderCard();
+    choose('Build');
+
+    await waitFor(() => expect(output()).toContain('Error: Spawn the agent first'));
+    await settle();
+    expect(card()).toBeNull();
+    expect(manageButton()).toBeNull();
+
+    choose('Build');
+    await waitFor(() => expect(launches()).toHaveLength(2));
+  });
+
+  it('replaces the card when the next launch fails for another reason', async () => {
+    answers = [answer(null), () => Promise.reject('Spawn the agent first')];
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(card()).not.toBeNull());
+
+    choose('Build');
+    await waitFor(() => expect(output()).toContain('Error: Spawn the agent first'));
+    await settle();
+    expect(card()).toBeNull();
+  });
+
+  it.each([
+    ['on a control reached before the answer', () => screen.getByRole('button', { name: 'Run' }).focus()],
+    ['when the circuit editor covers the panel', () => useUIStore.setState({ activeCircuitEditorId: 1 })],
+    ['when the panel is hidden', (hide: () => void) => hide()],
+  ])('leaves focus alone %s', async (_name, prepare) => {
+    let respond: (value: null) => void = () => {};
+    answers = [() => new Promise(resolve => { respond = resolve; })];
+    const view = renderCard();
+    choose('Build');
+    await waitFor(() => expect(launches()).toHaveLength(1));
+    act(() => prepare(() => view.rerender(nodeCard(false))));
+    const held = document.activeElement;
+
+    await act(async () => respond(null));
+    await settle();
+    expect(card()).not.toBeNull();
+    expect(document.activeElement).toBe(held);
+  });
+
+  it.each([
+    ['while its tab is selected', false, true],
+    ['after another tab was selected', true, true],
+    ['on a node without a worktree', false, false],
+  ])(
+    'starts Build once a command is configured, %s',
+    async (_name, viaAgentTab, useWorktree) => {
+      seedAgentNodes([{ ...makeNode(NODE), use_worktree: useWorktree }], NODE);
+      answers = [answer(null), answer(7)];
+      renderCard();
+      choose('Build');
+      await waitFor(() => expect(card()).not.toBeNull());
+      if (viaAgentTab) {
+        selectTab(/^Agent/);
+        expect(card()).toBeNull();
+      }
+      terminalInstances[0].focus.mockClear();
+
+      choose('Build');
+
+      await waitFor(() => expect(launches()).toHaveLength(2));
+      await settle();
+      expect(card()).toBeNull();
+      expect(terminalInstances).toHaveLength(1);
+      expect(terminalInstances[0].focus).toHaveBeenCalled();
+    },
+  );
+
+  it('starts nothing when the panel comes back through a tab or a Mesh switch', async () => {
+    answers = [answer(null)];
+    const view = renderCard();
+    choose('Build');
+    await waitFor(() => expect(card()).not.toBeNull());
+
+    selectTab(/^Agent/);
+    selectTab(/^Build/);
+    await settle();
+    expect(card()).not.toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^Build/ }));
+
+    selectTab(/^Agent/);
+    fireEvent.pointerDown(screen.getByRole('tab', { name: /^Build/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Build/ }));
+    await waitFor(() => expect(document.activeElement).toBe(manageButton()));
+
+    view.unmount();
+    renderCard();
+    await settle();
+    expect(card()).not.toBeNull();
+    expect(launches()).toHaveLength(1);
+  });
+
+  it('starts one process when Build is chosen twice', async () => {
+    let started: (generation: number) => void = () => {};
+    answers = [answer(null), () => new Promise<number>(resolve => { started = resolve; })];
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(card()).not.toBeNull());
+
+    choose('Build');
+    choose('Build');
+    await waitFor(() => expect(launches()).toHaveLength(2));
+    await act(async () => started(7));
+    await settle();
+    expect(launches()).toHaveLength(2);
+  });
+
+  it('starts one process when the panel was left before its terminal existed', async () => {
+    let subscribe: (value: unknown) => void = () => {};
+    subscribed = new Promise(resolve => { subscribe = resolve; });
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(terminalInstances).toHaveLength(1));
+    selectTab(/^Agent/);
+    await act(async () => subscribe({}));
+    await settle();
+    expect(launches()).toHaveLength(0);
+
+    choose('Build');
+    await waitFor(() => expect(launches()).not.toHaveLength(0));
+    await settle();
+    expect(launches()).toHaveLength(1);
+  });
+
+  it('says once that a build ended when it ends before its answer, started from another tab', async () => {
+    let started: (generation: number) => void = () => {};
+    answers = [answer(null), () => new Promise<number>(resolve => { started = resolve; })];
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(card()).not.toBeNull());
+    selectTab(/^Agent/);
+    choose('Build');
+    await waitFor(() => expect(launches()).toHaveLength(2));
+
+    await emit(`build-run-exited-${NODE}`, { generation: 7 });
+    await act(async () => started(7));
+    await settle();
+    expect(output().match(/\[process exited\]/g) ?? []).toHaveLength(1);
+  });
+
+  it('says once that a build ended while another tab was selected', async () => {
+    answers = [answer(7)];
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(buildRunTerminalManager.getInstance(NODE, 'build', true)?.ptyAlive).toBe(true));
+    selectTab(/^Agent/);
+
+    await emit(`build-run-exited-${NODE}`, { generation: 7 });
+    selectTab(/^Build/);
+    await settle();
+    expect(output().match(/\[process exited\]/g) ?? []).toHaveLength(1);
+  });
+
+  it('does not run a finished build again', async () => {
+    answers = [answer(7)];
+    renderCard();
+    choose('Build');
+    await waitFor(() => expect(buildRunTerminalManager.getInstance(NODE, 'build', true)?.ptyAlive).toBe(true));
+    await emit(`build-run-exited-${NODE}`, { generation: 7 });
+
+    choose('Build');
+    await settle();
+    expect(launches()).toHaveLength(1);
+  });
+
+  it.each([['of the selected Mesh', MESH], ['of another Mesh in the All view', 9]])(
+    'opens Commands for a node %s and keeps the Build tab',
+    async (_name, selectedMeshId) => {
+      answers = [answer(null)];
+      useMeshStore.setState({ selectedMeshId });
+      renderCard();
+      choose('Build');
+      await waitFor(() => expect(manageButton()).not.toBeNull());
+      act(() => useAgentNodeStore.setState({ activeNodeId: OTHER_NODE }));
+      fireEvent.click(screen.getByText('No build command configured'));
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(OTHER_NODE);
+
+      fireEvent.click(manageButton()!);
+
+      expect(useMeshStore.getState().selectedMeshId).toBe(MESH);
+      expect(useAgentNodeStore.getState().activeNodeId).toBe(NODE);
+      expect(useUIStore.getState()).toMatchObject({
+        viewMode: 'all', probeOpen: true, probeTab: 'properties', pendingProjectSettingsView: 'commands',
+      });
+      expect(screen.getByRole('tab', { name: /^Build/ }).getAttribute('aria-selected')).toBe('true');
+      expect(card()).not.toBeNull();
+    },
+  );
 });

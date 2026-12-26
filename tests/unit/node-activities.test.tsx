@@ -33,7 +33,7 @@ vi.mock('../../src/components/Terminal/BuildRunTerminal', () => ({
     <div><span>{`${mode} output ${sessionId}`}</span></div>,
 }));
 vi.mock('../../src/components/Terminal/BuildRunTerminalRegistry', () => ({
-  buildRunTerminalManager: { dispose: disposeUtility, getInstance: () => null },
+  buildRunTerminalManager: { dispose: disposeUtility, getInstance: () => null, relaunch: vi.fn() },
 }));
 vi.mock('../../src/components/AgentNodeView/GridNodeHeader', () => ({
   GridNodeHeader: ({ nodeId, titleNodeId, activity, attentionOutcome, onReveal, onBuildRun }: { nodeId: number; titleNodeId: number; activity?: { label: string }; attentionOutcome?: { label: string } | null; onReveal?: () => void; onBuildRun: (id: number, mode: string) => void }) =>
