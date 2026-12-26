@@ -13,12 +13,14 @@ function shim(...args) {
   try {
     const real = path.join(dir, 'real');
     const script = path.join(dir, 'hdiutil');
-    writeFileSync(real, `#!/bin/bash\n[ "$1" = makehybrid ] && set -- "\${@:1:$#-1}" "$(ls "\${@: -1}")"\nprintf '%s\\n' "$(IFS='|'; echo "$*")" >> '${dir}/calls'\n`, { mode: 0o755 });
+    const recorder = (prefix) => `#!/bin/bash\nprintf '%s\\n' "${prefix}$(IFS='|'; echo "$*")" >> '${dir}/calls'\n`;
+    writeFileSync(real, recorder(''), { mode: 0o755 });
+    writeFileSync(path.join(dir, 'ditto'), recorder('ditto|'), { mode: 0o755 });
     assert.match(source, /^real=\/usr\/bin\/hdiutil$/m);
     writeFileSync(script, source.replace('real=/usr/bin/hdiutil', `real='${real}'`), { mode: 0o755 });
     mkdirSync(path.join(dir, 'My App.app/Contents'), { recursive: true });
     mkdirSync(path.join(dir, 'plain'));
-    const { status, stderr } = spawnSync(script, args, { cwd: dir, encoding: 'utf8' });
+    const { status, stderr } = spawnSync(script, args, { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
     const log = path.join(dir, 'calls');
     return { status, stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] };
   } finally {
@@ -26,10 +28,13 @@ function shim(...args) {
   }
 }
 
-test('the create call from bundle_dmg.sh puts the app in the volume root without mounting the image', { skip }, () => {
-  const { status, calls } = shim('create', '-srcfolder', 'My App.app', '-volname', 'Buildmesh', '-fs', 'HFS+', '-fsargs', '-c c=64,a=16,e=16', '-format', 'UDRW', 'rw.dmg');
-  assert.equal(status, 0);
-  assert.deepEqual(calls, ['makehybrid|-hfs|-default-volume-name|Buildmesh|-o|rw.dmg|My App.app', 'convert|rw.dmg|-format|UDRW|-ov|-o|rw.dmg']);
+test('the create call from bundle_dmg.sh copies the app into the volume root and forces the detach', { skip }, () => {
+  const { status, stderr, calls } = shim('create', '-srcfolder', 'My App.app', '-volname', 'Buildmesh', '-fs', 'HFS+', '-fsargs', '-c c=64,a=16,e=16', '-format', 'UDRW', 'rw.dmg');
+  assert.equal(status, 0, stderr);
+  assert.match(calls[0], /^create\|-size\|\d+m\|-fs\|HFS\+\|-volname\|Buildmesh\|-type\|UDIF\|rw\.dmg$/);
+  const volume = calls[1].match(/^attach\|-readwrite\|.*\|-mountpoint\|([^|]+)\|rw\.dmg$/)?.[1];
+  assert.ok(volume, calls[1]);
+  assert.deepEqual(calls.slice(2), [`ditto|My App.app|${volume}/My App.app`, `detach|-force|${volume}`]);
 });
 
 test('a create call the shim does not understand fails instead of changing the image', { skip }, () => {

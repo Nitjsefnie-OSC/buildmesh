@@ -1,8 +1,8 @@
 #!/bin/bash
 # Put this directory first on PATH while Tauri's bundle_dmg.sh packages a DMG.
-# macOS services open every new volume, so the two steps that wait for one to be
-# released fail at random with "Resource busy". Neither has to wait: the image
-# can be written without mounting it, and a detach can be forced once flushed.
+# Spotlight opens every new volume, so the two steps that wait for one to be
+# released fail at random with "Resource busy": the end of create -srcfolder and
+# the last detach. Both are replaced by a flush and a forced detach.
 set -euo pipefail
 real=/usr/bin/hdiutil
 
@@ -24,12 +24,14 @@ case "${1:-}" in
     done
     [ -d "$src" ] && [ -n "$name" ] && [ -n "$out" ] || { echo 'hdiutil shim: create needs -srcfolder, -volname and an output' >&2; exit 2; }
     [[ "$src" == *.app ]] || { echo "hdiutil shim: expected an .app source, got $src" >&2; exit 2; }
-    stage=$(mktemp -d)
-    trap 'rm -rf "$stage"' EXIT
-    chmod 755 "$stage"
-    cp -Rp "$src" "$stage/"
-    "$real" makehybrid -hfs -default-volume-name "$name" -o "$out" "$stage"
-    "$real" convert "$out" -format UDRW -ov -o "$out"
+    volume=$(mktemp -d)
+    trap 'rmdir "$volume"' EXIT
+    megabytes=$(du -sm "$src" | cut -f1)
+    "$real" create -size "$((megabytes + megabytes / 5 + 20))m" -fs HFS+ -volname "$name" -type UDIF "$out"
+    "$real" attach -readwrite -noverify -noautoopen -nobrowse -mountpoint "$volume" "$out"
+    ditto "$src" "$volume/$(basename "$src")"
+    sync
+    "$real" detach -force "$volume"
     ;;
   detach)
     shift

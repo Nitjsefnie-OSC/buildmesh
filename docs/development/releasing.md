@@ -668,12 +668,13 @@ Intel bundle builds, on no commit in particular, and 6 of 128 runs of the script
 in a loop. Turning off Spotlight indexing or XProtect did not stop it.
 
 `scripts/ci/macos-bin/hdiutil` goes first on `PATH` for the release and weekly
-packaging and removes both waits. It copies the app into a staging folder, builds
-the image from it with `makehybrid`, which never mounts one, and forces the
-detach after a `sync`. Other commands pass through, and a `create` call it does
-not know fails the build, so a changed Tauri script cannot silently produce a
-different image. The weekly job mounts the finished DMG and compares the app
-inside with the one that was built.
+packaging and removes both waits. For `create` it makes a blank image, mounts
+it, copies the app in with `ditto`, then flushes and forces the detach; the final
+`detach` is forced the same way. Other commands pass through, and a `create`
+call it does not know fails the build. `makehybrid` avoids the mount altogether
+but leaves Finder metadata on the app, which `codesign --verify --strict`
+rejects. The weekly job mounts the finished DMG, verifies the signature and
+compares the app inside with the one that was built.
 
 ### The updater feed has three writers
 
