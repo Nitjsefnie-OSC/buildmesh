@@ -151,6 +151,20 @@ class RelayScreenTest {
         compose.onNodeWithText("Not run").assertExists()
     }
 
+    @Test fun aTableIsReadRowByRowWithItsColumnsLinedUp() {
+        val last = backend.page.messages.last()
+        val table = "| Job | State |\n|---|---|\n| **Scan everything** | due at 19:20 |\n| Pair | playing |"
+        backend.page = backend.page.copy(messages = listOf(last.copy(message = last.message.copy(text = table))))
+        show()
+        val rows = listOf("Job" to "State", "Scan everything" to "due at 19:20", "Pair" to "playing")
+        val tops = rows.map { (first, second) ->
+            compose.onNode(hasText(first) and hasText(second)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        }
+        assertEquals(tops.sorted(), tops)
+        val lefts = rows.map { (_, second) -> compose.onNodeWithText(second, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left }
+        assertEquals(1, lefts.distinct().size)
+    }
+
     @Test fun mentionsAreOfferedWhileTyping() {
         show()
         compose.onNode(hasSetTextAction()).performClick()

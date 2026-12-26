@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -14,7 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -25,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -95,30 +100,47 @@ private fun ChatBlockView(block: ChatBlock, githubUrl: String?, listener: LinkIn
         ) {
             Text(block.code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MeshColors.text, modifier = Modifier.padding(8.dp))
         }
-        is ChatBlock.Table -> Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MeshColors.card,
-            border = BorderStroke(1.dp, MeshColors.borderDefault),
-            modifier = Modifier.padding(vertical = 2.dp),
-        ) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                block.rows.first().indices.forEach { column ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        block.rows.forEachIndexed { index, cells ->
-                            Text(
-                                inlineText(cells[column], githubUrl, listener, appLinks),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (index == 0) FontWeight.SemiBold else null,
-                                color = MeshColors.text,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
+        is ChatBlock.Table -> TableView(block, githubUrl, listener, appLinks)
+        ChatBlock.Rule -> HorizontalDivider(color = MeshColors.borderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+    }
+}
+
+@Composable
+private fun TableView(table: ChatBlock.Table, githubUrl: String?, listener: LinkInteractionListener, appLinks: Boolean) {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val body = MaterialTheme.typography.bodySmall.copy(color = MeshColors.text)
+    val header = body.copy(fontWeight = FontWeight.SemiBold)
+    val rows = remember(table, githubUrl, listener, appLinks, body.color) {
+        table.rows.map { cells -> cells.map { inlineText(it, githubUrl, listener, appLinks) } }
+    }
+    fun styleOf(row: Int) = if (row == 0) header else body
+    val density = LocalDensity.current
+    val widths = remember(table, measurer, density, body) {
+        with(density) {
+            rows.first().indices.map { column ->
+                rows.withIndex().maxOf { (row, cells) -> measurer.measure(cells[column], styleOf(row), softWrap = false, maxLines = 1).size.width }.toDp() + 1.dp
             }
         }
-        ChatBlock.Rule -> HorizontalDivider(color = MeshColors.borderSubtle, modifier = Modifier.padding(vertical = 4.dp))
+    }
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MeshColors.card,
+        border = BorderStroke(1.dp, MeshColors.borderDefault),
+        modifier = Modifier.padding(vertical = 2.dp),
+    ) {
+        Column(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp).width(IntrinsicSize.Max),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            rows.forEachIndexed { row, cells ->
+                Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    cells.forEachIndexed { column, cell ->
+                        Text(cell, Modifier.width(widths[column]), style = styleOf(row), maxLines = 1, softWrap = false)
+                    }
+                }
+                if (row == 0) HorizontalDivider(color = MeshColors.borderSubtle)
+            }
+        }
     }
 }
 

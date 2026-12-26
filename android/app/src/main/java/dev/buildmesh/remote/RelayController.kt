@@ -107,7 +107,9 @@ class RelayController(
     private var streamWhole = false
     private var rollupTimer: Job? = null
     private var cursorTimer: Job? = null
-    private var cursors: Map<Long, Long> = emptyMap()
+    private var confirmedReads: Map<Long?, Long> = emptyMap()
+    private var wantedReads: Map<Long?, Long> = emptyMap()
+    private var readJobs: Map<Long?, Job> = emptyMap()
     private var taskChanges = 0
 
     fun restore() {
@@ -116,7 +118,9 @@ class RelayController(
         streamWhole = false
         rollupTimer = null
         cursorTimer = null
-        cursors = emptyMap()
+        confirmedReads = emptyMap()
+        wantedReads = emptyMap()
+        readJobs = emptyMap()
         val draft = preferences.relayPreference(DRAFT_KEY)
         mutableState.update {
             RelayState(view = decodeView(preferences.relayPreference(VIEW_KEY)), draft = draft, draftRevision = it.draftRevision + 1)
@@ -129,6 +133,7 @@ class RelayController(
         work.launch { refreshRollup() }
         work.launch { refreshCursors() }
         work.launch { refreshTask() }
+        wantedReads.keys.forEach(::sendRead)
     }
 
     fun onEvent(event: FeedEvent) {
@@ -139,7 +144,7 @@ class RelayController(
             }
             FeedEvent.RelayRollupUpdated -> scheduleRollup()
             is FeedEvent.RelayReadUpdated -> {
-                event.meshId?.let { advanceCursor(it, event.readAt) }
+                confirmRead(event.meshId, event.readAt)
                 scheduleCursors()
             }
             FeedEvent.Resync -> load()
@@ -215,7 +220,7 @@ class RelayController(
     }
 
     private suspend fun refreshCursors() {
-        attempt({}) { client -> client.channelCursors().forEach(::advanceCursor) }
+        attempt({}) { client -> client.channelCursors().forEach { (meshId, readAt) -> confirmRead(meshId, readAt) } }
     }
 
     private suspend fun refreshTask() {
@@ -253,22 +258,38 @@ class RelayController(
         }
     }
 
-    private fun advanceCursor(meshId: Long, readAt: Long) {
-        if (readAt > channelReadAt(meshId)) cursors = cursors + (meshId to readAt)
+    private fun readAt(scope: Long?): Long = confirmedReads[scope] ?: 0L
+
+    private fun confirmRead(scope: Long?, readAt: Long) {
+        if (readAt > readAt(scope)) confirmedReads = confirmedReads + (scope to readAt)
     }
 
-    fun channelReadAt(meshId: Long): Long = cursors[meshId] ?: 0L
+    private fun wantRead(scope: Long?, readAt: Long) {
+        wantedReads = wantedReads + (scope to maxOf(readAt, wantedReads[scope] ?: 0L))
+        sendRead(scope)
+    }
+
+    private fun sendRead(scope: Long?) {
+        if (readJobs[scope]?.isActive == true) return
+        readJobs = readJobs + (scope to work.launch {
+            while (true) {
+                val wanted = wantedReads[scope]?.takeIf { it > readAt(scope) } ?: break
+                if (!attempt({}) { it.markRead(wanted, scope) }) break
+                confirmRead(scope, wanted)
+            }
+        })
+    }
+
+    fun channelReadAt(meshId: Long): Long = readAt(meshId)
 
     fun markChannelRead(meshId: Long, readAt: Long) {
-        if (channelReadAt(meshId) >= readAt) return
-        advanceCursor(meshId, readAt)
-        work.launch { attempt({}) { it.markRead(readAt, meshId) } }
+        if (readAt > channelReadAt(meshId)) wantRead(meshId, readAt)
     }
 
     fun markRelayRead() {
         val newest = state.value.messages.lastOrNull()?.message?.at ?: return
-        val readAt = maxOf(newest, state.value.desktopNow(clock()))
-        work.launch { attempt({}) { it.markRead(readAt, null) } }
+        val now = if (state.value.rollup == null) newest else state.value.desktopNow(clock())
+        if (newest > readAt(null)) wantRead(null, maxOf(newest, now))
     }
 
     private fun setView(view: RelayView) {
@@ -351,7 +372,6 @@ class RelayController(
         try {
             val notice = run(command)
             mutableState.update { it.copy(composerNotice = notice) }
-            showSent()
         } catch (e: IllegalStateException) {
             writeDraft(draft)
             composerFailed(friendlyError(e))

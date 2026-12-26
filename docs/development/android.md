@@ -725,7 +725,8 @@ navigation badge needs the rollup.
   page arrives. A deletion adds no row, so catching up by `seq` after a gap would
   miss it. While connected, `relay-updated` fetches rows after the last `seq`,
   and rollup changes are read at most once per 150 ms. A `latestSeq` lower than
-  the phone's own also makes it read from the start.
+  the phone's own also makes it read from the start. A read cursor the desktop did
+  not accept is sent again on the next load.
 - **Clocks.** Ages are measured from the rollup's `generatedAt` plus the time
   the phone has held it, so a wrong phone clock does not change them.
 - **Differences from the desktop.** The Mesh filter and **Full messages** are in
@@ -734,7 +735,8 @@ navigation badge needs the rollup.
   `/spawn` opens Capture on that Mesh and is refused when Capture already holds
   an unsent prompt. `/workspace`, and `/open @mesh`, open Agents. While the
   keyboard is open, the filters and cards are hidden so the timeline keeps room.
-  Enter adds a line, and **Send** sends. The phone does not follow a node or Mesh
+  Enter adds a line, and **Send** sends. A slash command keeps the filters, which
+  the desktop clears. The phone does not follow a node or Mesh
   that Companion opens on the desktop, shows no message when a Companion task
   ends (the answer is a timeline row), and shows strikethrough as typed.
 - **Older desktops.** A desktop without the routes answers `not found`, and

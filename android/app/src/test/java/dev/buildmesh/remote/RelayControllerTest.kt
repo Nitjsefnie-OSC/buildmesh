@@ -26,6 +26,8 @@ class RelayControllerTest {
         val sent = mutableListOf<Pair<String, List<RelayTarget>>>()
         val read = mutableListOf<Pair<Long, Long?>>()
         val answered = mutableListOf<Boolean>()
+        var readFailure: Exception? = null
+        var rollupFailure: Exception? = null
         var rollups = 0
         var unreadReads = 0
         var pages = ArrayDeque<RelayStreamPage>()
@@ -45,9 +47,9 @@ class RelayControllerTest {
             failure?.let { throw it }
             return pages.removeFirstOrNull() ?: RelayStreamPage(emptyList(), after)
         }
-        override suspend fun relayRollup(): FleetRollup { rollups += 1; failure?.let { throw it }; return rollup }
+        override suspend fun relayRollup(): FleetRollup { rollups += 1; (rollupFailure ?: failure)?.let { throw it }; return rollup }
         override suspend fun channelCursors(): Map<Long, Long> { unreadReads += 1; return cursors }
-        override suspend fun markRead(readAt: Long, meshId: Long?) { read += readAt to meshId }
+        override suspend fun markRead(readAt: Long, meshId: Long?) { read += readAt to meshId; readFailure?.let { throw it } }
         override suspend fun sendRelay(text: String, targets: List<RelayTarget>): RoomSendOutcome {
             sent += text to targets
             hold?.await()
@@ -204,6 +206,44 @@ class RelayControllerTest {
         assertEquals(900L, relay.channelReadAt(4))
         relay.onEvent(FeedEvent.RelayReadUpdated(4, 100))
         assertEquals(900L, relay.channelReadAt(4))
+    }
+
+    @Test fun aReadThatDidNotReachTheDesktopIsSentAgain() {
+        backend.readFailure = IOException("offline")
+        relay.markChannelRead(4, 600); settle()
+        assertEquals(0L, relay.channelReadAt(4))
+        relay.markChannelRead(4, 600); settle()
+        backend.readFailure = null
+        relay.load(); settle()
+        assertEquals(600L, relay.channelReadAt(4))
+        relay.load(); relay.markChannelRead(4, 600); settle()
+        assertEquals(List(3) { 600L to 4L }, backend.read)
+    }
+
+    @Test fun relayIsMarkedReadOncePerNewRow() {
+        backend.pages += RelayStreamPage(listOf(relayEntry("a", 1, 9_000)), 1)
+        relay.load(); settle()
+        repeat(3) { relay.markRelayRead(); settle() }
+        backend.pages += RelayStreamPage(listOf(relayEntry("b", 2, 9_500)), 2)
+        relay.onEvent(FeedEvent.RelayUpdated(2)); settle()
+        relay.markRelayRead(); settle()
+        assertEquals(listOf(9_000L to null, 9_500L to null), backend.read)
+    }
+
+    @Test fun thePhonesOwnClockNeverMarksRelayRead() {
+        backend.rollupFailure = IOException("offline")
+        backend.pages += RelayStreamPage(listOf(relayEntry("a", 1, 100)), 1)
+        relay.load(); settle()
+        relay.markRelayRead(); settle()
+        assertEquals(listOf(100L to null), backend.read)
+    }
+
+    @Test fun aCommandKeepsTheFilters() {
+        relay.toggleKind(RelayKind.Merged)
+        relay.filterMesh(1)
+        relay.editDraft("/help")
+        relay.send(world) { "Commands" }
+        assertEquals(RelayView(setOf(RelayKind.Merged), 1), relay.state.value.view)
     }
 
     @Test fun aSentMessageClearsTheDraftAndTheFiltersThatWouldHideIt() {
