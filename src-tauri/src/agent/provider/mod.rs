@@ -697,8 +697,6 @@ pub trait AgentProvider: Send + Sync {
     /// (Windows, macOS, Linux), manual user pastes in xterm.js rewrite newlines to CR
     /// by default, so delivering CR mirrors standard paste behavior (the Unix basis is
     /// inferred from this manual-paste behavior and has not yet been probed on native Linux/macOS PTYs).
-    /// (WSL nodes on Windows hosts also route through Windows ConPTY.) Applied
-    /// at `agent::prompt_delivery::PreparedPrompt::prepare` for circuit prompt dispatches
     fn paste_requires_cr_newlines(&self) -> bool {
         false
     }

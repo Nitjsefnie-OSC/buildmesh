@@ -328,14 +328,18 @@ second. A plain terminal gets the prompt and a line feed in one write instead.
 
 Neither verdict proves that the agent accepted the prompt. Sending the same
 request again returns the recorded verdict with `replayed: true` and types
-nothing. A retry that arrives while the first request is still running waits for
-it and returns its verdict.
+nothing. A retry that arrives while the first request is still running waits up
+to five seconds for its verdict, then answers `409` `in_progress`. If the first
+request was refused, the retry sends the prompt itself.
 
 A node whose input box may hold unsent text answers `409` with an `error` that
 starts with `unsent_input`. So does one whose terminal is in the middle of a
-paste or a key. Nothing was written and the `idempotency_key` is free again. The
-rest of the `error` says what to do, such as submitting or clearing the text in
-the node's terminal; send the same request after that. There is no `Retry-After`.
+paste or a key. A key typed into a dialog, such as the number that answers a
+permission request, counts as unsent text until someone presses Enter or Ctrl+C
+there or deletes it with Backspace. Nothing was written and the
+`idempotency_key` is free again. The rest of the `error` says what to do, such as
+submitting or clearing the text in the node's terminal; send the same request
+after that. There is no `Retry-After`.
 
 A node blocked on a permission request answers `409` with an `error` that starts
 with `blocked_on_permission`. Nothing was written, the node still asks for

@@ -291,8 +291,6 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
             "409 Conflict",
             "key_payload_mismatch: same idempotency_key with a different prompt — mint a fresh key",
         ),
-        // A peer holds the claim in `pending` and the orchestrator's brief
-        // wait window expired (issue #750, item 1). 409 + `Retry-After: 1`
         Err(drive::DriveError::InProgress) => {
             // Body uniformity with the other 4xx shapes — `{"error":"..."}`.
             // The status line + `Retry-After` header is the load-bearing
