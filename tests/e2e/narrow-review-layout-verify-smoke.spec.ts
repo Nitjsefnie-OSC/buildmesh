@@ -21,7 +21,7 @@ const fixtures = {
     worktrees: [{ path: CHANGED_WORKTREE, branch: null, is_active: false, is_stale: false, is_pool: false }],
     remote_tracking_branches: [],
   }],
-  get_worktree_delete_checks: [{ state: 'inspected', has_uncommitted: true, has_unpushed: false, is_detached: true }],
+  get_changed_worktrees: [CHANGED_WORKTREE],
   diff_node_file_against_base: { files: [] },
 };
 

@@ -229,6 +229,9 @@ export const deleteWorktrees = (worktreePaths: string[]) =>
 export const getWorktreeDeleteChecks = (worktreePaths: string[], deletedBranches: string[]) =>
   _invoke<WorktreeDeleteCheck[]>('get_worktree_delete_checks', { worktreePaths, deletedBranches });
 
+export const getChangedWorktrees = (worktreePaths: string[]) =>
+  _invoke<string[]>('get_changed_worktrees', { worktreePaths });
+
 // Issue #657: returns the trimmed `git fetch --prune` stderr so the
 // frontend can surface git's own output (or an empty string on a no-op).
 export const pruneRemoteTracking = (worktreePath: string) =>

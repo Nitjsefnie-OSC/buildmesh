@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import {
   deleteBranches,
   deleteWorktrees,
+  getChangedWorktrees,
   getWorktreeDeleteChecks,
   openInFileManager,
   pruneRemoteTracking,
@@ -191,13 +192,9 @@ function RepositoryContents() {
       .filter((w) => !isUndeletableWorktree(w))
       .map((w) => w.path);
     if (paths.length === 0) return;
-    getWorktreeDeleteChecks(paths, [])
-      .then((checks) => {
-        if (signal.aborted) return;
-        setChangedWorktrees(new Set(paths.filter((_, index) => {
-          const check = checks[index];
-          return check?.state === 'inspected' && check.has_uncommitted;
-        })));
+    getChangedWorktrees(paths)
+      .then((changed) => {
+        if (!signal.aborted) setChangedWorktrees(new Set(changed));
       })
       .catch(() => {});
   }, [repos]);

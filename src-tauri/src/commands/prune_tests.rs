@@ -1129,6 +1129,50 @@ fn worktree_delete_checks_tell_every_outcome_apart() {
 }
 
 #[test]
+fn changed_worktrees_returns_only_the_readable_changed_ones_in_order() {
+    let dir = TempDir::new();
+    let repo = init_repo(dir.path());
+    let add = |name: &str| {
+        let wt_dir = TempDir::new();
+        repo.worktree(name, wt_dir.path(), None).unwrap();
+        wt_dir
+    };
+    let write_unsaved = |wt_dir: &TempDir| {
+        std::fs::write(wt_dir.path().join("kept.txt"), "unsaved").unwrap();
+    };
+
+    let clean = add("clean");
+    let changed = add("changed");
+    write_unsaved(&changed);
+    let detached = add("detached");
+    let detached_repo = git2::Repository::open(detached.path()).unwrap();
+    let head = detached_repo.head().unwrap().target().unwrap();
+    detached_repo.set_head_detached(head).unwrap();
+    write_unsaved(&detached);
+    let broken = add("broken");
+    write_unsaved(&broken);
+    std::fs::write(broken.path().join(".git"), "gitdir: /nonexistent/admin").unwrap();
+    let branch_deleted = add("branch-deleted");
+    write_unsaved(&branch_deleted);
+    repo.find_reference("refs/heads/branch-deleted")
+        .unwrap()
+        .delete()
+        .unwrap();
+    let missing = clean.path().join("already-gone");
+
+    let changed_paths = changed_worktrees(vec![
+        missing.to_string_lossy().into_owned(),
+        detached.path_str(),
+        broken.path_str(),
+        clean.path_str(),
+        branch_deleted.path_str(),
+        changed.path_str(),
+    ]);
+
+    assert_eq!(changed_paths, [detached.path_str(), changed.path_str()]);
+}
+
+#[test]
 fn worktree_delete_checks_do_not_count_branches_that_are_being_deleted() {
     let dir = TempDir::new();
     let repo = init_repo(dir.path());

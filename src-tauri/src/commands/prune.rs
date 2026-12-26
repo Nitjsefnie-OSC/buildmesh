@@ -144,6 +144,21 @@ fn worktree_delete_checks(
         .collect()
 }
 
+#[tauri::command]
+pub async fn get_changed_worktrees(worktree_paths: Vec<String>) -> Result<Vec<String>, String> {
+    crate::commands::run_blocking("get_changed_worktrees", move || {
+        Ok(changed_worktrees(worktree_paths))
+    })
+    .await
+}
+
+fn changed_worktrees(worktree_paths: Vec<String>) -> Vec<String> {
+    worktree_paths
+        .into_iter()
+        .filter(|path| crate::git::worktree::has_uncommitted_changes(path))
+        .collect()
+}
+
 fn remove_worktrees(worktree_paths: &[String]) -> Result<(), String> {
     // Fail closed if ownership cannot be read: a sibling Mesh's live checkout
     // is just as protected as one visible in the current Mesh.

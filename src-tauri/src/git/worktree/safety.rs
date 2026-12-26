@@ -59,14 +59,9 @@ fn inspect_existing(
     deleted_branches: &[String],
 ) -> Result<WorktreeDeleteCheck, git2::Error> {
     let repo = Repository::open(host_path)?;
-    let head = match repo.head() {
-        Ok(head) => head,
-        Err(error) if error.code() == git2::ErrorCode::UnbornBranch => {
-            return Ok(WorktreeDeleteCheck::BranchMissing);
-        }
-        Err(error) => return Err(error),
+    let Some((head, head_oid)) = head_with_commit(&repo)? else {
+        return Ok(WorktreeDeleteCheck::BranchMissing);
     };
-    let head_oid = head.peel_to_commit()?.id();
     let is_detached = !head.is_branch();
     Ok(WorktreeDeleteCheck::Inspected {
         has_uncommitted: primitives::is_dirty(&repo)?,
@@ -79,6 +74,28 @@ fn inspect_existing(
         ),
         is_detached,
     })
+}
+
+pub fn has_uncommitted_changes(path: &str) -> bool {
+    inspect_changes(&to_host_path(path)).unwrap_or(false)
+}
+
+fn inspect_changes(host_path: &str) -> Result<bool, git2::Error> {
+    let repo = Repository::open(host_path)?;
+    if head_with_commit(&repo)?.is_none() {
+        return Ok(false);
+    }
+    primitives::is_dirty(&repo)
+}
+
+fn head_with_commit(repo: &Repository) -> Result<Option<(Reference<'_>, Oid)>, git2::Error> {
+    let head = match repo.head() {
+        Ok(head) => head,
+        Err(error) if error.code() == git2::ErrorCode::UnbornBranch => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let head_oid = head.peel_to_commit()?.id();
+    Ok(Some((head, head_oid)))
 }
 
 pub(super) fn head_has_unpushed_or_unmerged_commits(
