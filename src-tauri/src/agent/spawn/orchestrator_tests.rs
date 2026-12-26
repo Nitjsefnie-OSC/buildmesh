@@ -533,7 +533,14 @@ impl SpawnEffects for HeldLaunchPhases {
         })
     }
 
-    fn report_failure(&self, _node_id: i64, _is_resume_intent: bool, _error: &str) {}
+    fn report_failure(
+        &self,
+        _node_id: i64,
+        _is_resume_intent: bool,
+        _new_conversation_failed: bool,
+        _error: &str,
+    ) {
+    }
 
     fn deliver_typed_prompt(
         &self,
@@ -737,7 +744,7 @@ fn every_spawn_failure_path_records_its_reason() {
     // The orchestrator hands the spawn error itself to `on_spawn_failed` —
     // not a summary of it.
     assert!(
-        flatten(orch).contains("on_spawn_failed(&sink, node_id, error)"),
+        flatten(orch).contains("on_spawn_failed(sink, node_id, error)"),
         "the orchestrator must pass the spawn error through as it is"
     );
 }

@@ -196,7 +196,13 @@ pub(super) trait SpawnEffects {
         opts: SpawnOptions,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>;
 
-    fn report_failure(&self, node_id: i64, is_resume_intent: bool, error: &str);
+    fn report_failure(
+        &self,
+        node_id: i64,
+        is_resume_intent: bool,
+        new_conversation_failed: bool,
+        error: &str,
+    );
     fn deliver_typed_prompt(&self, node_id: i64, provider: crate::models::Provider, prompt: String);
     fn emit_spawn_completed(&self, node_id: i64);
 }
@@ -214,8 +220,20 @@ impl SpawnEffects for AppSpawnEffects<'_> {
         Box::pin(spawn_agent_inner(self.app, claim, opts))
     }
 
-    fn report_failure(&self, node_id: i64, is_resume_intent: bool, error: &str) {
-        report_spawn_failure(self.app, node_id, is_resume_intent, error);
+    fn report_failure(
+        &self,
+        node_id: i64,
+        is_resume_intent: bool,
+        new_conversation_failed: bool,
+        error: &str,
+    ) {
+        report_spawn_failure(
+            self.app,
+            node_id,
+            is_resume_intent,
+            new_conversation_failed,
+            error,
+        );
     }
 
     fn deliver_typed_prompt(
@@ -419,7 +437,7 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
     let prefill = match prefill_result {
         Ok(prefill) => prefill,
         Err(error) => {
-            effects.report_failure(node_id, is_resume_intent, &error);
+            effects.report_failure(node_id, is_resume_intent, false, &error);
             return Err(error);
         }
     };
@@ -453,7 +471,7 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
         })
         .await
         {
-            effects.report_failure(node_id, is_resume_intent, &error);
+            effects.report_failure(node_id, is_resume_intent, false, &error);
             return Err(error);
         }
     }
@@ -464,7 +482,7 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
         // their new id fill-only after launch; retaining an old id here would
         // make the next startup resume the wrong conversation.
         if let Err(error) = db::clear_cli_session_id(node_id).map_err(|e| e.to_string()) {
-            effects.report_failure(node_id, is_resume_intent, &error);
+            effects.report_failure(node_id, is_resume_intent, false, &error);
             return Err(error);
         }
     }
@@ -528,7 +546,7 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
             Ok(SpawnOutcome::Started(refreshed))
         }
         Err(error) => {
-            effects.report_failure(node_id, is_resume_intent, &error);
+            effects.report_failure(node_id, is_resume_intent, false, &error);
             Err(error)
         }
     };
@@ -537,19 +555,17 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
     outcome
 }
 
-fn report_spawn_failure(app: &tauri::AppHandle, node_id: i64, is_resume_intent: bool, error: &str) {
-    let sink = session_lifecycle::AppSessionLifecycleSink { app };
-    // A lifecycle write that fails leaves the row where it was, so the reason
-    // the user is shown says the failure could not be recorded — a failure
-    // nobody can see is the failure this change exists to remove.
-    let mut reported = error.to_string();
-    if is_resume_intent {
-        if let Err(write_error) = session_lifecycle::on_resume_failed(&sink, node_id, error) {
-            tracing::error!(
-                "create_*_node: node {node_id} resume failure could not be recorded: {write_error}"
-            );
-            reported = crate::commands::agent::unrecorded_failure(error, &write_error);
-        }
+pub(super) fn record_launch_failure(
+    sink: &dyn session_lifecycle::SessionLifecycleSink,
+    node_id: i64,
+    is_resume_intent: bool,
+    new_conversation_failed: bool,
+    error: &str,
+) -> Result<(), String> {
+    if new_conversation_failed {
+        session_lifecycle::on_new_conversation_failed(sink, node_id, error, is_resume_intent)
+    } else if is_resume_intent {
+        session_lifecycle::on_resume_failed(sink, node_id, error)
     } else {
         // Carry the reason into the lifecycle payload. The persisted snapshot
         // is what a restarted app reads back and what rides the
@@ -557,12 +573,33 @@ fn report_spawn_failure(app: &tauri::AppHandle, node_id: i64, is_resume_intent: 
         // fallback hides the diagnosis — the user is left with a red node and
         // no cause (Resume already keeps its reason through
         // `on_resume_failed`).
-        if let Err(write_error) = session_lifecycle::on_spawn_failed(&sink, node_id, error) {
-            tracing::error!(
-                "create_*_node: node {node_id} spawn failure could not be recorded: {write_error}"
-            );
-            reported = crate::commands::agent::unrecorded_failure(error, &write_error);
-        }
+        session_lifecycle::on_spawn_failed(sink, node_id, error)
+    }
+}
+
+fn report_spawn_failure(
+    app: &tauri::AppHandle,
+    node_id: i64,
+    is_resume_intent: bool,
+    new_conversation_failed: bool,
+    error: &str,
+) {
+    // A lifecycle write that fails leaves the row where it was, so the reason
+    // the user is shown says the failure could not be recorded — a failure
+    // nobody can see is the failure this change exists to remove.
+    let mut reported = error.to_string();
+    if let Err(write_error) = record_launch_failure(
+        &session_lifecycle::AppSessionLifecycleSink { app },
+        node_id,
+        is_resume_intent,
+        new_conversation_failed,
+        error,
+    ) {
+        let launch = if is_resume_intent { "resume" } else { "spawn" };
+        tracing::error!(
+            "create_*_node: node {node_id} {launch} failure could not be recorded: {write_error}"
+        );
+        reported = crate::commands::agent::unrecorded_failure(error, &write_error);
     }
     let _ = app.emit_ipc(
         "node-spawn-failed",

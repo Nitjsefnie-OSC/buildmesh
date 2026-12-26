@@ -92,6 +92,7 @@ fn lifecycle_payload(session_id: i64) -> crate::agent::session_lifecycle::Lifecy
         semantic_turn: None,
         request: None,
         cleared_session_id: Some("stale-session-id".into()),
+        new_conversation_failed: None,
     }
 }
 
@@ -160,6 +161,7 @@ async fn lifecycle_changed_serialises_as_agent_lifecycle() {
         semantic_turn: None,
         request: None,
         cleared_session_id: None,
+        new_conversation_failed: None,
     };
     let json = serde_json::to_string(&EventMsg::LifecycleChanged(Box::new(payload))).unwrap();
     assert!(json.contains(r#""type":"agent-lifecycle""#));

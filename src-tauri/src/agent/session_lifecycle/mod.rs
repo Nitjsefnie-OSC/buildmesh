@@ -422,6 +422,9 @@ pub struct LifecycleChangedPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cleared_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub new_conversation_failed: Option<bool>,
 }
 
 impl LifecycleChangedPayload {
@@ -450,6 +453,7 @@ impl LifecycleChangedPayload {
             semantic_turn: detail.semantic_turn.clone(),
             request: detail.request.clone(),
             cleared_session_id: None,
+            new_conversation_failed: None,
         }
     }
 }
@@ -1338,6 +1342,15 @@ pub fn on_error_with_detail(
     node_id: i64,
     detail: &HookSignalDetail,
 ) -> Result<(), String> {
+    commit_error(sink, node_id, detail, None)
+}
+
+fn commit_error(
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    detail: &HookSignalDetail,
+    new_conversation_failed: Option<bool>,
+) -> Result<(), String> {
     let mut payload = LifecycleChangedPayload::new(
         node_id,
         LifecycleKind::Error,
@@ -1345,6 +1358,7 @@ pub fn on_error_with_detail(
         detail,
         "agent process error",
     );
+    payload.new_conversation_failed = new_conversation_failed;
     if sink.commit_lifecycle(&mut payload, FORBIDDEN_TERMINAL)? {
         sink.emit_lifecycle_changed(payload);
     }
@@ -1370,6 +1384,23 @@ pub fn on_spawn_failed(
         ..HookSignalDetail::default()
     };
     on_error_with_detail(sink, node_id, &detail)
+}
+
+pub fn on_new_conversation_failed(
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    reason: &str,
+    report_resume_failed: bool,
+) -> Result<(), String> {
+    let detail = HookSignalDetail {
+        message: Some(reason.to_string()),
+        ..HookSignalDetail::default()
+    };
+    commit_error(sink, node_id, &detail, Some(true))?;
+    if report_resume_failed {
+        sink.emit_resume_failed(node_id, reason);
+    }
+    Ok(())
 }
 
 /// What [`on_error_if_pending`] did with the row.
