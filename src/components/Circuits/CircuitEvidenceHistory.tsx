@@ -1,5 +1,5 @@
 import type { CircuitStepObservationCoverage } from '../../types/generated/CircuitStepObservationCoverage';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { circuitRunHistory, recordCircuitOutcome } from '../../lib/tauri/circuitEvidence';
 import { useCircuitRunUpdates } from '../../lib/streams/circuitRunStream';
 import type { CircuitHistoryEntry } from '../../types/generated/CircuitHistoryEntry';
@@ -252,7 +252,11 @@ export function CircuitEvidenceHistory({ runId, updatedAt, nodeLabel }: {
   const [coverage, setCoverage] = useState<CircuitStepObservationCoverage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
-  const [pending, setPending] = useState(false);
+  const [recording, setPending] = useState(false);
+  const [reading, setReading] = useState(false);
+  const shownRun = useRef<number | null>(null);
+  // An outcome names the revision it answers, so wait for the read under way.
+  const pending = recording || reading;
   // Live transitions of THIS run, but only while the panel is open.
   // `circuit-run-updated` is owned by `lib/streams/circuitRunStream`
   // (issue #2531) — the owner filters the event down to the run in
@@ -264,13 +268,18 @@ export function CircuitEvidenceHistory({ runId, updatedAt, nodeLabel }: {
   useEffect(() => {
     if (!open) return;
     let current = true;
-    setRows(null);
-    setCheckpoints([]);
-    setCoverage([]);
+    // A live run re-reads often. Only another run's history is wrong to keep.
+    if (shownRun.current !== runId) {
+      shownRun.current = runId;
+      setRows(null);
+      setCheckpoints([]);
+      setCoverage([]);
+    }
+    setReading(true);
     setError(null);
     circuitRunHistory(runId).then(
-      (next) => { if (current) { setRows(next.entries); setCheckpoints(next.checkpoints); setCoverage(next.coverage); } },
-      (cause: unknown) => { if (current) setError(String(cause)); },
+      (next) => { if (current) { setRows(next.entries); setCheckpoints(next.checkpoints); setCoverage(next.coverage); setReading(false); } },
+      (cause: unknown) => { if (current) { setError(String(cause)); setReading(false); } },
     );
     return () => { current = false; };
   }, [runId, updatedAt, open, refresh, runUpdates]);

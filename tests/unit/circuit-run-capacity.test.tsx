@@ -20,7 +20,7 @@ describe('Circuit run capacity', () => {
     useMeshStore.setState({ error: null, loading: false });
   });
 
-  it('saves the selected mesh and keeps controls pending until the new mesh snapshot arrives', async () => {
+  it('saves the selected mesh and shows the choice at once and releases the control on the save, not the refresh', async () => {
     const saved = deferred<void>();
     const refreshed = deferred<Awaited<ReturnType<typeof listMeshes>>>();
     vi.mocked(updateMeshCircuitRunCapacity).mockReturnValue(saved.promise);
@@ -30,9 +30,11 @@ describe('Circuit run capacity', () => {
     fireEvent.change(select, { target: { value: '4' } });
     expect(updateMeshCircuitRunCapacity).toHaveBeenCalledWith(7, 4);
     expect(select.disabled).toBe(true);
+    expect(select.value).toBe('4');
     expect(listMeshes).not.toHaveBeenCalled();
     await act(async () => { saved.resolve(); await saved.promise; });
-    expect(select.disabled).toBe(true);
+    expect(select.disabled).toBe(false);
+    expect(select.value).toBe('4');
     await act(async () => { refreshed.resolve([]); await refreshed.promise; });
     rerender(<CircuitRunCapacity meshId={7} capacity={4} />);
     expect(select.disabled).toBe(false);
@@ -47,7 +49,7 @@ describe('Circuit run capacity', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '3' } });
     expect((await screen.findByRole('alert')).textContent).toContain(`${phase} failed`);
     await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).disabled).toBe(false));
-    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('2');
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe(phase === 'save' ? '2' : '3');
     if (phase === 'save') expect(listMeshes).not.toHaveBeenCalled();
   });
 

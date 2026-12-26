@@ -97,6 +97,7 @@ export function ProjectSettingsTab() {
   // Delete-Mesh confirm dialog. The trigger lives in the danger zone; the
   // dialog uses the shared `<ConfirmDialog>` shape.
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Fetch the app-wide default provider id once. The label is purely
   // informational (it tells Adam what `<Default>` would route to), so
@@ -181,12 +182,15 @@ export function ProjectSettingsTab() {
   // `toggleProbe()` flips the probe off (avoids a brief double-overlay
   // flash).
   const handleDelete = async () => {
-    if (activeMeshId === null) return;
+    if (activeMeshId === null || deleting) return;
+    setDeleting(true);
     try {
       await deleteMesh(activeMeshId);
     } catch (e) {
       addToast('Delete Mesh', formatError(e), 'error');
       return;
+    } finally {
+      setDeleting(false);
     }
     setShowDeleteConfirm(false);
     toggleProbe();
@@ -458,6 +462,7 @@ export function ProjectSettingsTab() {
           // avoids a branch the reader has to interpret.
           message={mesh.temporary ? temporaryMeshDeleteMessage(mesh, agentNodeCount) : `Delete "${mesh.name}" and its ${agentNodeCount} agent node${agentNodeCount === 1 ? '' : 's'}? Their sessions end and this project disappears from Buildmesh; the directory at ${mesh.path} stays on disk and can be added again as a new project. This cannot be undone.`}
           confirmLabel="Delete"
+          busyLabel={deleting ? 'Deleting…' : null}
           onConfirm={handleDelete}
           onCancel={() => setShowDeleteConfirm(false)}
         />

@@ -194,7 +194,9 @@ describe('useMeshStore', () => {
 
       await useMeshStore.getState().deleteMesh(1);
 
-      expect(useMeshStore.getState().meshes.map((m) => m.id)).toEqual([2]);
+      // The row goes on the acknowledgement; the re-read lands behind it.
+      expect(useMeshStore.getState().meshes).toEqual([]);
+      await vi.waitFor(() => expect(useMeshStore.getState().meshes.map((m) => m.id)).toEqual([2]));
 
       expect(useMeshStore.getState().selectedMeshId).toBe(1);
     });

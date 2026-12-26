@@ -36,8 +36,9 @@ async function launchMeshSetup(
     await store.deleteAgentNode(node.id).catch(() => undefined);
     throw cause;
   }
-  await store.spawnAgent(node.id, node.provider, { prefill: body });
+  // Show the node before its harness starts: the terminal reports the launch.
   if (launch.shouldFocus?.() ?? true) focusNode(node.id, { view: 'mesh', scope: 'node' });
+  await store.spawnAgent(node.id, node.provider, { prefill: body });
   return node;
 }
 

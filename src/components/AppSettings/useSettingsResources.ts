@@ -182,7 +182,7 @@ export function useSettingsResources(
   }, []);
 
   /** Generic loader that does the bookkeeping: bump request id,
-   *  flip to `loading`, run the loader, commit only if our id is
+   *  flip to `loading` unless data is already shown, run the loader, commit only if our id is
    *  still current, fire the success callback. Returns the data on
    *  success, `null` on failure OR if the request was superseded. */
   const withResourceLoad = useCallback(
@@ -192,7 +192,12 @@ export function useSettingsResources(
       onSuccess: (data: T) => void,
     ): Promise<T | null> => {
       const myId = ++requestIdsRef.current[key];
-      setResource(key, { status: 'loading', error: null });
+      // `loading` means there is nothing to show yet. Every save re-reads its
+      // resource, and dropping back to `loading` for that would disable the
+      // panes and unmount cards that hold unsaved drafts.
+      setResourcesState((prev) => (
+        prev[key].status === 'loaded' ? prev : { ...prev, [key]: { status: 'loading', error: null } }
+      ));
       try {
         const data = await loader();
         // Concurrency check: a newer request superseded us (rapid

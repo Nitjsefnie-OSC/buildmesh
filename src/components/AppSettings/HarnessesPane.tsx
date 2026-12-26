@@ -207,7 +207,15 @@ export function HarnessesPane({
       // account card shows a stale "no key" state until the modal is
       // reopened. Update and detach below deliberately do NOT refresh
       // accounts — neither mutates a provider's key.
-      await Promise.all([loadRouting(), loadProviders(), loadAccounts(), loadPairings()]);
+      //
+      // Nobody waits for them: the attach is stored, and a failed read has
+      // its own banner. The full pairing read also probes each runtime, so
+      // the stored rows are read on their own to show the new one first.
+      void api.getProviderPairings().then(
+        stored => { if (Array.isArray(stored)) setPairings(stored); },
+        () => undefined,
+      );
+      void Promise.all([loadRouting(), loadProviders(), loadAccounts(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
       throw e;
@@ -224,9 +232,14 @@ export function HarnessesPane({
     try {
       await api.updateProviderPairing(harnessId, providerId, baseUrl, modelTiers);
       // Update changes pairings too (model tiers / base URL live
-      // on the pairing, not on the provider). Concurrent since
-      // issue #1935 — neither refresh needs the other's result.
-      await Promise.all([loadRouting(), loadProviders(), loadPairings()]);
+      // on the pairing, not on the provider), so show the stored
+      // values now and re-read behind them.
+      setPairings(current => current.map(pairing => (
+        pairing.harness_id === harnessId && pairing.provider_id === providerId
+          ? { ...pairing, base_url: baseUrl, model_tiers: modelTiers ?? pairing.model_tiers }
+          : pairing
+      )));
+      void Promise.all([loadRouting(), loadProviders(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
       throw e;
@@ -237,10 +250,12 @@ export function HarnessesPane({
     setError(null);
     try {
       await api.removeProviderPairing(harnessId, providerId);
-      // Detach removes the pairing — both providers and pairings
-      // need refresh. Concurrent since issue #1935 (same reasoning
-      // as attach).
-      await Promise.all([loadRouting(), loadProviders(), loadPairings()]);
+      // The row is gone once the backend says so; the reads that
+      // confirm it run behind the pane.
+      setPairings(current => current.filter(pairing => (
+        pairing.harness_id !== harnessId || pairing.provider_id !== providerId
+      )));
+      void Promise.all([loadRouting(), loadProviders(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
       throw e;

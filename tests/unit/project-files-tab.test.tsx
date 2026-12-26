@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { ProjectFilesTab } from '../../src/components/Probe/ProjectFilesTab';
 import { useUIStore } from '../../src/stores/uiStore';
@@ -156,89 +156,28 @@ describe('ProjectFilesTab (#376)', () => {
     render(<ProjectFilesTab />);
     fireEvent.click(await screen.findByRole('treeitem', { name: /app.ts/ }));
     await waitFor(() => expect(useUIStore.getState().activeDiffFile).toMatchObject({ filePath: 'app.ts', rootPath: '/repo', source: 'head' }));
-    expect(invoke).toHaveBeenCalledWith('diff_file_against_head', {sessionPath:'/repo',filePath:'app.ts',includeLargeFiles:false});
     expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === 'open_in_editor')).toBe(false);
     fireEvent.click(screen.getByRole('treeitem', { name: /readme.md/ }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('open_in_editor', {path:'/repo/readme.md'}));
   });
 
-  it('does not open a diff or editor when the changed tree file diff fails', async () => {
+  it.each(['tree', 'list'])('opens the diff from the %s before it has loaded, and the last click wins', async origin => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'get_git_status') return Promise.resolve(changedFileList([{ path: 'app.ts', status: 'modified', additions: 1, deletions: 0 }]));
-      if (cmd === 'list_directory') return Promise.resolve(TREE);
-      if (cmd === 'diff_file_against_head') return Promise.reject(new Error('Diff unavailable'));
+      if (cmd === 'get_git_status') return Promise.resolve(changedFileList(['app.ts', 'other.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0 }))));
+      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, children: ['app.ts', 'other.ts'].map(name => ({ name, path: `/repo/${name}`, is_dir: false, children: [] })) });
+      if (cmd === 'diff_file_against_head') return new Promise<DiffResult>(() => {});
       return Promise.resolve(null);
     });
     render(<ProjectFilesTab />);
-    fireEvent.click(await screen.findByRole('treeitem', { name: /app.ts/ }));
-    await waitFor(() => expect(useToastStore.getState().toasts.some(t=>t.message.includes('Diff unavailable'))).toBe(true));
-    expect(useUIStore.getState().activeDiffFile).toBeNull();
-    expect(vi.mocked(invoke).mock.calls.some(([cmd])=>cmd==='open_in_editor')).toBe(false);
+    await screen.findByRole('treeitem', { name: /app.ts/ });
+    const role = origin === 'tree' ? 'treeitem' : 'button';
+    fireEvent.click(await screen.findByRole(role, { name: /app.ts/ }));
+    expect(useUIStore.getState().activeDiffFile?.filePath).toBe('app.ts');
+    fireEvent.click(screen.getByRole(role, { name: /other.ts/ }));
+    expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
+    // The overlay owns the read; the click must not issue a second one.
+    expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === 'diff_file_against_head')).toBe(false);
   });
-
-  function pendingTreeDiffs() {
-    const pending = new Map<string, { resolve: (diff: DiffResult) => void; reject: (error: Error) => void }>();
-    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
-      if (cmd === 'get_git_status') return Promise.resolve(changedFileList(['app.ts', 'other.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0 }))));
-      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, children: ['app.ts', 'other.ts'].map(name => ({ name, path: `/repo/${name}`, is_dir: false, children: [] })) });
-      if (cmd === 'diff_file_against_head') return new Promise<DiffResult>((resolve, reject) => { pending.set(args!.filePath as string, { resolve, reject }); });
-      return Promise.resolve(null);
-    });
-    return pending;
-  }
-
-  it.each(['older-first', 'newer-first', 'older-rejects'])(
-    'keeps the latest changed-file selection when loads complete %s', async order => {
-      const pending = pendingTreeDiffs();
-      render(<ProjectFilesTab />);
-      fireEvent.click(await screen.findByRole('treeitem', { name: /app.ts/ }));
-      fireEvent.click(screen.getByRole('treeitem', { name: /other.ts/ }));
-      if (order === 'older-first') {
-        await act(async () => { pending.get('app.ts')!.resolve(DIFF); });
-        expect(useUIStore.getState().activeDiffFile).toBeNull();
-      }
-      await act(async () => { pending.get('other.ts')!.resolve(DIFF); });
-      expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
-      await act(async () => {
-        if (order === 'older-rejects') pending.get('app.ts')!.reject(new Error('Stale failure'));
-        else pending.get('app.ts')!.resolve(DIFF);
-      });
-      expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
-      expect(useToastStore.getState().toasts).toHaveLength(0);
-    },
-  );
-
-  it.each(['collapse', 'unmount', 'owner-change'])(
-    'does not reopen a diff after the tree leaves its owner by %s', async departure => {
-      const pending = pendingTreeDiffs();
-      const { unmount } = render(<ProjectFilesTab />);
-      fireEvent.click(await screen.findByRole('treeitem', { name: /app.ts/ }));
-      if (departure === 'collapse') fireEvent.click(screen.getByText('File Tree'));
-      else if (departure === 'unmount') unmount();
-      else act(() => { useAgentNodeStore.getState().setActiveNode(NODE.id); });
-      await act(async () => { pending.get('app.ts')!.resolve(DIFF); });
-      expect(useUIStore.getState().activeDiffFile).toBeNull();
-    },
-  );
-
-  it.each(['tree-first', 'list-first'])(
-    'shares latest-selection ownership across list and tree (%s)', async order => {
-      const pending = pendingTreeDiffs();
-      render(<ProjectFilesTab />);
-      await screen.findByRole('treeitem', { name: /app.ts/ });
-      if (order === 'tree-first') {
-        fireEvent.click(screen.getByRole('treeitem', { name: /app.ts/ }));
-        fireEvent.click(screen.getByRole('button', { name: /other.ts/ }));
-      } else {
-        fireEvent.click(screen.getByRole('button', { name: /app.ts/ }));
-        fireEvent.click(screen.getByRole('treeitem', { name: /other.ts/ }));
-      }
-      await act(async () => { pending.get('other.ts')!.resolve(DIFF); });
-      expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
-      await act(async () => { pending.get('app.ts')!.resolve(DIFF); });
-      expect(useUIStore.getState().activeDiffFile?.filePath).toBe('other.ts');
-    },
-  );
 
   it('clicking a changed file opens the center diff overlay via openDiff (#379)', async () => {
     render(<ProjectFilesTab />);

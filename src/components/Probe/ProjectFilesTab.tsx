@@ -32,7 +32,7 @@
  * from the legacy panel's state machine.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { openInEditor } from '../../lib/tauri';
 import { FileTree } from '../FileTree/FileTree';
 import { ChangedFilesSection } from '../FileTree/ChangedFilesSection';
@@ -72,17 +72,6 @@ export function ProjectFilesTab() {
   const handleTreeError = useCallback((error: string | null, retry: () => void) => {
     setTreeFailure(error ? { error, retry } : null);
   }, []);
-  const selectionOwner = useRef<AbortController | null>(null);
-  const beginFileSelection = useCallback(() => {
-    selectionOwner.current?.abort();
-    selectionOwner.current = new AbortController();
-    return selectionOwner.current.signal;
-  }, []);
-  useEffect(() => {
-    const owner = selectionOwner;
-    return () => { owner.current?.abort(); };
-  }, [activePath, activeMeshId, activeNodeId]);
-
   // ProbeTabBody guarantees `activePath` and `activeMeshId` are non-null by the
   // time this component renders (it shows the explicit missing-Mesh empty state
   // otherwise). The guard keeps the context's types narrow without a runtime
@@ -128,7 +117,6 @@ export function ProjectFilesTab() {
         rootPath={activePath}
         selectedFile={null}
         onChangedFileSelect={handleChangedFileSelect}
-        onFileSelectionStart={beginFileSelection}
       />
       <div className="border-b border-border-subtle">
         <button
@@ -154,11 +142,9 @@ export function ProjectFilesTab() {
             onReadError={handleTreeError}
             showGitStatus
             selectedFile={null}
-            // Open the overlay only after FileTree has loaded the diff.
-            // Its selection callback runs optimistically and on failure.
+            // The overlay owns the open file; the tree keeps no selection.
             onFileSelect={() => {}}
-            onFileSelectionStart={beginFileSelection}
-            onChangedFileSelect={(_path, _diff, relativePath) => handleChangedFileSelect(relativePath)}
+                onChangedFileSelect={(_path, relativePath) => handleChangedFileSelect(relativePath)}
             onUnchangedFileSelect={handleUnchangedFileSelect}
           /></div>
         )}

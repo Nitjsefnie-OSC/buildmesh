@@ -72,20 +72,24 @@ export function AccountsPane() {
   // surface — they live on the Probe Panel's "Usage" tab — so this function
   // is purely an account catalogue refresh now.
   const handleSaveAccount = async (account: ProviderAccount): Promise<boolean> => {
-    const previous = accounts;
+    const previous = accounts.find(a => a.id === account.id);
     setAccounts(prev => prev.map(a => (a.id === account.id ? account : a)));
     setError(null);
     try {
       await api.upsertProviderAccount(account);
+      // A new provider shows its card on the acknowledgement.
+      setAccounts(prev => (prev.some(a => a.id === account.id) ? prev : [...prev, account]));
       // Issue #1534 (review round 2) — refresh through the loaders
       // so any failure surfaces in the resource banner instead of
       // silently leaving the optimistic data stale. The optimistic
       // roll-back below catches the *mutation* failure; the loader
-      // catches the *refresh* failure.
-      await refreshAccountsAndCatalog();
+      // catches the *refresh* failure. The save is already acknowledged, so
+      // the caller does not wait for the menu to be derived again.
+      void refreshAccountsAndCatalog();
       return true;
     } catch (e) {
-      setAccounts(previous);
+      // Only this card: another one may have been saved meanwhile.
+      if (previous) setAccounts(prev => prev.map(a => (a.id === account.id ? previous : a)));
       setError(formatError(e));
       return false;
     }
@@ -181,7 +185,7 @@ export function AccountsPane() {
       siteDirtyChange('add-custom-form', false);
       setAddingProvider(false);
       setAddedConfiguration(configuration.name);
-      await Promise.all([refreshAccountsAndCatalog(), loadPreferences(), loadPairings()]);
+      void Promise.all([refreshAccountsAndCatalog(), loadPreferences(), loadPairings()]);
     } catch (e) {
       setError(formatError(e));
     }
@@ -208,13 +212,14 @@ export function AccountsPane() {
           empty, when in reality we don't know. OpenCode lives in
           its own sub-section that talks to its own commands, so it
           renders unconditionally below. */}
-      {!accountsLoaded ? (
+      {!accountsLoaded && (
         <ResourceLoadStatus
           resource="accounts"
           state={resources.accounts}
           onRetry={() => retryResource('accounts')}
         />
-      ) : (
+      )}
+      {(accountsLoaded || accounts.length > 0) && (
         <AccountOrderList
           accounts={accounts}
           keysInPreferences={keysInPreferences}

@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import { diffFileAgainstHead, type DiffResult } from '../../lib/tauri';
 import { useChangedFiles } from '../../hooks/useChangedFiles';
 import { fileDiffStatusMeta } from '../../lib/status';
 import { ChangedFileRow } from './ChangedFileRow';
 import { ChangedFileList } from '../shared/ChangedFileList';
-import { addToast } from '../../stores/toastStore';
 import { formatError } from '../../lib/errorUtils';
 
 const ROW_HEIGHT = 20;
@@ -36,17 +34,15 @@ interface ChangedFilesSectionProps {
   rootPath: string;
   /** Currently open diff path, to highlight the active row. */
   selectedFile: string | null;
-  /** Called with the file's relative path and freshly-loaded diff. */
-  onChangedFileSelect: (path: string, diff: DiffResult) => void;
-  /** Share request ownership with the tree in the destination. */
-  onFileSelectionStart?: () => AbortSignal;
+  /** Called with the file's path relative to the repo root. The destination
+   *  loads the diff, so the click is answered at once. */
+  onChangedFileSelect: (path: string) => void;
 }
 
 export function ChangedFilesSection({
   rootPath,
   selectedFile,
   onChangedFileSelect,
-  onFileSelectionStart,
 }: ChangedFilesSectionProps) {
   // Shared git-status cache: dedupes the fetch with FileTree / useMeshGitStatus
   // and refreshes on GIT_CHANGED (the old hand-rolled fetch did neither — it
@@ -55,27 +51,6 @@ export function ChangedFilesSection({
   // failed status fetch can no longer render as a confident "No changes".
   const { files, total, truncated, loading, error, stale, refresh } = useChangedFiles(rootPath || null);
   const [expanded, setExpanded] = useState(true);
-
-  // get_git_status returns paths relative to the repo root, which is exactly
-  // what diff_file_against_head expects — no conversion needed.
-  const handleClick = async (path: string) => {
-    const selectionSignal = onFileSelectionStart?.();
-    try {
-      const diff = await diffFileAgainstHead(rootPath, path);
-      if (selectionSignal?.aborted) return;
-      onChangedFileSelect(path, diff);
-    } catch (e) {
-      if (selectionSignal?.aborted) return;
-      // Issue #1245 — surface the failure instead of swallowing it. A
-      // worktree lock, oversized binary, or transient git error used to
-      // leave the row highlight looking like an open diff with nothing
-      // actually loaded. The toast matches the `addToast(provider, ...)`
-      // convention used by NodeItem.tsx (e.g. `'Regenerate failed'`,
-      // `'Restart failed'`) so a user sees the same toast shape across
-      // every diff-load / spawn / restart failure in the app.
-      addToast('Review', `Failed to load diff for ${path}: ${formatError(e)}`, 'error');
-    }
-  };
 
   return (
     <div className="border-b border-border-subtle">
@@ -167,7 +142,7 @@ export function ChangedFilesSection({
                 const meta = fileDiffStatusMeta(file.status);
                 return (
                   <button
-                    onClick={() => handleClick(file.path)}
+                    onClick={() => onChangedFileSelect(file.path)}
                     title={file.path}
                     className={`
                       w-full flex items-center gap-2 px-2 py-0.5 text-micro font-mono text-left

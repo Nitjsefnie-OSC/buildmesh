@@ -28,6 +28,7 @@ import { ProbeRow } from './ProbeRow';
 import { ContributorPill } from './ContributorPill';
 import { IssueLabels } from './IssueLabels';
 import { parseGraph } from '../Circuits/circuitGraphModel';
+import { ProbeRefreshError } from './ProbeRefreshError';
 import { ProbeTabBody } from './ProbeTabBody';
 import { FeedCompletenessNote } from './FeedCompletenessNote';
 import { ProbeToolbar } from './ProbeToolbar';
@@ -98,7 +99,7 @@ export function GitIssuesTab() {
   // precedence chain server-side.
   const getDefaultProvider = useMeshStore((s) => s.getDefaultProvider);
 
-  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.issues.load, { meshId: activeMeshId }, String(activeMeshId));
+  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.issues.load, { meshId: activeMeshId }, String(activeMeshId), { remember: true });
   const { loading, error } = resource.state;
   const issues = useMemo(() => resource.state.data?.items ?? [], [resource.state.data]);
   const completeness = resource.state.data?.completeness ?? null;
@@ -120,9 +121,9 @@ export function GitIssuesTab() {
   );
   const triggerLabels = triggers.state.data ?? new Map<string, string[]>();
   const triggerError = triggers.state.error;
-  const labels = useProbeResource(loadIssueLabels, { meshId: activeMeshId }, String(activeMeshId));
-  const repoLabels = { names: labels.state.data ?? [], loading: labels.state.loading, error: labels.state.error };
-  const refresh = () => { void resource.reload(); void triggers.reload(); void labels.reload(); };
+  const labels = useProbeResource(loadIssueLabels, { meshId: activeMeshId }, String(activeMeshId), { remember: true });
+  const repoLabels = { names: labels.state.data ?? [], loading: labels.state.loading && labels.state.data === null, error: labels.state.error };
+  const refresh = () => { void resource.reload({ manual: true }); void triggers.reload(); void labels.reload(); };
   const providerList = useProviderList();
   // Per-row expand state for the issue body. Set keyed by issue number
   // (not a single boolean) so cross-referencing two long issues stays
@@ -259,6 +260,7 @@ export function GitIssuesTab() {
         />
       </ProbeToolbar>
       {triggerError && <p role="alert" className="shrink-0 px-3 py-1 text-micro text-text-secondary break-words">Autopilot label status unavailable: {triggerError}</p>}
+      {error && issues.length > 0 && !loading && <ProbeRefreshError error={error} />}
       <ProbeTabBody padding="p-3">
         {activeMeshId === null ? (
           <EmptyState label="No mesh selected" />
@@ -266,7 +268,7 @@ export function GitIssuesTab() {
           // First-load only: refreshes keep the prior list rendered
           // so the user's reading position doesn't reset (mirrors PRs).
           <LoadingState label="Loading issues..." />
-        ) : error ? (
+        ) : error && issues.length === 0 ? (
           <ErrorState title="Failed to load issues" detail={error} />
         ) : hasNoGitHubRemote(resource.state.data?.remote_state) ? (
           <EmptyState label={NO_GITHUB_REMOTE_LABEL} hint={NO_GITHUB_REMOTE_ISSUES_HINT} />

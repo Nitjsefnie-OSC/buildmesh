@@ -153,7 +153,7 @@ describe('GitHub issue tags', () => {
     await waitFor(() => expect(issue.labels).toContain('ready-for-agent'));
   });
 
-  it('disables writes while pending and drops completion after a mesh switch', async () => {
+  it('shows a pending tag at once, locks only that tag, and drops completion after a mesh switch', async () => {
     backend();
     const original = vi.mocked(invoke).getMockImplementation()!;
     let finish!: () => void;
@@ -161,7 +161,10 @@ describe('GitHub issue tags', () => {
     render(<GitIssuesTab />);
     await userEvent.click(await screen.findByRole('button', { name: 'Edit tags for issue #101' }));
     await userEvent.click(await screen.findByRole('checkbox', { name: 'ready-for-agent' }));
-    expect((screen.getByRole('checkbox', { name: 'bug' }) as HTMLInputElement).disabled).toBe(true);
+    const pending = screen.getByRole('checkbox', { name: 'ready-for-agent' }) as HTMLInputElement;
+    expect([pending.checked, pending.disabled]).toEqual([true, true]);
+    expect(document.querySelector('[data-issue-label="ready-for-agent"]')).not.toBeNull();
+    expect((screen.getByRole('checkbox', { name: 'bug' }) as HTMLInputElement).disabled).toBe(false);
     act(() => useMeshStore.setState({ selectedMeshId: 99, meshesById: new Map([[99, { ...mesh, id: 99 }]]) }));
     await screen.findByRole('button', { name: 'Edit tags for issue #101' });
     await act(async () => finish());

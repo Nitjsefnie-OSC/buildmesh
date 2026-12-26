@@ -77,6 +77,7 @@ import {
   LoadingState,
   RefreshControl,
 } from '../shared/Spinner';
+import { ProbeRefreshError } from './ProbeRefreshError';
 import { ProbeTabBody } from './ProbeTabBody';
 import { ProbeToolbar } from './ProbeToolbar';
 import type { SpawnOption } from '../../lib/groups';
@@ -138,7 +139,7 @@ export function ArchivedNodesTab({ meshId, meshPath }: { meshId?: number; meshPa
   const spawnAgent = useAgentNodeStore((s) => s.spawnAgent);
   const toggleProbe = useUIStore((s) => s.toggleProbe);
 
-  const resource = useProbeResource(loadArchive, { meshId: activeMeshId, meshPath: activeMeshPath }, `${activeMeshId}:${activeMeshPath}`);
+  const resource = useProbeResource(loadArchive, { meshId: activeMeshId, meshPath: activeMeshPath }, `${activeMeshId}:${activeMeshPath}`, { remember: true });
   const { loading, error } = resource.state;
   const sessions = useMemo(() => resource.state.data ?? [], [resource.state.data]);
   const [search, setSearch] = useState('');
@@ -185,7 +186,7 @@ export function ArchivedNodesTab({ meshId, meshPath }: { meshId?: number; meshPa
     // Import already returned the durable row; a failed refresh must not
     // prevent the explicit resume from acting on that successful result.
     adoptAgentNode(node);
-    await fetchAgentNodes();
+    void fetchAgentNodes();
     enterMesh(node.mesh_id, { nodeId: node.id });
     // Spawn the slow PTY-bound work first, then hide the dock. If we
     // hid first a fast user click could orphan the imported node in
@@ -262,7 +263,7 @@ export function ArchivedNodesTab({ meshId, meshPath }: { meshId?: number; meshPa
       <ProbeToolbar
         trailing={
           <RefreshControl
-            onRefresh={() => void resource.reload()}
+            onRefresh={() => void resource.reload({ manual: true })}
             isRefreshing={loading && sessions.length > 0}
             ariaLabel="Refresh archived sessions"
           />
@@ -278,11 +279,13 @@ export function ArchivedNodesTab({ meshId, meshPath }: { meshId?: number; meshPa
         />
       </ProbeToolbar>
 
+      {error && sessions.length > 0 && !loading && <ProbeRefreshError error={error} />}
+
       {/* Content */}
       <ProbeTabBody padding="p-3">
         {loading && sessions.length === 0 ? (
           <LoadingState label="Scanning sessions…" />
-        ) : error ? (
+        ) : error && sessions.length === 0 ? (
           <ErrorState title="Failed to discover sessions" detail={error} />
         ) : filtered.length === 0 ? (
           <EmptyState

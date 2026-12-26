@@ -15,14 +15,9 @@ export async function deleteMeshWithCleanup(meshId: number): Promise<void> {
 
   await useMeshStore.getState().deleteMesh(meshId);
 
-  await useAgentNodeStore.getState().fetchAgentNodes();
-
-  const terminalModule = await import('../components/Terminal/Terminal') as {
-    disposeTerminal: (nodeId: number) => void;
-  };
-  for (const nodeId of doomedNodeIds) {
-    terminalModule.disposeTerminal(nodeId);
-  }
+  // The backend deleted the mesh's agents with it, so take them off screen now
+  // and let the re-read confirm it.
+  for (const nodeId of doomedNodeIds) useAgentNodeStore.getState().removeAgentNode(nodeId);
 
   const meshAfter = useMeshStore.getState();
   if (meshAfter.selectedMeshId === meshId) {
@@ -30,8 +25,5 @@ export async function deleteMeshWithCleanup(meshId: number): Promise<void> {
     addToast(SCOPE_NOTICE_PROVIDER, meshDeletedScopeNotice(doomedMeshName), 'info');
   }
 
-  const agentsAfter = useAgentNodeStore.getState();
-  if (agentsAfter.activeNodeId !== null && doomedNodeIds.includes(agentsAfter.activeNodeId)) {
-    agentsAfter.setActiveNode(null);
-  }
+  void useAgentNodeStore.getState().fetchAgentNodes();
 }
