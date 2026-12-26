@@ -1,0 +1,631 @@
+# Real-app check, on Windows: the first launch of a new conversation fails at once,
+# before and after an app restart.
+#
+# A stub claude.exe that exits with status 1 stands in for the harness. The dev build
+# of the app runs it in a real window, and a driver attached over the Chrome DevTools
+# Protocol reads the node, the card and the stub's own log of launches.
+#   - leg target (target_ref): the card offers Start fresh before Resume.
+#   - leg base (base_sha): the card offers Resume first. Green means the old behaviour.
+# Setup steps are those of dev-app.yml, without its cargo test steps.
+name: Native early-exit check (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: '40-character commit SHA that still has the old behaviour'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native-early-exit:
+    name: Native early exit (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+        - target
+        - base
+    env:
+      LEG: ${{ matrix.leg }}
+      # Stop-Process is an unexpected exit to the app's watchdog, which would relaunch
+      # the app beside the restart below. The e2e launcher sets the same switch.
+      BUILDMESH_DISABLE_CRASH_WATCHDOG: '1'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ inputs.target_ref }}
+        fetch-depth: 0
+        filter: blob:none
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - name: Switch the base leg to base_sha
+      if: matrix.leg == 'base'
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base_sha }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::base_sha is not a 40-character commit SHA: $BASE_SHA"
+          exit 1
+        fi
+        git checkout --detach "$BASE_SHA"
+        printf 'base leg, checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: "22"
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      with:
+        toolchain: 1.101.0
+    - name: Cache Cargo downloads
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: "src-tauri -> target"
+        cache-targets: false
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - name: Build the mobile bundle the crate embeds
+      run: npm run build:mobile
+
+    - name: Choose the paths of the check
+      shell: pwsh
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'early-exit-evidence'
+        $stubDir = Join-Path $env:RUNNER_TEMP 'early-exit-stub'
+        New-Item -ItemType Directory -Force $evidence, $stubDir, '.tmp/native-check' | Out-Null
+        @(
+          "EVIDENCE=$evidence"
+          "STUB_DIR=$stubDir"
+          "STUB_LOG=$(Join-Path $evidence 'claude-stub.jsonl')"
+          "MESH_PATH=$(Join-Path $env:RUNNER_TEMP 'early-exit-mesh')"
+        ) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        $stubDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+    - name: Write the claude.exe stub
+      shell: bash
+      run: |
+        cat > .tmp/native-check/stub.rs <<'RUST'
+        use std::io::Write;
+
+        fn json_string(text: &str) -> String {
+            let mut quoted = String::from("\"");
+            for c in text.chars() {
+                match c {
+                    '"' => quoted.push_str("\\\""),
+                    '\\' => quoted.push_str("\\\\"),
+                    c if (c as u32) < 0x20 => quoted.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => quoted.push(c),
+                }
+            }
+            quoted.push('"');
+            quoted
+        }
+
+        fn main() {
+            let argv: Vec<String> = std::env::args_os()
+                .skip(1)
+                .map(|arg| json_string(&arg.to_string_lossy()))
+                .collect();
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis();
+            let line = format!("{{\"at\":{},\"argv\":[{}]}}\n", at, argv.join(","));
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(env!("STUB_LOG"))
+                .and_then(|mut log| log.write_all(line.as_bytes()))
+                .expect("write the stub log");
+            println!("claude stub: exiting with status 1");
+            std::process::exit(1);
+        }
+        RUST
+
+    - name: Build the stub and prove that it is the claude.exe on PATH
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $false
+        $stub = Join-Path $env:STUB_DIR 'claude.exe'
+        rustc .tmp/native-check/stub.rs -o $stub
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $resolved = (Get-Command claude.exe).Source
+        if ($resolved -ne $stub) { throw "claude.exe resolves to $resolved, expected $stub" }
+        claude.exe --stub-self-check 'two words' 'a"quote'
+        if ($LASTEXITCODE -ne 1) { throw "The stub exited with $LASTEXITCODE, expected 1" }
+        $argv = (Get-Content $env:STUB_LOG | Select-Object -Last 1 | ConvertFrom-Json).argv
+        if (($argv -join '|') -cne '--stub-self-check|two words|a"quote') { throw "The stub logged: $($argv -join '|')" }
+        exit 0
+
+    - name: Create the scratch repository
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init --initial-branch main "$MESH_PATH"
+        echo 'Scratch repository for the early-exit check.' > "$MESH_PATH/README.md"
+        git -C "$MESH_PATH" add README.md
+        git -C "$MESH_PATH" -c user.name=check -c user.email=check@example.invalid commit -m 'Add a README'
+
+    - name: Write the driver
+      shell: bash
+      run: |
+        cat > .tmp/native-check/driver.mjs <<'DRIVER'
+        import { execFileSync } from 'node:child_process';
+        import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+        import path from 'node:path';
+        import { isDeepStrictEqual } from 'node:util';
+        import { chromium } from 'playwright';
+        import { bridgeHeaders, bridgePort } from '../../scripts/test-bridge-auth.mjs';
+
+        const CDP = 'http://127.0.0.1:9223';
+        // Longer than the app's 3 s early-exit window and its startup auto-resume pass,
+        // so a launch that comes late is in the log before it is read.
+        const SETTLE_MS = 10_000;
+        const phase = process.argv[2];
+        const leg = process.env.LEG;
+        const evidenceDir = process.env.EVIDENCE;
+        const statePath = path.join(evidenceDir, 'state.json');
+        const expected = {
+          target: {
+            title: 'Agent failed to start',
+            firstButtons: ['Start fresh', 'Resume'],
+            newConversationFailed: true,
+          },
+          base: {
+            title: 'Agent stopped with an error',
+            firstButtons: ['Resume', 'Start fresh'],
+            newConversationFailed: 'absent',
+          },
+        }[leg];
+        if (!expected || !['phase1', 'phase2'].includes(phase)) {
+          throw new Error(`Usage: LEG=target|base node driver.mjs phase1|phase2 (got ${leg}, ${phase})`);
+        }
+
+        const evidence = {
+          leg,
+          phase,
+          sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+          startedAt: new Date().toISOString(),
+          checks: [],
+          warnings: [],
+          dialogs: [],
+          screenshots: [],
+        };
+        let page;
+
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        function bounded(promise, ms, what) {
+          let timer;
+          const limit = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms} ms`)), ms);
+          });
+          return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+        }
+
+        async function waitFor(what, probe, ms) {
+          const deadline = Date.now() + ms;
+          let last;
+          while (Date.now() < deadline) {
+            try {
+              const { done, seen } = await probe();
+              if (done) return seen;
+              last = seen;
+            } catch (error) {
+              last = error.message;
+            }
+            await sleep(500);
+          }
+          throw new Error(`Timed out after ${ms} ms waiting for ${what}. Last seen: ${JSON.stringify(last)}`);
+        }
+
+        function check(name, actual, wanted) {
+          const pass = isDeepStrictEqual(actual, wanted);
+          evidence.checks.push({ name, pass, expected: wanted, actual });
+          console.log(`${pass ? 'PASS' : 'FAIL'} ${name}\n  expected: ${JSON.stringify(wanted)}\n  actual:   ${JSON.stringify(actual)}`);
+        }
+
+        function warn(message) {
+          evidence.warnings.push(message);
+          console.log(`::warning::${message}`);
+        }
+
+        function parseStubLog(text) {
+          return text.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+        }
+
+        // The app also runs claude for background probes; those carry neither flag.
+        function isLaunch({ argv }) {
+          return argv.includes('--session-id') || argv.includes('--resume');
+        }
+
+        function summarizeLaunches(entries) {
+          return {
+            sessionIds: entries.filter(({ argv }) => argv.includes('--session-id'))
+              .map(({ argv }) => argv[argv.indexOf('--session-id') + 1]),
+            resumes: entries.filter(({ argv }) => argv.includes('--resume')).length,
+          };
+        }
+
+        const stubLog = () => (existsSync(process.env.STUB_LOG) ? parseStubLog(readFileSync(process.env.STUB_LOG, 'utf8')) : []);
+        const launches = () => stubLog().filter(isLaunch);
+
+        // --- The app's own IPC ---------------------------------------------------
+
+        function invoke(command, args = {}) {
+          return bounded(
+            page.evaluate(({ command: name, args: payload }) => window.__TAURI_INTERNALS__.invoke(name, payload), { command, args }),
+            60_000,
+            `IPC ${command}`,
+          );
+        }
+
+        async function readCdpEndpoint(route) {
+          try {
+            const response = await fetch(`${CDP}${route}`, { signal: AbortSignal.timeout(5_000) });
+            return { status: response.status, body: await response.text() };
+          } catch (error) {
+            return { error: `${error.message} ${error.cause?.message ?? ''}`.trim() };
+          }
+        }
+
+        const appLaunchedAt = () => Date.parse(JSON.parse(readFileSync('.tmp/dev-instance.json', 'utf8')).launchedAt);
+
+        async function attachOverCdp() {
+          const launchedAt = appLaunchedAt();
+          const deadline = Date.now() + 120_000;
+          let lastError;
+          while (Date.now() < deadline) {
+            let browser;
+            try {
+              browser = await chromium.connectOverCDP(CDP, { timeout: 15_000 });
+              const pages = browser.contexts().flatMap((context) => context.pages());
+              const candidate = pages.find((entry) => /^https?:\/\/tauri\.localhost/.test(entry.url()));
+              if (!candidate) throw new Error(`No app page among: ${pages.map((entry) => entry.url()).join(', ') || 'no pages'}`);
+              const seen = await bounded(candidate.evaluate(() => ({
+                ipc: typeof window.__TAURI_INTERNALS__?.invoke === 'function',
+                loadedAt: performance.timeOrigin,
+              })), 15_000, 'Reading the app page');
+              if (!seen.ipc) throw new Error('The app page has no Tauri IPC yet');
+              // After a restart, the previous window can answer for a moment.
+              if (seen.loadedAt < launchedAt - 5_000) throw new Error('The page belongs to the previous app process');
+              candidate.setDefaultTimeout(30_000);
+              evidence.cdp = { attached: true, url: candidate.url() };
+              return candidate;
+            } catch (error) {
+              lastError = error;
+              await bounded(browser?.close() ?? Promise.resolve(), 5_000, 'Closing the CDP connection').catch(() => {});
+              await sleep(2_000);
+            }
+          }
+          evidence.cdp = {
+            attached: false,
+            error: lastError?.message,
+            version: await readCdpEndpoint('/json/version'),
+            list: await readCdpEndpoint('/json/list'),
+          };
+          console.log(`CDP diagnostics: ${JSON.stringify(evidence.cdp, null, 2)}`);
+          return null;
+        }
+
+        async function waitForWorkspace() {
+          await page.locator('[data-testid="terminal-workspace"]').waitFor({ state: 'visible', timeout: 90_000 }).catch(async (error) => {
+            const text = await bounded(page.locator('body').innerText(), 10_000, 'Reading the window').catch((reason) => reason.message);
+            throw new Error(`The workspace did not appear: ${error.message}\nThe window shows: ${text}`);
+          });
+          for (let round = 0; round < 5; round += 1) {
+            const dialog = page.getByRole('dialog').first();
+            if (!(await dialog.isVisible())) return;
+            evidence.dialogs.push(await dialog.innerText());
+            await page.keyboard.press('Escape');
+            await sleep(1_000);
+          }
+          throw new Error(`A dialog stays open over the workspace: ${evidence.dialogs.at(-1)}`);
+        }
+
+        async function screenshot(name) {
+          const file = path.join(evidenceDir, `${leg}-${name}.png`);
+          try {
+            await page.screenshot({ path: file, timeout: 60_000 });
+            evidence.screenshots.push(path.basename(file));
+          } catch (error) {
+            warn(`No screenshot ${name}: ${error.message.split('\n')[0]}`);
+          }
+        }
+
+        const card = (nodeId) => page.locator(`[data-node-card-id="${nodeId}"]`);
+        const overlayOf = (nodeId) => card(nodeId).locator('[data-testid="node-terminal-overlay"]');
+
+        async function readOverlay(nodeId) {
+          const overlay = overlayOf(nodeId);
+          await overlay.waitFor({ state: 'visible', timeout: 30_000 });
+          return {
+            title: (await overlay.locator('h3').textContent()).trim(),
+            buttons: await overlay.locator('button').evaluateAll((buttons) =>
+              buttons.map((button) => (button.getAttribute('aria-label') ?? button.textContent).trim())),
+            text: await overlay.innerText(),
+          };
+        }
+
+        const waitForStatus = (read, nodeId, statuses, ms = 90_000) => waitFor(
+          `node ${nodeId} to be ${statuses.join(' or ')}`,
+          async () => {
+            const node = await read(nodeId);
+            return { done: statuses.includes(node.status), seen: node };
+          },
+          ms,
+        );
+
+        const readNode = (nodeId) => invoke('get_agent_node', { nodeId });
+        const recordedFailure = (node) => (node.lifecycle && Object.hasOwn(node.lifecycle, 'new_conversation_failed')
+          ? node.lifecycle.new_conversation_failed : 'absent');
+
+        // Everything the failed first launch must show, before and after the restart.
+        async function checkFailedFirstLaunch(claudeId, sessionId) {
+          const node = await readNode(claudeId);
+          const seen = summarizeLaunches(launches());
+          evidence.claudeNode = node;
+          check('Claude node status', node.status, 'error');
+          check('lifecycle snapshot status', node.lifecycle?.status, 'error');
+          check('stored session id is a non-empty string', typeof node.cli_session_id === 'string' && node.cli_session_id !== '', true);
+          if (sessionId !== undefined) check('stored session id is unchanged', node.cli_session_id, sessionId);
+          check('lifecycle.new_conversation_failed', recordedFailure(node), expected.newConversationFailed);
+          check('launches with --session-id', seen.sessionIds, [sessionId ?? node.cli_session_id]);
+          check('launches with --resume', seen.resumes, 0);
+          evidence.overlay = await readOverlay(claudeId);
+          check('overlay title', evidence.overlay.title, expected.title);
+          check('first two overlay buttons, in DOM order', evidence.overlay.buttons.slice(0, 2), expected.firstButtons);
+          return node;
+        }
+
+        const saveState = (state) => writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+        function loadState() {
+          if (!existsSync(statePath)) throw new Error('Phase 1 saved no nodes, so there is nothing to look at after the restart');
+          return JSON.parse(readFileSync(statePath, 'utf8'));
+        }
+
+        async function phase1() {
+          await waitForWorkspace();
+          // The app reads its node list again one second after boot. A node created before
+          // that would launch ahead of the reload below.
+          await sleep(5_000);
+          evidence.claudeOption = await waitFor('Claude Code in the list of providers', async () => {
+            const providers = await invoke('list_providers');
+            const option = providers.find((entry) => entry.id === 'claude');
+            return { done: Boolean(option) && !option.unavailable_reason, seen: option ?? providers.map((entry) => entry.id) };
+          }, 60_000);
+
+          const mesh = await invoke('create_mesh', { name: 'Early exit check', path: process.env.MESH_PATH, color: null });
+          const common = { meshId: mesh.id, name: mesh.name, path: mesh.path, branch: 'main', useWorktree: false };
+          const terminal = await invoke('create_agent_node', { ...common, provider: 'terminal', nameOverride: 'plain-terminal' });
+          const claude = await invoke('create_agent_node', { ...common, provider: 'claude', nameOverride: 'early-exit' });
+          const state = { terminalId: terminal.id, claudeId: claude.id };
+          saveState(state);
+
+          // The window loads the new nodes, and each idle node's terminal launches it.
+          await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
+          await waitForWorkspace();
+          const failed = await waitForStatus(readNode, claude.id, ['error']);
+          saveState({ ...state, sessionId: failed.cli_session_id });
+          evidence.terminalNode = await waitForStatus(readNode, terminal.id, ['ready', 'running']);
+          await sleep(SETTLE_MS);
+
+          await screenshot('1-first-launch-failed');
+          await checkFailedFirstLaunch(claude.id);
+        }
+
+        async function phase2() {
+          const { terminalId, claudeId, sessionId } = loadState();
+          await waitForWorkspace();
+          await sleep(SETTLE_MS);
+          await screenshot('2-after-restart');
+          evidence.launchesAfterRestart = launches().filter(({ at }) => at >= appLaunchedAt());
+          await checkFailedFirstLaunch(claudeId, sessionId);
+
+          // Suspended is the state in which a node without a session id could show the badge.
+          evidence.terminalNode = await readNode(terminalId);
+          check('plain Terminal status after the restart', evidence.terminalNode.status, 'suspended');
+          check('plain Terminal card is on screen', await card(terminalId).isVisible(), true);
+          evidence.terminalCard = await card(terminalId).innerText({ timeout: 30_000 });
+          check('plain Terminal card names its node', evidence.terminalCard.includes('plain-terminal'), true);
+          check('"Missing session ID" badges on the plain Terminal card',
+            await card(terminalId).locator('[aria-label="Missing session ID"]').count(), 0);
+
+          if (leg === 'target') await startFresh(claudeId, sessionId);
+        }
+
+        async function startFresh(claudeId, sessionId) {
+          const before = launches().length;
+          await overlayOf(claudeId).getByRole('button', { name: 'Start fresh', exact: true }).click();
+          await waitFor('one more Claude launch after Start fresh', () => {
+            const count = launches().length;
+            return { done: count > before, seen: { before, count } };
+          }, 60_000);
+          evidence.nodeAfterStartFresh = await waitForStatus(readNode, claudeId, ['error']);
+          await sleep(SETTLE_MS);
+          const added = launches().slice(before);
+          const { sessionIds, resumes } = summarizeLaunches(added);
+          evidence.startFresh = added;
+          check('launches after Start fresh', added.length, 1);
+          check('Start fresh launches with --resume', resumes, 0);
+          check('Start fresh launches with --session-id', sessionIds.length, 1);
+          check('Start fresh uses a new session id', sessionIds[0] !== sessionId, true);
+          check('stored session id after Start fresh', evidence.nodeAfterStartFresh.cli_session_id, sessionIds[0]);
+          await screenshot('3-after-start-fresh');
+        }
+
+        // --- Without CDP: save what the test bridge can read, then fail ------------
+
+        async function bridge(command, args = {}) {
+          const response = await fetch(`http://127.0.0.1:${bridgePort()}/invoke`, {
+            method: 'POST',
+            headers: bridgeHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify({ cmd: command, args }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          if (!response.ok) throw new Error(`Test bridge ${command}: HTTP ${response.status}`);
+          const result = await response.json();
+          if (!result.ok) throw new Error(`Test bridge ${command}: ${result.error}`);
+          return result.data;
+        }
+
+        async function readThroughBridge() {
+          const read = (nodeId) => bridge('get_agent_node', { nodeId });
+          if (phase === 'phase1') {
+            const mesh = await bridge('create_test_mesh', { name: 'Early exit check', path: process.env.MESH_PATH });
+            const common = { meshId: mesh.id, path: mesh.path, branch: 'main', useWorktree: false };
+            const terminal = await bridge('create_agent_node', { ...common, name: 'plain-terminal', provider: 'terminal' });
+            const claude = await bridge('create_agent_node', { ...common, name: 'early-exit', provider: 'claude' });
+            const state = { terminalId: terminal.id, claudeId: claude.id };
+            saveState(state);
+            // The bridge announces each node, so a working window launches it on its own.
+            for (const node of [terminal, claude]) {
+              const left = await waitFor(`node ${node.id} to leave idle`, async () => {
+                const { status } = await read(node.id);
+                return { done: status !== 'idle', seen: status };
+              }, 30_000).catch(() => null);
+              if (left === null) await bridge('spawn_agent', { nodeId: node.id, provider: node.provider });
+            }
+            const failed = await waitForStatus(read, claude.id, ['error'], 60_000);
+            saveState({ ...state, sessionId: failed.cli_session_id });
+          }
+          await sleep(SETTLE_MS);
+          const { terminalId, claudeId } = loadState();
+          evidence.claudeNode = await read(claudeId);
+          evidence.terminalNode = await read(terminalId);
+        }
+
+        // --- Report -----------------------------------------------------------------
+
+        function writeReport() {
+          evidence.stubLog = stubLog();
+          evidence.launches = launches();
+          evidence.finishedAt = new Date().toISOString();
+          writeFileSync(path.join(evidenceDir, `${leg}-${phase}.json`), `${JSON.stringify(evidence, null, 2)}\n`);
+          const cell = (value) => JSON.stringify(value ?? null).replaceAll('|', '\\|');
+          const lines = [
+            `### ${leg}, ${phase === 'phase1' ? 'first start' : 'after the restart'}`,
+            '',
+            `Commit: \`${evidence.sha}\``,
+            '',
+            '| Check | Expected | Actual | Result |',
+            '| --- | --- | --- | --- |',
+            ...evidence.checks.map(({ name, expected: wanted, actual, pass }) =>
+              `| ${name} | ${cell(wanted)} | ${cell(actual)} | ${pass ? 'pass' : 'FAIL'} |`),
+            '',
+            `- Overlay buttons: ${cell(evidence.overlay?.buttons)}`,
+            `- Lifecycle: ${cell(evidence.claudeNode?.lifecycle)}`,
+            `- Claude launches: ${cell(evidence.launches.map(({ argv }) => argv))}`,
+            ...(phase === 'phase2' ? [`- Launches the restart or Start fresh added: ${cell(evidence.launchesAfterRestart?.length)} by the restart, ${cell(evidence.startFresh?.length)} by Start fresh`] : []),
+            ...evidence.warnings.map((message) => `- Warning: ${message}`),
+            ...(evidence.error ? ['', '```text', evidence.error, '```'] : []),
+            '',
+          ];
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+        }
+
+        try {
+          page = await attachOverCdp();
+          if (page) {
+            await (phase === 'phase1' ? phase1() : phase2());
+          } else {
+            await readThroughBridge().catch((error) => warn(`The test bridge fallback stopped: ${error.message}`));
+            throw new Error(`CDP did not attach to the app window at ${CDP} (${evidence.cdp.error}). The card was not read. The test bridge ${evidence.claudeNode ? 'returned the node data in the evidence' : 'returned no node data'}.`);
+          }
+        } catch (error) {
+          evidence.error = error.stack ?? String(error);
+          if (page) await screenshot(`${phase}-stopped`);
+        }
+        writeReport();
+        const failures = evidence.checks.filter(({ pass }) => !pass);
+        for (const { name, expected: wanted, actual } of failures) {
+          console.log(`::error::${name}: expected ${JSON.stringify(wanted)}, got ${JSON.stringify(actual)}`);
+        }
+        if (evidence.error) console.log(`::error::${evidence.error.replaceAll('\n', '%0A')}`);
+        // Writes to a pipe are asynchronous on Windows, so flush before the exit, which
+        // drops the CDP connection and leaves the app running.
+        await new Promise((resolve) => process.stdout.write('', resolve));
+        process.exit(failures.length > 0 || evidence.error ? 1 : 0);
+        DRIVER
+
+    - name: Build the app and start it for the first time
+      id: first_start
+      shell: pwsh
+      run: |
+        ./scripts/run-dev.ps1 -Detach -CdpPort 9223 -TestBridge -ReadinessTimeoutSeconds 120 |
+          Tee-Object -FilePath (Join-Path $env:EVIDENCE 'run-dev-first-start.log')
+        exit $LASTEXITCODE
+
+    - name: Check the failed first launch
+      timeout-minutes: 12
+      shell: bash
+      run: node .tmp/native-check/driver.mjs phase1
+
+    # The restart also runs after a failed check, so one run shows both states.
+    - name: Restart the app on the same profile
+      id: restart
+      if: ${{ !cancelled() && steps.first_start.outcome == 'success' }}
+      shell: pwsh
+      run: |
+        $first = (Get-Content .tmp/dev-instance.json -Raw | ConvertFrom-Json).pid
+        if (-not (Get-Process -Id $first -ErrorAction SilentlyContinue)) { throw "The first instance (PID $first) was gone before the restart" }
+        ./scripts/run-dev.ps1 -Detach -CdpPort 9223 -TestBridge -SkipBuild -ReadinessTimeoutSeconds 120 |
+          Tee-Object -FilePath (Join-Path $env:EVIDENCE 'run-dev-restart.log')
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $second = (Get-Content .tmp/dev-instance.json -Raw | ConvertFrom-Json).pid
+        $line = "App process: $first at the first start, $second after the restart"
+        Write-Output $line
+        "$line`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        if ($second -eq $first) { throw "The process id did not change: $first" }
+        if (Get-Process -Id $first -ErrorAction SilentlyContinue) { throw "The first instance (PID $first) still runs" }
+
+    - name: Check the card after the restart
+      if: ${{ !cancelled() && steps.restart.outcome == 'success' }}
+      timeout-minutes: 12
+      shell: bash
+      run: node .tmp/native-check/driver.mjs phase2
+
+    # Before the upload, so that no log is still being written.
+    - name: Stop the app and collect its logs
+      if: ${{ always() && env.EVIDENCE != '' }}
+      shell: pwsh
+      run: |
+        Get-Process -Name buildmesh-dev -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        $logs = Join-Path $env:APPDATA 'com.alond.buildmesh.dev\logs'
+        if (Test-Path $logs) {
+          Copy-Item $logs (Join-Path $env:EVIDENCE 'app-logs') -Recurse -Force
+        } else {
+          Write-Output "::warning::The app wrote no logs at $logs"
+        }
+
+    - name: Upload the evidence
+      if: ${{ always() && env.EVIDENCE != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: native-early-exit-${{ matrix.leg }}
+        path: ${{ env.EVIDENCE }}
+        if-no-files-found: error
