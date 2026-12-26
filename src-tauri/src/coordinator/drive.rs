@@ -25,6 +25,7 @@
 //! and `Unverified` (not an error) is the honest answer when consumption can't
 //! be confirmed.
 
+use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;
 use std::time::{Duration, Instant};
 
@@ -146,6 +147,9 @@ pub trait DriveTarget {
     fn is_live(&self, node_id: i64) -> bool;
     /// The node's current lifecycle status, or `None` if the node is unknown.
     fn status(&self, node_id: i64) -> Option<SessionStatus>;
+    fn status_and_wait(&self, node_id: i64) -> Option<(SessionStatus, Option<LifecycleKind>)> {
+        self.status(node_id).map(|status| (status, None))
+    }
     /// Is the node a plain terminal (shell) with no LLM attention state? Such a
     /// node must not have its status flipped on a write — see [`AgentDriver`].
     fn is_plain_terminal(&self, node_id: i64) -> bool;
@@ -249,9 +253,12 @@ impl DriveTarget for RegistryTarget {
     }
 
     fn status(&self, node_id: i64) -> Option<SessionStatus> {
-        crate::db::get_agent_node_by_id(node_id)
-            .ok()
-            .map(|n| n.status)
+        self.status_and_wait(node_id).map(|(status, _)| status)
+    }
+
+    fn status_and_wait(&self, node_id: i64) -> Option<(SessionStatus, Option<LifecycleKind>)> {
+        let node = crate::db::get_agent_node_by_id(node_id).ok()?;
+        Some((node.status, node.waiting_on()))
     }
 
     fn write_prompt(

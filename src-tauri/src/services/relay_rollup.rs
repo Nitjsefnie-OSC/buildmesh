@@ -110,7 +110,7 @@ pub(crate) struct RollupInputs {
 
 fn needs_you_card(node: &AgentNode, mesh_name: &str, now_ms: i64) -> RollupCard {
     let event = node.lifecycle.as_ref();
-    let signal = match event.map(|event| event.kind) {
+    let signal = match node.waiting_on() {
         Some(LifecycleKind::QuestionRequested) => RollupSignal::Question,
         Some(LifecycleKind::PermissionRequested) => RollupSignal::Permission,
         _ => RollupSignal::Input,
