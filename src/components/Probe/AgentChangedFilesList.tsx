@@ -104,9 +104,12 @@ export function AgentChangedFilesList({
     setSplitError(null);
     try {
       const outcome = await sendToAgent(nodeId, review.split_prompt);
-      if (outcome?.disposition === 'accepted') {
+      if (outcome?.disposition === 'accepted' && outcome.activity.submitted) {
         setSplitState('sent');
         addToast('Ask agent to split', 'Sent the split request to the agent.', 'success');
+      } else if (outcome?.disposition === 'accepted') {
+        setSplitState('idle');
+        setSplitError("The request is in the agent's input box but was not submitted. Check the agent's terminal.");
       } else {
         setSplitState('idle');
         setSplitError('The agent did not accept the prompt. Check that it is running.');

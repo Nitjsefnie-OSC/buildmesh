@@ -466,6 +466,49 @@ describe('AgentChangesTab (#376)', () => {
     });
   });
 
+  it.each([
+    [
+      'typed but not submitted',
+      () => Promise.resolve({ disposition: 'accepted', activity: { user_input: true, submitted: false } }),
+      /in the agent's input box but was not submitted\. Check the agent's terminal/,
+    ],
+    [
+      'refused by a full queue',
+      () => Promise.resolve({ disposition: 'backpressured', activity: { user_input: false, submitted: false } }),
+      /did not accept the prompt/,
+    ],
+    [
+      'refused with a reason',
+      () => Promise.reject("The node's input box may hold unsent text."),
+      /may hold unsent text/,
+    ],
+  ])('keeps the split button usable and says why when the request is %s', async (_case, reply, message) => {
+    const large: GitStatus[] = [
+      { path: 'src/app.ts', status: 'modified', additions: 400, deletions: 450, review_group: 'source' },
+    ];
+    mockBackend(large, 1, {
+      reading_files: 20,
+      reading_additions: 400,
+      reading_deletions: 450,
+      mechanical_files: 0,
+      mechanical_additions: 0,
+      mechanical_deletions: 0,
+      suggest_split: true,
+      split_prompt: 'Please split it.',
+    });
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) => (cmd === 'send_to_agent' ? reply() : backend(cmd, args)));
+
+    render(<AgentChangesTab />);
+
+    fireEvent.click(await screen.findByTestId('ask-agent-split'));
+
+    expect((await screen.findByText(message)).getAttribute('role')).toBe('alert');
+    const button = screen.getByTestId('ask-agent-split') as HTMLButtonElement;
+    expect(button.textContent).toBe('Ask agent to split');
+    expect(button.disabled).toBe(false);
+  });
+
   it('expands the collapsed mechanical group that holds the selected file', async () => {
     const filesWithSelectedLock: GitStatus[] = [
       { path: 'package-lock.json', status: 'modified', additions: 10, deletions: 2, review_group: 'lockfile' },

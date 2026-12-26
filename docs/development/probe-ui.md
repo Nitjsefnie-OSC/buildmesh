@@ -907,7 +907,12 @@ window notice stays visible. `ChangeSetReview` also carries the split warning:
 while a large mechanical change set never triggers it. When set, the surface
 shows a warning and one button that sends the prompt to the agent
 (`send_to_agent` on desktop, `POST /api/nodes/{id}/input` on the phone) once,
-reporting a refusal inline.
+reporting a refusal inline. On desktop `send_to_agent` types the prompt, waits a
+second and presses Enter once, and the button reads "Asked agent to split" only
+when Enter was sent. Text that was typed but not submitted is reported inline and
+the button can be used again. A plain terminal, and a harness that takes prompts
+only from a person, get the prompt and a line feed in one write, and the button
+then reads the same.
 
 Source and tests begin expanded; generated, lockfile and snapshot groups begin
 collapsed with their reason shown and can be expanded. Selecting a file inside
