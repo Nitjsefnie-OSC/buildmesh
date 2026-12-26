@@ -1,0 +1,84 @@
+# OSC adv: repeats named verify-smoke specs on an upstream base and on the target, to tell a
+# failure that only the target has from one that both have. Setup steps as in osc-adv-verify-smoke.yml.
+# `specs` is Playwright's file filter, a regular expression; both trees must have the files.
+name: OSC adv smoke repeat
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: 'Upstream base commit the base leg runs'
+        required: true
+        type: string
+      specs:
+        description: 'Regular expression naming the spec files'
+        required: true
+        type: string
+      repeat:
+        description: 'How often each test runs'
+        required: true
+        default: '10'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: Repeat (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        side:
+        - base
+        - target
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ matrix.side == 'base' && inputs.base_sha || inputs.target_ref }}
+        fetch-depth: 0
+        filter: blob:none
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '22'
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - name: Cache the Playwright browser build
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+    - name: Install Chromium for Playwright
+      run: npx playwright install --with-deps chromium
+    - name: Repeat the specs
+      shell: bash
+      env:
+        SPECS: ${{ inputs.specs }}
+        REPEAT: ${{ inputs.repeat }}
+      run: npx playwright test --project=verify-smoke --reporter=line --retries=0 --trace=retain-on-failure --repeat-each "$REPEAT" "$SPECS"
+    - name: Upload the traces
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: smoke-repeat-${{ matrix.side }}
+        path: test-results/
+        retention-days: 7
