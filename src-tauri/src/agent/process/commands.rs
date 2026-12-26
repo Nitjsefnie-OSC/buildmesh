@@ -471,8 +471,8 @@ pub(crate) fn submit_prompt(
     text: &str,
 ) -> Result<InputActivity, UnsentPrompt> {
     use crate::agent::prompt_delivery::{
-        self, DeliveryMode, DeliveryProgress, DeliveryRequest, DeliveryStop,
-        ObservationRequirement, PreparedPrompt,
+        self, DeliveryMode, DeliveryProgress, DeliveryRequest, ObservationRequirement,
+        PreparedPrompt,
     };
     use crate::agent::session_lifecycle::LifecycleKind;
     let input =
@@ -509,10 +509,16 @@ pub(crate) fn submit_prompt(
             submitted: outcome.progress != DeliveryProgress::TextStaged,
         });
     }
-    Err(match outcome.stop {
-        Some(DeliveryStop::Superseded) if permission_requested.get() => {
-            UnsentPrompt::PermissionRequested
-        }
+    Err(unsent_prompt(outcome.stop, permission_requested.get()))
+}
+
+fn unsent_prompt(
+    stop: Option<crate::agent::prompt_delivery::DeliveryStop>,
+    permission_requested: bool,
+) -> UnsentPrompt {
+    use crate::agent::prompt_delivery::DeliveryStop;
+    match stop {
+        Some(DeliveryStop::Superseded) if permission_requested => UnsentPrompt::PermissionRequested,
         Some(DeliveryStop::Superseded) => {
             UnsentPrompt::InputUnavailable(handover_refusal(InputUnavailable::UnknownInput))
         }
@@ -527,7 +533,7 @@ pub(crate) fn submit_prompt(
             || "The prompt was not staged".to_string(),
             |stop| stop.to_string(),
         )),
-    })
+    }
 }
 
 /// Reject a handover that carries nothing. Split from [`handover_to_agent`]

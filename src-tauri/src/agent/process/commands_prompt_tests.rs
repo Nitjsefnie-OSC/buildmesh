@@ -1,5 +1,6 @@
 use super::super::tests::{capture_writes, node_row, wait_on};
 use super::*;
+use crate::agent::prompt_delivery::DeliveryStop;
 use crate::agent::session_lifecycle::testing::RecordingSink;
 use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;
@@ -155,4 +156,52 @@ fn a_refused_prompt_names_its_reason_and_writes_nothing() {
         waiting_on(node_id),
         Some(LifecycleKind::PermissionRequested)
     );
+}
+
+#[test]
+fn every_reason_for_typing_nothing_keeps_its_own_refusal() {
+    let failed = |reason: &str| UnsentPrompt::Failed(reason.to_string());
+    let still_typing = "The node's terminal is still receiving a key. Send again in a moment";
+    for (stop, permission_requested, expected) in [
+        (
+            Some(DeliveryStop::Superseded),
+            true,
+            UnsentPrompt::PermissionRequested,
+        ),
+        (
+            Some(DeliveryStop::Superseded),
+            false,
+            UnsentPrompt::InputUnavailable(still_typing),
+        ),
+        (
+            Some(DeliveryStop::TransportFailure(
+                InputWriteError::Backpressured,
+            )),
+            false,
+            UnsentPrompt::Backpressured,
+        ),
+        (
+            Some(DeliveryStop::TransportFailure(InputWriteError::Closed)),
+            false,
+            failed("Agent not running"),
+        ),
+        (
+            Some(DeliveryStop::ProcessExited),
+            false,
+            failed("Agent not running"),
+        ),
+        (
+            Some(DeliveryStop::Unverified("database is locked".to_string())),
+            false,
+            failed("database is locked"),
+        ),
+        (None, false, failed("The prompt was not staged")),
+    ] {
+        let case = format!("{stop:?}, permission requested: {permission_requested}");
+        assert_eq!(
+            unsent_prompt(stop, permission_requested),
+            expected,
+            "{case}"
+        );
+    }
 }
