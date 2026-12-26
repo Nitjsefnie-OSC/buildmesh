@@ -577,6 +577,10 @@ where
 mod person_tests;
 
 #[cfg(test)]
+#[path = "drive_waiting_tests.rs"]
+mod waiting_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;

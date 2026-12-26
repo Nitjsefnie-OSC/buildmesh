@@ -305,3 +305,7 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
 #[cfg(test)]
 #[path = "coordinator_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "coordinator_drive_tests.rs"]
+mod drive_tests;

@@ -831,3 +831,29 @@ fn session_status_serde_json_snake_case() {
     let json = serde_json::to_string(&SessionStatus::Running).unwrap();
     assert_eq!(json, "\"running\"");
 }
+
+#[test]
+fn a_node_waits_on_its_current_kind_only_while_it_awaits_input() {
+    use crate::agent::session_lifecycle::{
+        HookSignalDetail, LifecycleChangedPayload, LifecycleKind,
+    };
+    let mut node = AgentNode {
+        status: SessionStatus::AwaitingInput,
+        lifecycle: Some(LifecycleChangedPayload::new(
+            1,
+            LifecycleKind::PermissionRequested,
+            SessionStatus::AwaitingInput,
+            &HookSignalDetail::default(),
+            "agent is waiting for input",
+        )),
+        ..Default::default()
+    };
+    assert_eq!(node.waiting_on(), Some(LifecycleKind::PermissionRequested));
+
+    node.status = SessionStatus::Running;
+    assert_eq!(node.waiting_on(), None);
+
+    node.status = SessionStatus::AwaitingInput;
+    node.lifecycle = None;
+    assert_eq!(node.waiting_on(), None);
+}
