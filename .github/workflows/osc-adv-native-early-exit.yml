@@ -390,6 +390,8 @@ jobs:
           evidence.claudeNode = node;
           check('Claude node status', node.status, 'error');
           check('lifecycle snapshot status', node.lifecycle?.status, 'error');
+          check('lifecycle message is that of an early exit', node.lifecycle?.message,
+            'Agent exited immediately after it started. Its terminal output may say why.');
           check('stored session id is a non-empty string', typeof node.cli_session_id === 'string' && node.cli_session_id !== '', true);
           if (sessionId !== undefined) check('stored session id is unchanged', node.cli_session_id, sessionId);
           check('lifecycle.new_conversation_failed', recordedFailure(node), expected.newConversationFailed);
@@ -571,13 +573,33 @@ jobs:
         process.exit(failures.length > 0 || evidence.error ? 1 : 0);
         DRIVER
 
+    # The runner's user is an administrator, so the app runs elevated, and WebView2 then
+    # ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, which is all that run-dev's -CdpPort sets.
+    # The machine-wide policy value still counts, but only while that variable is unset.
+    # https://learn.microsoft.com/microsoft-edge/webview2/concepts/security
+    - name: Open the DevTools port through the machine-wide WebView2 policy
+      shell: pwsh
+      run: |
+        $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name 'buildmesh-dev.exe' -PropertyType String -Value '--remote-debugging-port=9223' -Force | Out-Null
+        Get-ItemProperty -Path $key | Format-List
+
     - name: Build the app and start it for the first time
       id: first_start
       shell: pwsh
       run: |
-        ./scripts/run-dev.ps1 -Detach -CdpPort 9223 -TestBridge -ReadinessTimeoutSeconds 120 |
+        ./scripts/run-dev.ps1 -Detach -TestBridge -ReadinessTimeoutSeconds 120 |
           Tee-Object -FilePath (Join-Path $env:EVIDENCE 'run-dev-first-start.log')
         exit $LASTEXITCODE
+
+    - name: Record how WebView2 was started
+      shell: pwsh
+      run: |
+        Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" |
+          ForEach-Object { "$($_.ProcessId) parent $($_.ParentProcessId): $($_.CommandLine)" } |
+          Out-File -FilePath (Join-Path $env:EVIDENCE 'webview2-processes.log') -Encoding utf8
+        Get-NetTCPConnection -State Listen -LocalPort 9223 -ErrorAction SilentlyContinue | Format-List
 
     - name: Check the failed first launch
       timeout-minutes: 12
@@ -592,7 +614,7 @@ jobs:
       run: |
         $first = (Get-Content .tmp/dev-instance.json -Raw | ConvertFrom-Json).pid
         if (-not (Get-Process -Id $first -ErrorAction SilentlyContinue)) { throw "The first instance (PID $first) was gone before the restart" }
-        ./scripts/run-dev.ps1 -Detach -CdpPort 9223 -TestBridge -SkipBuild -ReadinessTimeoutSeconds 120 |
+        ./scripts/run-dev.ps1 -Detach -TestBridge -SkipBuild -ReadinessTimeoutSeconds 120 |
           Tee-Object -FilePath (Join-Path $env:EVIDENCE 'run-dev-restart.log')
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $second = (Get-Content .tmp/dev-instance.json -Raw | ConvertFrom-Json).pid
