@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { CloneActivityEntry } from '../../src/components/Mesh/CloneActivityEntry';
 import { CloneProgressModal } from '../../src/components/Mesh/CloneProgressModal';
+import { TOAST_TTL_MS } from '../../src/lib/toastUtils';
 import { useCloneActivityStore } from '../../src/stores/cloneActivityStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { DEFAULT_MESH_CREATE_SETTINGS } from '../../src/lib/meshCreateSettings';
@@ -262,6 +263,52 @@ describe('clone activity entry and progress surface', () => {
 
     expect(screen.queryByTestId('clone-activity-entry')).toBeNull();
     expect(useCloneActivityStore.getState().operations).toHaveLength(0);
+  });
+
+  it('expires a successful entry on its own, but not while a dialog shows it', async () => {
+    vi.useFakeTimers();
+    try {
+      mockInvoke.mockResolvedValueOnce(CLONED_MESH);
+      const { id } = useCloneActivityStore.getState().startClone(TARGET).operation;
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(useCloneActivityStore.getState().operations[0].status).toBe('succeeded');
+      render(<ActivityHarness />);
+
+      act(() => useCloneActivityStore.getState().claimOperation(id));
+      await act(() => vi.advanceTimersByTimeAsync(TOAST_TTL_MS * 2));
+      expect(screen.getByTestId('clone-activity-entry')).toBeTruthy();
+
+      act(() => useCloneActivityStore.getState().releaseOperation(id));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.queryByTestId('clone-activity-entry')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a successful entry for the toast lifetime and a failed one indefinitely', async () => {
+    vi.useFakeTimers();
+    try {
+      mockInvoke.mockResolvedValueOnce(CLONED_MESH);
+      useCloneActivityStore.getState().startClone(TARGET);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      mockInvoke.mockRejectedValueOnce('boom');
+      useCloneActivityStore
+        .getState()
+        .startClone({ ...TARGET, repo: 'alondero/other', destination: 'D:\\repos\\other' });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      render(<ActivityHarness />);
+
+      await act(() => vi.advanceTimersByTimeAsync(TOAST_TTL_MS - 1));
+      expect(screen.getAllByTestId('clone-activity-entry')).toHaveLength(2);
+
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      const entries = screen.getAllByTestId('clone-activity-entry');
+      expect(entries).toHaveLength(1);
+      expect(entries[0].textContent).toContain('alondero/other');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives every running clone its own entry and its own route to progress', async () => {
