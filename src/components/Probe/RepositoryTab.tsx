@@ -105,9 +105,9 @@ function describeRisk(check: WorktreeDeleteCheck): string | null {
   return risks.length > 0 ? risks.join(' and ') : null;
 }
 
-const isUndeletableWorktree = (w: WorktreeInfo) => w.is_active || w.is_pool;
+const isUndeletableWorktree = (w: WorktreeInfo) => w.is_active || w.is_pool || w.is_main;
 
-const isRecommendedWorktree = (w: WorktreeInfo) => !w.is_active && w.is_stale;
+const isRecommendedWorktree = (w: WorktreeInfo) => !isUndeletableWorktree(w) && w.is_stale;
 
 /**
  * The Probe loader for this destination.
@@ -799,12 +799,6 @@ interface SelectableRowProps {
   rowKey: string;
   /** Hover tooltip on the row (e.g. "Active — cannot delete"). */
   title?: string;
-  /** Whether the checkbox is disabled AND the row is dimmed. The two
-   *  always co-vary — a disabled checkbox is useless if the row still
-   *  looks interactive, and an undeletable-but-bright row confuses the
-   *  user about what's lockable. Branch rows: disabled when active or
-   *  checked out as a worktree head; worktree rows: disabled when
-   *  active or pool-managed. */
   disabled: boolean;
   /** Whether the row is currently checked in the parent's selection set. */
   selected: boolean;
@@ -1040,7 +1034,9 @@ function RepoBlock({ repo, selected, changedWorktrees, onToggle, onPruneRemote, 
                   selected={selected.has(key)}
                   onToggle={onToggle}
                   title={
-                    w.is_active
+                    w.is_main
+                      ? 'Main checkout — cannot delete'
+                      : w.is_active
                       ? 'Active — cannot delete'
                       : w.is_pool
                       ? 'Pre-spawn Pool — managed automatically'

@@ -614,6 +614,51 @@ fn linked_worktree_enumerated_and_active_flag() {
 }
 
 #[test]
+fn only_the_main_checkout_is_main() {
+    let dir = TempDir::new();
+    let repo = init_repo(dir.path());
+    branch_from_head(&repo, "wt-branch");
+
+    let wt_dir = TempDir::new();
+    repo.worktree(
+        "wt1",
+        wt_dir.path(),
+        Some(
+            git2::WorktreeAddOptions::new()
+                .reference(Some(&repo.find_reference("refs/heads/wt-branch").unwrap())),
+        ),
+    )
+    .unwrap();
+
+    let info = collect_prune_info(&dir.path_str(), &[], &[], &no_pool_paths).unwrap();
+    let rows: Vec<_> = info
+        .worktrees
+        .iter()
+        .map(|w| (w.branch.as_deref(), w.is_main))
+        .collect();
+    assert_eq!(rows, [(Some("main"), true), (Some("wt-branch"), false)]);
+
+    let info = collect_prune_info(&wt_dir.path_str(), &[], &[], &no_pool_paths).unwrap();
+    assert_eq!(
+        fs::canonicalize(&info.worktrees[0].path).unwrap(),
+        fs::canonicalize(wt_dir.path()).unwrap(),
+        "the first row is the linked worktree the project was opened from"
+    );
+    assert!(info.worktrees.iter().all(|w| !w.is_main));
+}
+
+#[test]
+fn main_checkout_without_a_first_commit_is_main_and_stale() {
+    let dir = TempDir::new();
+    git2::Repository::init(dir.path()).unwrap();
+
+    let info = collect_prune_info(&dir.path_str(), &[], &[], &no_pool_paths).unwrap();
+    assert_eq!(info.worktrees.len(), 1);
+    assert!(info.worktrees[0].is_main);
+    assert!(info.worktrees[0].is_stale);
+}
+
+#[test]
 fn stale_worktree_when_branch_deleted() {
     let dir = TempDir::new();
     let repo = init_repo(dir.path());

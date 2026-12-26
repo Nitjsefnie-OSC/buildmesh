@@ -162,6 +162,7 @@ pub(crate) fn collect_prune_info_within(
             // caller (production: `db::is_warm_pool_path`; tests: `|_| false`)
             // so this function stays DB-free.
             is_pool: is_pool_path(&path),
+            is_main: !repo.is_worktree(),
             branch,
             path,
         });
@@ -188,6 +189,7 @@ pub(crate) fn collect_prune_info_within(
                 is_active: path_is_active(&path, active_paths),
                 is_stale: branch_is_stale(&branch, &local_names),
                 is_pool: is_pool_path(&path),
+                is_main: false,
                 branch,
                 path,
             });

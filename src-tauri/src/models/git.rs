@@ -284,6 +284,7 @@ pub struct WorktreeInfo {
     pub is_active: bool,
     pub is_stale: bool,
     pub is_pool: bool,
+    pub is_main: bool,
 }
 /// A worktree that currently holds the Base Ref's branch checked out,
 /// blocking `git checkout <base>` from the Mesh root. Returned by

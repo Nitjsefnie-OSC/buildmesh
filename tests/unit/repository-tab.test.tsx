@@ -105,6 +105,7 @@ const PRUNE_INFO = [
         is_active: true,
         is_stale: false,
         is_pool: false,
+        is_main: true,
       },
       {
         path: '/repos/demo/.worktrees/orphan',
@@ -112,6 +113,7 @@ const PRUNE_INFO = [
         is_active: false,
         is_stale: true,
         is_pool: false,
+        is_main: false,
       },
     ],
     remote_tracking_branches: ['origin/main'],
@@ -533,7 +535,7 @@ describe('RepositoryTab (issue #1460)', () => {
       ...PRUNE_INFO[0],
       path: `/repos/${name}`,
       local_branches: [main, { ...done, name: 'release' }],
-      worktrees: [{ path: `/repos/${name}/.worktrees/${name}-tree`, branch: null, is_active: false, is_stale: false, is_pool: false }],
+      worktrees: [{ path: `/repos/${name}/.worktrees/${name}-tree`, branch: null, is_active: false, is_stale: false, is_pool: false, is_main: false }],
     });
     mockBackend({ prune: [repository('alpha'), repository('beta')] });
     mockDeleteCheck(({ worktrees }) => Promise.resolve(worktrees.map(({ deleted_branches }) => ({
@@ -1009,6 +1011,7 @@ describe('RepositoryTab cleanup rows (issue #1460)', () => {
               is_active: true,
               is_stale: false,
               is_pool: false,
+              is_main: true,
             },
           ],
           remote_tracking_branches: [],
@@ -1091,6 +1094,7 @@ describe('RepositoryTab cleanup rows (issue #1460)', () => {
               is_active: true,
               is_stale: false,
               is_pool: false,
+              is_main: true,
             },
           ],
           remote_tracking_branches: [],
@@ -1109,6 +1113,39 @@ describe('RepositoryTab cleanup rows (issue #1460)', () => {
     });
     expect(selectRecommended.textContent).toMatch(/\(1\)/);
     expect(selectRecommended.textContent).not.toMatch(/\(2\)/);
+  });
+
+  it.each([
+    ['an idle', false],
+    ['an active', true],
+  ])('locks %s main checkout and leaves an idle linked worktree selectable', async (_state, is_active) => {
+    const [main, linked] = PRUNE_INFO[0].worktrees;
+    mockBackend({
+      prune: [{ ...PRUNE_INFO[0], worktrees: [{ ...main, is_active }, { ...linked, is_stale: false }] }],
+    });
+    openProbeDestination('worktrees');
+
+    const mainCheckbox = await screen.findByRole('checkbox', { name: /^demo/ });
+    expect(mainCheckbox.closest('[title]')?.getAttribute('title')).toBe('Main checkout — cannot delete');
+    expect(mainCheckbox).toHaveProperty('disabled', true);
+    expect(screen.getByRole('checkbox', { name: /^orphan/ })).toHaveProperty('disabled', false);
+    await waitFor(() => expect(labelReads()).toEqual([['get_changed_worktrees', { worktreePaths: [linked.path] }]]));
+  });
+
+  it('"Select recommended" picks a stale linked worktree but not a stale main checkout', async () => {
+    const user = userEvent.setup();
+    const [main, linked] = PRUNE_INFO[0].worktrees;
+    mockBackend({
+      prune: [{ ...PRUNE_INFO[0], local_branches: [], worktrees: [{ ...main, is_active: false, is_stale: true }, linked] }],
+    });
+    openProbeDestination('worktrees');
+
+    const mainCheckbox = await screen.findByRole('checkbox', { name: /^demo/ });
+    const selectRecommended = screen.getByRole('button', { name: /Select recommended/ });
+    expect(selectRecommended.textContent).toBe('Select recommended (1)');
+    await user.click(selectRecommended);
+    expect(screen.getByRole('checkbox', { name: /^orphan/ })).toHaveProperty('checked', true);
+    expect(mainCheckbox).toHaveProperty('checked', false);
   });
 });
 
@@ -1183,6 +1220,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
               is_active: true,
               is_stale: false,
               is_pool: false,
+              is_main: true,
             },
             {
               // The orphan — node deleted but dir survives. Not active
@@ -1192,6 +1230,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
               is_active: false,
               is_stale: false,
               is_pool: false,
+              is_main: false,
             },
           ],
           remote_tracking_branches: [],
@@ -1240,13 +1279,16 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
     );
   });
 
-  it('suggests deleting the branch afterwards only where the worktree can be deleted here', async () => {
+  it.each([
+    ['the main checkout', true],
+    ['a linked worktree', false],
+  ])('in a project opened at %s, suggests deleting the branch afterwards only where the worktree can be deleted here', async (_folder, is_main) => {
     const [, done] = PRUNE_INFO[0].local_branches;
     const pathOf = (name: string) => `/repos/demo/.worktrees/${name}`;
     const branch = (name: string, flags: { is_head?: boolean; is_active?: boolean } = {}) =>
       ({ ...done, name, checked_out_in_worktree: pathOf(name), ...flags });
-    const worktree = (name: string, flags: { is_active?: boolean; is_pool?: boolean } = {}) =>
-      ({ path: pathOf(name), branch: name, is_active: false, is_stale: false, is_pool: false, ...flags });
+    const worktree = (name: string, flags: { is_active?: boolean; is_pool?: boolean; is_main?: boolean } = {}) =>
+      ({ path: pathOf(name), branch: name, is_active: false, is_stale: false, is_pool: false, is_main: false, ...flags });
     mockBackend({
       prune: [{
         ...PRUNE_INFO[0],
@@ -1254,7 +1296,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
           branch('root', { is_head: true }), branch('live', { is_active: true }), branch('agent'), branch('pooled'), branch('kept'),
         ],
         worktrees: [
-          worktree('root'), worktree('live'), worktree('agent', { is_active: true }), worktree('pooled', { is_pool: true }), worktree('kept'),
+          worktree('root', { is_main }), worktree('live'), worktree('agent', { is_active: true }), worktree('pooled', { is_pool: true }), worktree('kept'),
         ],
       }],
     });
@@ -1330,6 +1372,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
               is_active: true,
               is_stale: false,
               is_pool: false,
+              is_main: true,
             },
             {
               path: '/repos/demo/.claude/worktrees/hefty-slick-ocean',
@@ -1337,6 +1380,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
               is_active: false,
               is_stale: false,
               is_pool: false,
+              is_main: false,
             },
           ],
           remote_tracking_branches: [],
@@ -1358,7 +1402,7 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
 describe('RepositoryTab uncommitted-changes label', () => {
   const LABEL = 'uncommitted changes';
   const worktree = (name: string, flags: { is_active?: boolean; is_pool?: boolean } = {}) => ({
-    path: `/repos/demo/.worktrees/${name}`, branch: null, is_active: false, is_stale: false, is_pool: false, ...flags,
+    path: `/repos/demo/.worktrees/${name}`, branch: null, is_active: false, is_stale: false, is_pool: false, is_main: false, ...flags,
   });
   const pruneWith = (worktrees: ReturnType<typeof worktree>[]) => [{ ...PRUNE_INFO[0], worktrees }];
   const changedOnly = (...names: string[]) => (paths: string[]) =>

@@ -1794,7 +1794,9 @@ saved into the newly selected one.
   healthy project says so explicitly rather than showing nothing.
 - **Branches and worktrees** lists local branches and worktrees per
   repository, selects the merged/orphaned/clean ones for you, and prunes
-  remote-tracking references. A worktree that you can select and that holds
+  remote-tracking references. The main checkout cannot be selected, nor can
+  a worktree that an agent or the pre-spawn pool uses. A worktree that
+  you can select and that holds
   uncommitted changes is labelled **uncommitted changes**. A worktree whose
   branch is gone, or that cannot be read, has no label. The label is read when
   the list loads, so refresh the list to update it. Deleting asks for
