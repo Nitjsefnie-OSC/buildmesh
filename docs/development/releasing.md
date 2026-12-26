@@ -547,6 +547,8 @@ gh api "repos/alondero/buildmesh/actions/caches?per_page=100"
 
 The weekly `Weekly package smoke` targets are deliberately *not* cached: a
 one-off check does not justify three persistent target caches.
+No macOS job keeps a target cache, the release leg included: rust-cache's own
+documentation lists macOS target directories as a source of corrupted caches.
 
 `Rust macOS lint (Linux)` keeps its own dependency entry (`shared-key:
 macos-rust-lint`), because its artifacts are check metadata for another target.
