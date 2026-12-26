@@ -675,9 +675,9 @@ errors and the update an open desktop tab receives are described in
   phone but not started from it.
 - **Saving** goes through `PromptEditorDialog`, also used by Capture's **Save as
   prompt**. The view model holds the outcome, so a failure appears in the dialog
-  with the text even if the activity was recreated meanwhile. A second attempt
-  at a new prompt first looks for it in the library, so a save whose answer was
-  lost is not repeated.
+  with the text even if the activity was recreated meanwhile. When a new
+  prompt's save gets no clear answer, a retry of the same text first looks for it
+  in the library, so it is not saved twice. A refusal or changed text posts again.
 - **An older desktop** answers the write routes with its web page and status
   200. `promptWrite` reads that as "requires an updated desktop app".
 

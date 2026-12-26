@@ -367,16 +367,18 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun savePromptEdit(edit: PromptEdit, name: String, body: String, retry: Boolean) {
         promptSave = null
         action { client ->
+            var sent = false
             promptSave = try {
                 val landed = if (retry && edit.id == null) {
                     loadSavedPrompts(client).lastOrNull { it.name == name.trim() && it.body == body.trim() }
                 } else null
-                PromptSaveResult(edit.token, saved = landed ?: savePrompt(client, edit.id, name, body))
+                PromptSaveResult(edit.token, saved = landed ?: run { sent = true; savePrompt(client, edit.id, name, body) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e is ApiException && e.sessionRejected) throw e
-                PromptSaveResult(edit.token, error = friendlyError(e))
+                val refused = sent && !e.isNetworkFailure && !(e is ApiException && e.status >= 500)
+                PromptSaveResult(edit.token, error = friendlyError(e), refused = refused)
             }
             if (promptSave?.saved != null) notice("Prompt saved")
         }

@@ -219,6 +219,31 @@ class PromptLibraryScreenTest {
         }
     }
 
+    private fun savesTwice(first: MockResponse, title: String, titleOnRetry: String) {
+        var attempts = 0
+        withLibrary({
+            if (++attempts == 1) first
+            else MockResponse().setBody("""{"id":"prompt-new","name":"$review","body":"Review the current changes and report issues."}""")
+        }) { vm, writes ->
+            compose.onNodeWithText("New prompt").performClick()
+            compose.onNodeWithText("Title").performTextInput(title)
+            compose.onNodeWithText("Prompt").performTextInput("Review the current changes and report issues.")
+            compose.onNodeWithText("Save prompt").performClick()
+            compose.waitUntil(10000) { writes.size == 1 && !vm.state.value.busy }
+            if (titleOnRetry != title) compose.onNode(hasSetTextAction() and hasText(title)).performTextReplacement(titleOnRetry)
+            compose.onNodeWithText("Save prompt").performClick()
+            compose.waitUntil(10000) { vm.state.value.notice == "Prompt saved" }
+            assertEquals(2, writes.size)
+            assertEquals(review, writes.last().json().text("name"))
+        }
+    }
+
+    @Test fun aRetryAfterARefusalSavesEvenWhenTheSamePromptExists() =
+        savesTwice(MockResponse().setResponseCode(400).setBody("""{"error":"The desktop refused"}"""), review, review)
+
+    @Test fun textChangedAfterALostAnswerIsSavedEvenWhenItMatchesAnExistingPrompt() =
+        savesTwice(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST), "Draft", review)
+
     @Test fun editingAsksBeforeDiscardingAndDeletingNeedsConfirmation() {
         withLibrary({ MockResponse().setResponseCode(204) }) { vm, writes ->
             act(review, "Edit saved prompt")

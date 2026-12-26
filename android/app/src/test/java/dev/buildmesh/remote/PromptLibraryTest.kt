@@ -75,6 +75,8 @@ class PromptLibraryTest {
         assertNull(copy.id)
         assertEquals("n".repeat(113) + " (copy)", copy.name)
         assertNull(promptProblem(copy.name, copy.body))
+        assertEquals("🚀".repeat(113) + " (copy)", PromptEdit.duplicate(SavedPrompt("id", "🚀".repeat(120), "Body")).name)
+        assertEquals("🚀".repeat(110) + " (copy)", PromptEdit.duplicate(SavedPrompt("id", "🚀".repeat(110), "Body")).name)
     }
 
     @Test fun searchNeedsEveryWordInTheTitleOrText() {

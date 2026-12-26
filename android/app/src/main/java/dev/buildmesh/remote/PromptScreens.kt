@@ -186,10 +186,13 @@ private fun PromptCard(
 fun PromptEditorDialog(edit: PromptEdit, vm: BuildmeshViewModel, busy: Boolean, onClose: () -> Unit, onSaved: (SavedPrompt) -> Unit) {
     var name by rememberSaveable { mutableStateOf(edit.name) }
     var body by rememberSaveable { mutableStateOf(edit.body) }
-    var attempted by rememberSaveable { mutableStateOf(false) }
+    var unsettled by rememberSaveable { mutableStateOf("") }
     val result = vm.promptSave?.takeIf { it.token == edit.token }
     val error = result?.error.orEmpty()
-    LaunchedEffect(result) { result?.saved?.let { vm.clearPromptSave(); onSaved(it) } }
+    LaunchedEffect(result) {
+        if (result?.refused == true) unsettled = ""
+        result?.saved?.let { vm.clearPromptSave(); onSaved(it) }
+    }
     var discarding by rememberSaveable { mutableStateOf(false) }
     val dirty = name != edit.name || body != edit.body
     fun close() { if (busy) return; if (dirty) discarding = true else onClose() }
@@ -222,8 +225,9 @@ fun PromptEditorDialog(edit: PromptEdit, vm: BuildmeshViewModel, busy: Boolean, 
         },
         confirmButton = {
             MeshTextButton(enabled = !busy && name.isNotBlank() && body.isNotBlank() && problem == null, onClick = {
-                val retry = attempted
-                attempted = true
+                val attempt = savePromptBody(edit.id, name, body).toString()
+                val retry = unsettled == attempt
+                unsettled = attempt
                 vm.savePromptEdit(edit, name, body, retry)
             }) { Text(if (busy) "Saving…" else if (edit.id != null) "Save changes" else "Save prompt") }
         },

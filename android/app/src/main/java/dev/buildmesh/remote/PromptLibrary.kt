@@ -11,14 +11,14 @@ const val LAUNCH_PROMPT_MAX_BYTES = 16_000
 
 data class SavedPrompt(val id: String, val name: String, val body: String)
 
-data class PromptSaveResult(val token: String, val saved: SavedPrompt? = null, val error: String = "")
+data class PromptSaveResult(val token: String, val saved: SavedPrompt? = null, val error: String = "", val refused: Boolean = false)
 
 data class PromptEdit(val title: String, val id: String?, val name: String, val body: String, val token: String = newOperationKey()) {
     companion object {
         fun new(body: String = "") = PromptEdit("New prompt", null, "", body)
         fun edit(prompt: SavedPrompt) = PromptEdit("Edit saved prompt", prompt.id, prompt.name, prompt.body)
         fun duplicate(prompt: SavedPrompt) =
-            PromptEdit("Duplicate prompt", null, "${prompt.name.take(PROMPT_NAME_MAX_CHARS - 7)} (copy)", prompt.body)
+            PromptEdit("Duplicate prompt", null, "${takeCharacters(prompt.name, PROMPT_NAME_MAX_CHARS - 7)} (copy)", prompt.body)
 
         val Saver = listSaver<PromptEdit?, String?>(
             save = { edit -> edit?.let { listOf(it.title, it.id, it.name, it.body, it.token) }.orEmpty() },
@@ -61,6 +61,9 @@ fun savePromptBody(id: String?, name: String, body: String): JsonObject = buildJ
     put("name", name.trim())
     put("body", body.trim())
 }
+
+private fun takeCharacters(text: String, count: Int): String =
+    if (text.codePointCount(0, text.length) <= count) text else text.substring(0, text.offsetByCodePoints(0, count))
 
 fun promptProblem(name: String, body: String): String? = when {
     name.trim().let { it.codePointCount(0, it.length) } > PROMPT_NAME_MAX_CHARS ->
