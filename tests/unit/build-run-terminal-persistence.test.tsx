@@ -666,6 +666,103 @@ describe('BuildRunTerminalRegistry — persistence across remount (issue: build-
     // But refresh() ran, which is what repaints the accumulated scrollback.
     expect(term.refresh).toHaveBeenCalled();
   });
+
+  describe('when build_run starts no process or answers after a dispose', () => {
+    const NODE = 87;
+    let answers: Array<() => Promise<unknown>>;
+    let unsubscribe: () => void;
+    let defaultInvoke: typeof invoke | undefined;
+    const attachBuild = () =>
+      buildRunTerminalManager.attach(NODE, 'build', true, document.createElement('div'));
+    const instance = () => buildRunTerminalManager.getInstance(NODE, 'build', true);
+    const launches = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'build_run');
+    const watch = (notify: () => void) => { unsubscribe = buildRunTerminalManager.subscribe(notify); };
+    const pendingAnswer = () => {
+      let resolve!: (value: unknown) => void;
+      let reject!: (reason: unknown) => void;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      answers.push(() => promise);
+      return { resolve, reject };
+    };
+
+    beforeEach(() => {
+      answers = [];
+      unsubscribe = () => {};
+      defaultInvoke = vi.mocked(invoke).getMockImplementation();
+      vi.mocked(invoke).mockImplementation((command: string) =>
+        command === 'build_run' ? answers.shift()!() : Promise.resolve({}),
+      );
+    });
+
+    afterEach(() => {
+      unsubscribe();
+      if (defaultInvoke) vi.mocked(invoke).mockImplementation(defaultInvoke);
+    });
+
+    it('is idle again, also for subscribers, when no command is configured', async () => {
+      answers = [() => Promise.resolve(null)];
+      const notified: unknown[] = [];
+      watch(() => notified.push(instance()?.lifecycle));
+
+      const inst = await attachBuild();
+
+      expect(inst?.commandMissing).toBe(true);
+      expect(inst?.lifecycle).toBe('idle');
+      expect(notified).toEqual(['idle']);
+    });
+
+    it('is idle again when the launch is rejected', async () => {
+      answers = [() => Promise.reject('Spawn the agent first')];
+
+      const inst = await attachBuild();
+
+      expect(inst?.lifecycle).toBe('idle');
+    });
+
+    it('tells no subscriber about a missing command after a dispose', async () => {
+      const launch = pendingAnswer();
+      const attached = attachBuild();
+      await waitFor(() => expect(launches()).toHaveLength(1));
+      const inst = instance()!;
+      const disposed = buildRunTerminalManager.dispose(NODE, 'build', true);
+      const notify = vi.fn();
+      watch(notify);
+
+      launch.resolve(null);
+      await Promise.all([attached, disposed]);
+
+      expect(notify).not.toHaveBeenCalled();
+      expect(inst.commandMissing).toBe(false);
+    });
+
+    it.each([
+      ['rejection', (launch: ReturnType<typeof pendingAnswer>) => launch.reject('Spawn the agent first'), 0],
+      ['started process', (launch: ReturnType<typeof pendingAnswer>) => launch.resolve(7), 1],
+    ])('tells no subscriber about a %s after a relaunch was disposed', async (_name, settle, closed) => {
+      answers = [() => Promise.resolve(null)];
+      const inst = (await attachBuild())!;
+      expect(inst.commandMissing).toBe(true);
+      const launch = pendingAnswer();
+      const relaunched = buildRunTerminalManager.relaunch(NODE, 'build', true);
+      await waitFor(() => expect(launches()).toHaveLength(2));
+      const disposed = buildRunTerminalManager.dispose(NODE, 'build', true);
+      const notify = vi.fn();
+      watch(notify);
+      let lifecycle = inst.lifecycle;
+      const later: string[] = [];
+      Object.defineProperty(inst, 'lifecycle', {
+        get: () => lifecycle,
+        set: (next: typeof lifecycle) => { lifecycle = next; later.push(next); },
+      });
+
+      settle(launch);
+      await Promise.all([relaunched, disposed]);
+
+      expect(later).not.toContain('idle');
+      expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'close_build_run')).toHaveLength(closed);
+      expect(notify).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('BuildRunTerminal component — survival of the user-reported bug', () => {
