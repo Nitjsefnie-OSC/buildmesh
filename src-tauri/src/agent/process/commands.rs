@@ -270,7 +270,6 @@ pub(super) enum InterruptProbe {
     Recorded,
     /// Not recorded yet; look again.
     NotYet,
-    /// The node left the observed `Running` revision by another path.
     Moved,
 }
 
@@ -292,11 +291,57 @@ pub(super) fn await_interrupt_record(
     false
 }
 
-/// An interrupt key reached a node. Claude Code ends an interrupted turn
-/// without any hook, so after the harness has had time to record the
-/// interruption, a node still `Running` whose transcript shows it is settled
-/// back to `Ready`. Anything else — no transcript evidence, a newer
-/// observation, a harness that reports interrupts natively — leaves it alone.
+#[derive(Debug, PartialEq, Eq)]
+struct InterruptibleTurn {
+    status: crate::models::SessionStatus,
+    revision: String,
+}
+
+fn interruptible_turn(session_id: i64) -> Option<(InterruptibleTurn, crate::models::AgentNode)> {
+    use crate::agent::session_lifecycle::LifecycleKind;
+    use crate::models::SessionStatus;
+    let (status, revision) = db::agent_node::agent_status_revision(session_id).ok()?;
+    let node = db::get_agent_node_by_id(session_id).ok()?;
+    let interruptible = match status {
+        SessionStatus::Running => true,
+        SessionStatus::AwaitingInput => {
+            node.waiting_on() == Some(LifecycleKind::PermissionRequested)
+        }
+        _ => false,
+    };
+    interruptible.then_some((InterruptibleTurn { status, revision }, node))
+}
+
+fn probe_interrupt(
+    session_id: i64,
+    observed: &InterruptibleTurn,
+    recorded: impl FnOnce(&crate::models::AgentNode) -> bool,
+) -> InterruptProbe {
+    match interruptible_turn(session_id) {
+        Some((current, node)) if current == *observed => {
+            if recorded(&node) {
+                InterruptProbe::Recorded
+            } else {
+                InterruptProbe::NotYet
+            }
+        }
+        _ => InterruptProbe::Moved,
+    }
+}
+
+fn settle_interrupt(
+    sink: &dyn crate::agent::session_lifecycle::SessionLifecycleSink,
+    session_id: i64,
+    observed: &InterruptibleTurn,
+) -> Result<bool, String> {
+    use crate::agent::session_lifecycle as lifecycle;
+    if observed.status == crate::models::SessionStatus::AwaitingInput {
+        lifecycle::on_permission_dismissed(sink, session_id, &observed.revision)
+    } else {
+        lifecycle::on_turn_interrupted(sink, session_id, &observed.revision)
+    }
+}
+
 pub(crate) fn watch_for_interrupt(session_id: i64, data: &[u8]) {
     if !is_interrupt_key(data) {
         return;
@@ -304,41 +349,28 @@ pub(crate) fn watch_for_interrupt(session_id: i64, data: &[u8]) {
     let pressed_at = std::time::SystemTime::now();
     std::thread::spawn(move || {
         use crate::agent::session_lifecycle as lifecycle;
-        let Ok((crate::models::SessionStatus::Running, observed)) =
-            db::agent_node::agent_status_revision(session_id)
-        else {
+        let Some((observed, _)) = interruptible_turn(session_id) else {
             return;
         };
         let recorded = await_interrupt_record(
             lifecycle::INTERRUPT_ATTEMPTS,
             lifecycle::INTERRUPT_POLL,
             || {
-                match db::agent_node::agent_status_revision(session_id) {
-                    Ok((crate::models::SessionStatus::Running, current)) if current == observed => {
-                    }
-                    _ => return InterruptProbe::Moved,
-                }
-                match db::get_agent_node_by_id(session_id) {
-                    Ok(node)
-                        if crate::coordinator::enrichment::interrupted_turn(&node, pressed_at) =>
-                    {
-                        InterruptProbe::Recorded
-                    }
-                    Ok(_) => InterruptProbe::NotYet,
-                    Err(_) => InterruptProbe::Moved,
-                }
+                probe_interrupt(session_id, &observed, |node| {
+                    crate::coordinator::enrichment::interrupted_turn(node, pressed_at)
+                })
             },
         );
         if !recorded {
             return;
         }
         let settled = match crate::http::state::app_handle() {
-            Some(app) => lifecycle::on_turn_interrupted(
+            Some(app) => settle_interrupt(
                 &lifecycle::AppSessionLifecycleSink { app },
                 session_id,
                 &observed,
             ),
-            None => lifecycle::on_turn_interrupted(&lifecycle::DbOnlySink, session_id, &observed),
+            None => settle_interrupt(&lifecycle::DbOnlySink, session_id, &observed),
         };
         match settled {
             Ok(true) => tracing::info!(

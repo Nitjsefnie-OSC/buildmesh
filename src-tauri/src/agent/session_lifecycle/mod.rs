@@ -1191,6 +1191,39 @@ pub fn on_turn_interrupted(
     node_id: i64,
     observed_changed_at: &str,
 ) -> Result<bool, String> {
+    let Some(payload) =
+        commit_interruption(sink, node_id, SessionStatus::Running, observed_changed_at)?
+    else {
+        return Ok(false);
+    };
+    sink.emit_lifecycle_changed(payload);
+    Ok(true)
+}
+
+pub(crate) fn on_permission_dismissed(
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    observed_changed_at: &str,
+) -> Result<bool, String> {
+    let Some(payload) = commit_interruption(
+        sink,
+        node_id,
+        SessionStatus::AwaitingInput,
+        observed_changed_at,
+    )?
+    else {
+        return Ok(false);
+    };
+    emit_settled_signal(sink, payload);
+    Ok(true)
+}
+
+fn commit_interruption(
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    expected_status: SessionStatus,
+    observed_changed_at: &str,
+) -> Result<Option<LifecycleChangedPayload>, String> {
     let mut payload = LifecycleChangedPayload::new(
         node_id,
         LifecycleKind::TurnCompleted,
@@ -1198,15 +1231,9 @@ pub fn on_turn_interrupted(
         &HookSignalDetail::default(),
         "turn interrupted by the user",
     );
-    if !sink.commit_lifecycle_if_current(
-        &mut payload,
-        SessionStatus::Running,
-        observed_changed_at,
-    )? {
-        return Ok(false);
-    }
-    sink.emit_lifecycle_changed(payload);
-    Ok(true)
+    let committed =
+        sink.commit_lifecycle_if_current(&mut payload, expected_status, observed_changed_at)?;
+    Ok(committed.then_some(payload))
 }
 
 /// The user submitted a prompt (Enter outside a bracketed paste). The single

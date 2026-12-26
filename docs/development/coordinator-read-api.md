@@ -335,6 +335,10 @@ The refusal relies on what the harness has reported to Buildmesh:
   later status change has replaced.
 - An answer given with a key other than Enter is noticed at the harness's next
   report at the earliest, so the node can stay refused after the dialog has gone.
+  Dismissing the dialog with Esc is the exception: the node becomes `ready` when
+  the harness's transcript records the interruption within about ten seconds, as
+  Claude Code's does. Buildmesh looks for the same record after Ctrl+C, but Claude
+  Code 2.1.358 keeps the dialog open then and records nothing.
 
 ## Field reference
 

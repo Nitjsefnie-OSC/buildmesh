@@ -304,11 +304,12 @@ interrupted by the user", not a failure: Codex `Interrupt`, Grok
 `StopCancelled`, and an OpenCode `session.error` whose forwarded `error` names
 `MessageAbortedError`. `StopFailure` and other OpenCode errors remain degraded
 review checkpoints. Claude Code and MiniMax fire nothing for Esc, so
-`process::watch_for_interrupt` handles a bare Esc or Ctrl+C written to a
-`running` node: every `INTERRUPT_POLL` for up to `INTERRUPT_ATTEMPTS` looks
-(MiniMax recorded an aborted tool three seconds after Esc) it asks the
-harness's transcript reader (`interrupted_turn`), stopping as soon as the node
-leaves that `running` revision. It settles that exact revision to Ready only
+`process::watch_for_interrupt` handles a bare Esc or Ctrl+C written to a node
+that is `running` or waits on a permission request: every `INTERRUPT_POLL` for
+up to `INTERRUPT_ATTEMPTS` looks (MiniMax recorded an aborted tool three seconds
+after Esc) it asks the harness's transcript reader (`interrupted_turn`),
+stopping as soon as the node leaves that status revision. A question or any
+other wait is left alone. It settles that exact revision to Ready only
 if the transcript was written after the key press and its tail records
 the interruption (Claude's `[Request interrupted by user…]` record; MiniMax's
 aborted tool result, or a prompt left unanswered by an abort that rewrote the

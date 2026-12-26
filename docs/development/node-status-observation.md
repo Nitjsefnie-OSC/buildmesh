@@ -154,7 +154,8 @@ side by side found the following, each now fixed:
   `session.error` naming `MessageAbortedError`. The latter three were shown as
   needing attention with degraded health, which also armed the output autoclear
   so the next redraw flipped an idle node to Running. A cancel is now Ready.
-  For the hookless harnesses, an Esc or Ctrl+C keystroke to a Running node
+  For the hookless harnesses, an Esc or Ctrl+C keystroke to a node that is
+  Running or waits on a permission request
   re-reads the transcript for up to ten seconds; Ready is published only when
   the harness wrote its transcript after the key press and the tail records the
   interruption (`TranscriptAdapter::interrupted_turn`).
