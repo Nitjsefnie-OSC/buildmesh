@@ -819,6 +819,51 @@ fn resolve_command_unconfigured_is_none() {
     );
 }
 
+#[test]
+fn a_launch_without_a_command_is_reported_as_missing_until_one_is_saved() {
+    let _db = crate::db::test_support::isolated();
+    let mesh = db::create_mesh("unconfigured", "C:/unconfigured-build-run").unwrap();
+    let node = db::create_agent_node(db::NewAgentNode {
+        mesh_id: mesh.id,
+        name: "unconfigured",
+        path: &mesh.path,
+        branch: "main",
+        env: crate::models::EnvType::Windows,
+        provider: "anthropic",
+        worktree_name: None,
+        source_issue: None,
+        source_pr: None,
+        source_pr_pinned_sha: None,
+        use_worktree: false,
+        head_repo_owner: None,
+        head_repo_clone_url: None,
+        worktree_path: None,
+        spawn_configuration: None,
+    })
+    .unwrap();
+    let command = |mode| {
+        resolve_build_run_launch(node.id, mode).map(|launch| launch.map(|launch| launch.command))
+    };
+
+    assert_eq!(command(BuildRunMode::Build), Ok(None));
+    assert_eq!(command(BuildRunMode::Run), Ok(None));
+    assert_eq!(command(BuildRunMode::Terminal), Ok(Some(String::new())));
+
+    db::mesh_properties::set_mesh_column(mesh.id, "build_command", "npm run build").unwrap();
+    assert_eq!(
+        command(BuildRunMode::Build),
+        Ok(Some("npm run build".to_string()))
+    );
+    assert_eq!(command(BuildRunMode::Run), Ok(None));
+
+    db::mesh_properties::set_mesh_column(mesh.id, "root_build_command", "npm run build:root")
+        .unwrap();
+    assert_eq!(
+        command(BuildRunMode::Build),
+        Ok(Some("npm run build:root".to_string()))
+    );
+}
+
 /// Terminal mode needs no command in either context — always `Some("")`.
 #[test]
 fn resolve_command_terminal_is_empty_in_both_contexts() {
