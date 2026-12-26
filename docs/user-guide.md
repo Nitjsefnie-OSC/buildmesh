@@ -1780,14 +1780,18 @@ saved into the newly selected one.
   healthy project says so explicitly rather than showing nothing.
 - **Branches and worktrees** lists local branches and worktrees per
   repository, selects the merged/orphaned/clean ones for you, and prunes
-  remote-tracking references. Deleting asks for confirmation first, naming how
-  many branches and worktrees it will remove and which of those worktrees hold
-  uncommitted changes or commits on no remaining branch. A branch you delete in
-  the same step does not count as remaining. If a selected worktree cannot be
-  read, nothing is deleted and the message names it; deselect it to delete the
-  rest. A worktree whose branch or folder is already gone can still be deleted,
-  and the confirmation says what could not be checked. Deleting a worktree keeps
-  its branch, which you can delete from the same list afterwards.
+  remote-tracking references. A worktree that you can select and that holds
+  uncommitted changes is labelled **uncommitted changes**. A worktree whose
+  branch is gone, or that cannot be read, has no label. The label is read when
+  the list loads, so refresh the list to update it. Deleting asks for
+  confirmation first, naming how many branches and worktrees it will remove and
+  which of those worktrees hold uncommitted changes or commits on no remaining
+  branch. A branch you delete in the same step does not count as remaining. If
+  a selected worktree cannot be read, nothing is deleted and the message names
+  it; deselect it to delete the rest. A worktree whose branch or folder is
+  already gone can still be deleted, and the confirmation says what could not
+  be checked. Deleting a worktree keeps its branch, which you can delete from
+  the same list afterwards.
 
 Both views act on the project root, never on a focused node's worktree.
 

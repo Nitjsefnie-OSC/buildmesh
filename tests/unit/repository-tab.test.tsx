@@ -119,6 +119,10 @@ const PRUNE_INFO = [
   },
 ];
 
+const inspected = (has_uncommitted: boolean) => ({
+  state: 'inspected', has_uncommitted, has_unpushed: false, is_detached: false,
+});
+
 const DRIFTED_HEALTH: Record<string, unknown> = {
   base_ref: 'origin/main',
   local_base_branch: 'main',
@@ -199,11 +203,11 @@ function mockBackend(
         });
       }
       case 'get_git_prune_info':
-        return Promise.resolve(prune);
+        return Promise.resolve(structuredClone(prune));
       case 'delete_branches':
         return Promise.resolve();
       case 'get_worktree_delete_checks':
-        return Promise.resolve([{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
+        return Promise.resolve((args as { worktreePaths: string[] }).worktreePaths.map(() => inspected(false)));
       case 'delete_worktrees':
         return Promise.resolve();
       case 'prune_remote_tracking':
@@ -261,7 +265,20 @@ function overrideCommand(command: string, answer: () => Promise<unknown>) {
   vi.mocked(invoke).mockImplementation((cmd, args) => (cmd === command ? answer() : backend(cmd, args)));
 }
 
-const mockDeleteCheck = (answer: () => Promise<unknown>) => overrideCommand('get_worktree_delete_checks', answer);
+function mockWorktreeChecks(isLabelRead: boolean, answer: (worktreePaths: string[]) => Promise<unknown>) {
+  const backend = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((cmd, args) => {
+    if (cmd !== 'get_worktree_delete_checks') return backend(cmd, args);
+    const { worktreePaths, deletedBranches } = args as { worktreePaths: string[]; deletedBranches: string[] };
+    return (deletedBranches.length === 0) === isLabelRead ? answer(worktreePaths) : backend(cmd, args);
+  });
+}
+
+const mockDeleteCheck = (answer: () => Promise<unknown>) => mockWorktreeChecks(false, answer);
+const mockLabelRead = (answer: (worktreePaths: string[]) => Promise<unknown>) => mockWorktreeChecks(true, answer);
+const labelReads = () => vi.mocked(invoke).mock.calls.filter(([cmd, args]) =>
+  cmd === 'get_worktree_delete_checks'
+  && (args as { deletedBranches: string[] }).deletedBranches.length === 0);
 
 beforeEach(() => {
   useMeshStore.setState({
@@ -465,6 +482,7 @@ describe('RepositoryTab (issue #1460)', () => {
     const reads = () =>
       vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'get_git_prune_info').length;
     const initialReads = reads();
+    await waitFor(() => expect(labelReads()).toHaveLength(1));
 
     vi.useFakeTimers();
     try {
@@ -473,6 +491,7 @@ describe('RepositoryTab (issue #1460)', () => {
         await vi.advanceTimersByTimeAsync(10_000);
       });
       expect(reads()).toBe(initialReads);
+      expect(labelReads()).toHaveLength(1);
       const selectRecommended = screen.getByRole('button', {
         name: /Select recommended/i,
       }) as HTMLButtonElement;
@@ -496,9 +515,7 @@ describe('RepositoryTab (issue #1460)', () => {
   ])('names the unsaved work a worktree delete would destroy (%#)', async (check, expected) => {
     const user = userEvent.setup();
     mockBackend();
-    const backend = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktree_delete_checks' ? Promise.resolve([check]) : backend(cmd, args));
+    mockDeleteCheck(() => Promise.resolve([check]));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -518,9 +535,7 @@ describe('RepositoryTab (issue #1460)', () => {
   ])('offers no delete when a worktree is %s', async (_name, checks) => {
     const user = userEvent.setup();
     mockBackend();
-    const backend = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktree_delete_checks' ? Promise.resolve(checks) : backend(cmd, args));
+    mockDeleteCheck(() => Promise.resolve(checks));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -535,10 +550,8 @@ describe('RepositoryTab (issue #1460)', () => {
   it('locks the selection while the unsaved-work check runs', async () => {
     const user = userEvent.setup();
     mockBackend();
-    const backend = vi.mocked(invoke).getMockImplementation()!;
-    let answer = (_: unknown) => {};
-    vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktree_delete_checks' ? new Promise((resolve) => { answer = resolve; }) : backend(cmd, args));
+    const check = deferred<unknown>();
+    mockDeleteCheck(() => check.promise);
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -549,13 +562,11 @@ describe('RepositoryTab (issue #1460)', () => {
     expect(screen.getByRole('button', { name: /Select recommended/i })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: 'Refresh branches and worktrees' })).toHaveProperty('disabled', true);
 
-    await act(async () => {
-      answer([{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }]);
-    });
+    await act(async () => { check.resolve([inspected(false)]); });
     expect(await screen.findByRole('button', { name: /^Delete$/ })).toBeTruthy();
   });
 
-  it('calls only the main checkout clean, because only it is read for changes', async () => {
+  it('calls only the main checkout clean', async () => {
     mockBackend();
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
@@ -567,9 +578,7 @@ describe('RepositoryTab (issue #1460)', () => {
   it('does not offer the delete when the unsaved-work check fails', async () => {
     const user = userEvent.setup();
     mockBackend();
-    const backend = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation((cmd, args) =>
-      cmd === 'get_worktree_delete_checks' ? Promise.reject('git is locked') : backend(cmd, args));
+    mockDeleteCheck(() => Promise.reject('git is locked'));
     openProbeDestination('worktrees');
     expect(await screen.findByText('feature/done')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Select recommended/i }));
@@ -1298,14 +1307,102 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
   });
 });
 
+describe('RepositoryTab uncommitted-changes label', () => {
+  const LABEL = 'uncommitted changes';
+  const worktree = (name: string, flags: { is_active?: boolean; is_pool?: boolean } = {}) => ({
+    path: `/repos/demo/.worktrees/${name}`, branch: null, is_active: false, is_stale: false, is_pool: false, ...flags,
+  });
+  const pruneWith = (worktrees: ReturnType<typeof worktree>[]) => [{ ...PRUNE_INFO[0], worktrees }];
+  const changedOnly = (...names: string[]) => (paths: string[]) =>
+    Promise.resolve(paths.map((path) => inspected(names.includes(path.split('/').pop()!))));
+  const labelledRows = () =>
+    screen.queryAllByText(LABEL).map((badge) => badge.closest('label')?.textContent?.replace(LABEL, ''));
+
+  it('marks a changed worktree in a neutral colour and leaves out the ones that cannot be selected', async () => {
+    mockBackend({
+      prune: pruneWith([worktree('live', { is_active: true }), worktree('warm', { is_pool: true }), worktree('tidy'), worktree('changed')]),
+    });
+    mockLabelRead(changedOnly('live', 'warm', 'changed'));
+    openProbeDestination('worktrees');
+
+    const label = await screen.findByText(LABEL);
+    expect(labelledRows()).toEqual(['changed']);
+    expect(label.className).toContain('bg-bg-overlay text-text-muted');
+    expect(label.className).not.toMatch(/status-|accent-/);
+    expect(labelReads()).toEqual([['get_worktree_delete_checks', {
+      worktreePaths: ['/repos/demo/.worktrees/tidy', '/repos/demo/.worktrees/changed'],
+      deletedBranches: [],
+    }]]);
+  });
+
+  it('shows 20 worktrees ready to use while one read for all of them is pending', async () => {
+    const user = userEvent.setup();
+    const read = deferred<unknown>();
+    mockBackend({ prune: pruneWith(Array.from({ length: 20 }, (_, index) => worktree(`tree-${index}`))) });
+    mockLabelRead(() => read.promise);
+    openProbeDestination('worktrees');
+
+    await screen.findByText('tree-19');
+    await waitFor(() => expect(labelReads()).toHaveLength(1));
+    const boxes = screen.getAllByRole('checkbox', { name: /^tree-/ });
+    expect(boxes).toHaveLength(20);
+    for (const box of boxes) expect(box).toHaveProperty('disabled', false);
+    expect(screen.getByRole('button', { name: 'Refresh branches and worktrees' })).toHaveProperty('disabled', false);
+    await user.click(boxes[3]);
+    expect(screen.getByRole('button', { name: 'Delete Selected' })).toHaveProperty('disabled', false);
+    expect(labelledRows()).toEqual([]);
+
+    await act(async () => { read.resolve([inspected(false), inspected(true)]); });
+    await waitFor(() => expect(labelledRows()).toEqual(['tree-1']));
+    expect(boxes[3]).toHaveProperty('checked', true);
+    expect(labelReads()).toHaveLength(1);
+  });
+
+  it('reads the labels again for a refreshed list and ignores a late answer for the old one', async () => {
+    const user = userEvent.setup();
+    const reads = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>()];
+    mockBackend({ prune: pruneWith([worktree('first'), worktree('second')]) });
+    mockLabelRead(() => reads[labelReads().length - 1].promise);
+    openProbeDestination('worktrees');
+    await screen.findByText('first');
+    const refresh = () => user.click(screen.getByRole('button', { name: 'Refresh branches and worktrees' }));
+
+    await waitFor(() => expect(labelReads()).toHaveLength(1));
+    await act(async () => { reads[0].resolve([inspected(true), inspected(false)]); });
+    await waitFor(() => expect(labelledRows()).toEqual(['first']));
+
+    await refresh();
+    await waitFor(() => expect(labelReads()).toHaveLength(2));
+    await refresh();
+    await waitFor(() => expect(labelReads()).toHaveLength(3));
+    await waitFor(() => expect(labelledRows()).toEqual([]));
+    await act(async () => { reads[2].resolve([inspected(false), inspected(true)]); });
+    await waitFor(() => expect(labelledRows()).toEqual(['second']));
+    await act(async () => { reads[1].resolve([inspected(true), inspected(true)]); });
+    expect(labelledRows()).toEqual(['second']);
+  });
+
+  it('keeps the list usable without labels when a later read fails', async () => {
+    const user = userEvent.setup();
+    mockBackend({ prune: pruneWith([worktree('changed')]) });
+    mockLabelRead((paths) => (labelReads().length === 1 ? changedOnly('changed')(paths) : Promise.reject('git is locked')));
+    openProbeDestination('worktrees');
+    await screen.findByText(LABEL);
+
+    await user.click(screen.getByRole('button', { name: 'Refresh branches and worktrees' }));
+    await waitFor(() => expect(labelReads()).toHaveLength(2));
+    await waitFor(() => expect(labelledRows()).toEqual([]));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: /^changed/ }));
+    expect(screen.getByRole('button', { name: 'Delete Selected' })).toHaveProperty('disabled', false);
+  });
+});
+
 describe.each([
   ['a remote prune', 'prune_remote_tracking', HEALTHY, /^Prune$/, ''],
   ['Free', 'free_base_branch', DRIFTED_HEALTH, /^Free main/, { detached_at_sha: 'abc1234' }],
   ['Restore', 'restore_mesh_to_base', { ...DRIFTED_HEALTH, base_branch_holder: null }, /^Restore root to main/, { restored: true, message: 'Restored to main.' }],
 ])('RepositoryTab delete while %s finishes', (_name, command, health, startButton, result) => {
-  const CLEAN = [{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }];
-  const DIRTY = [{ state: 'inspected', has_uncommitted: true, has_unpushed: false, is_detached: false }];
-
   async function startAction() {
     const user = userEvent.setup();
     const action = deferred<unknown>();
@@ -1331,7 +1428,7 @@ describe.each([
   }
 
   it.each([
-    ['answers', (check: ReturnType<typeof deferred<unknown>>) => check.resolve(DIRTY)],
+    ['answers', (check: ReturnType<typeof deferred<unknown>>) => check.resolve([inspected(true)])],
     ['fails', (check: ReturnType<typeof deferred<unknown>>) => check.reject('git is locked')],
   ])('drops an unsaved-work check that %s after the list was refreshed', async (_outcome, settle) => {
     const { user, finishAction } = await startAction();
@@ -1350,7 +1447,7 @@ describe.each([
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
 
-    await act(async () => { checks[1].resolve(CLEAN); });
+    await act(async () => { checks[1].resolve([inspected(false)]); });
     expect((await screen.findByRole('dialog')).textContent).toContain('1 branch and 1 worktree');
     expect(screen.getByRole('dialog').textContent).not.toContain('orphan');
     await confirmDelete(user);

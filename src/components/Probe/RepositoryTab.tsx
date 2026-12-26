@@ -5,6 +5,7 @@ import { useProbeContext } from '../../hooks/useProbeContext';
 import { useMeshHealth } from '../../hooks/useMeshHealth';
 import { useMeshRecovery } from '../../hooks/useMeshRecovery';
 import { useGitPruneInfo } from '../../hooks/useGitPruneInfo';
+import { useAsyncEffect } from '../../hooks/useAsyncEffect';
 import { readGitPruneInfo } from '../../lib/gitPruneInfo';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import {
@@ -60,7 +61,7 @@ const openInExplorer = async (path: string) => {
 const Badge = ({ color, text, title }: { color: string; text: string; title?: string }) => (
   <span
     title={title}
-    className={`max-w-full break-all px-1 py-px rounded text-micro font-medium leading-none ${color}`} /* allow-bare-rounded */
+    className={`max-w-full wrap-anywhere px-1 py-px rounded text-micro font-medium leading-none ${color}`} /* allow-bare-rounded */
   >
     {/* 2xs status badge — intentionally smallest radius, no interaction */}
     {text}
@@ -161,6 +162,7 @@ function RepositoryContents() {
   const [checkingRisk, setCheckingRisk] = useState(false);
   const [atRisk, setAtRisk] = useState<string[]>([]);
   const [alreadyGone, setAlreadyGone] = useState<string[]>([]);
+  const [changedWorktrees, setChangedWorktrees] = useState<Set<string>>(new Set());
   // Issue #657 — per-repo in-flight flag for `prune_remote_tracking`, plus
   // a transient success message that auto-clears after 4s (matches the
   // `gitSync` pattern in `src/components/Sidebar/MeshItem.tsx`). The action
@@ -181,6 +183,24 @@ function RepositoryContents() {
     setActionError(null);
     refreshPrune();
   }, [refreshPrune]);
+
+  useAsyncEffect((signal) => {
+    setChangedWorktrees(new Set());
+    const paths = repos
+      .flatMap((repo) => repo.worktrees)
+      .filter((w) => !isUndeletableWorktree(w))
+      .map((w) => w.path);
+    if (paths.length === 0) return;
+    getWorktreeDeleteChecks(paths, [])
+      .then((checks) => {
+        if (signal.aborted) return;
+        setChangedWorktrees(new Set(paths.filter((_, index) => {
+          const check = checks[index];
+          return check?.state === 'inspected' && check.has_uncommitted;
+        })));
+      })
+      .catch(() => {});
+  }, [repos]);
 
   // Mesh-switch reset (review findings B1 + B2): clear any in-flight
   // pruning set (the repo paths belong to the previous mesh) and wipe
@@ -545,6 +565,7 @@ function RepositoryContents() {
                 key={repo.path}
                 repo={repo}
                 selected={selected}
+                changedWorktrees={changedWorktrees}
                 onToggle={toggle}
                 selectionDisabled={loading || deleting || checkingRisk}
                 pruning={pruningPaths.has(repo.path)}
@@ -859,6 +880,7 @@ function SelectableRow({
 interface RepoBlockProps {
   repo: GitRepoPruneInfo;
   selected: Set<string>;
+  changedWorktrees: Set<string>;
   onToggle: (key: string) => void;
   onPruneRemote: () => void | Promise<void>;
   pruning: boolean;
@@ -871,7 +893,7 @@ interface RepoBlockProps {
  * as a one-line header so a mesh with multiple nested repos stays
  * readable.
  */
-function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selectionDisabled }: RepoBlockProps) {
+function RepoBlock({ repo, selected, changedWorktrees, onToggle, onPruneRemote, pruning, selectionDisabled }: RepoBlockProps) {
   return (
     <div className="space-y-3 rounded-md border border-border-subtle p-3">
       {/* Repo path + open-in-explorer. `min-w-0` lets the path truncate
@@ -1036,6 +1058,9 @@ function RepoBlock({ repo, selected, onToggle, onPruneRemote, pruning, selection
                           text="pool"
                           title="Pre-spawn Pool — managed automatically"
                         />
+                      )}
+                      {changedWorktrees.has(w.path) && (
+                        <Badge color="bg-bg-overlay text-text-muted" text="uncommitted changes" />
                       )}
                     </>
                   }
