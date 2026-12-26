@@ -201,14 +201,12 @@ pub(super) fn apply_status_verdict(
                 elapsed,
                 resume_attempt
             );
-            // The `unless_in(Error, Archived)` guard (#654) lives inside
-            // `on_resume_failed`, and `resume-failed` is emitted from exactly
-            // one place (the lifecycle sink).
-            let _ = session_lifecycle::on_resume_failed(
-                sink,
-                session_id,
-                early_exit_reason(resume_attempt),
-            );
+            let reason = early_exit_reason(resume_attempt);
+            let _ = if matches!(session_id_mode, SessionIdMode::Assign(_)) {
+                session_lifecycle::on_new_conversation_failed(sink, session_id, reason, true)
+            } else {
+                session_lifecycle::on_resume_failed(sink, session_id, reason)
+            };
         }
     }
 }

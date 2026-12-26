@@ -25,6 +25,13 @@ export function canResumeSuspendedNode(node: Pick<AgentNode, 'status' | 'cli_ses
     node.cli_session_id.length > 0
   );
 }
+export function conversationNeverStarted(node: Pick<AgentNode, 'status' | 'lifecycle'>): boolean {
+  return (
+    node.status === 'error' &&
+    node.lifecycle?.status === node.status &&
+    node.lifecycle?.new_conversation_failed === true
+  );
+}
 export function hasLostConversation(
   node: Pick<AgentNode, 'status' | 'cli_session_id' | 'provider'>,
   isCircuitManaged: boolean,

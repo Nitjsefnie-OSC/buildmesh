@@ -969,13 +969,6 @@ pub(crate) fn node_suspends_on_exit(node_id: i64) -> bool {
 mod person_exit_tests;
 
 /// A resume attempt failed — write `Error` (unless already terminal)
-/// and emit `resume-failed`. Covers both detection paths:
-/// the PTY reader thread's early-exit heuristic (process died inside
-/// `EARLY_EXIT_WINDOW`, likely an expired `--resume` session) and
-/// `auto_resume_agent_nodes`'s `spawn_agent_inner` failure. Both
-/// routes must funnel through the same transition so the
-/// "exactly one place emits `resume-failed`" invariant holds —
-/// callers should never call `sink.emit_resume_failed` directly.
 pub fn on_resume_failed(
     sink: &dyn SessionLifecycleSink,
     node_id: i64,

@@ -345,6 +345,16 @@ Two supporting decisions, both deliberate:
 
 Do not move this guard into the frontend or into `resolveSpawnAgentIntent`: it depends on observing a process death next to the launch mode, which only the backend has. Equally, do not "fix" the loop by making `on_idle` respect `FORBIDDEN_TERMINAL` — that write is what clears the recovery `Error` so an explicit Retry Resume / Start Fresh can spawn at all.
 
+### Failed launch of a new conversation
+When Buildmesh assigns the session id, it stores the id before the process starts, so a stored id does not show that there is a conversation to resume. The `Error` lifecycle payload carries `new_conversation_failed` when:
+
+- the process exits within `EARLY_EXIT_WINDOW` under `SessionIdMode::Assign`.
+- the spawn phases fail and the launch had no id to resume, or resumed an id whose row already carried the record.
+
+A harness that assigns its own ids or cannot resume never gets the record. An id on its node was reported by the harness, possibly by a late hook after the failed launch, or belongs to an older conversation.
+
+With the record and a stored id, the node card (`NodeTerminalOverlay`) says "Agent failed to start" and offers Start fresh first, then Resume: the id stays stored. An `Error` node with an id but without the record offers Resume first, and a node without an id offers Retry. `conversationNeverStarted` (`src/lib/suspended.ts`) reads the record, and only while the payload's status is still the node's status.
+
 ### Resume causes, and why regenerate branches instead of continuing (issue #1550)
 `SpawnIntent::Resume` carries a `ResumeCause` so argv composition can tell three resumes apart — they look identical until the flags don't:
 
@@ -693,18 +703,19 @@ Windows.
 **Resume:** worktrees are created only when the directory does not already exist (the `if !host_path.exists()` guard in `agent/spawn/provision.rs`), so resume simply re-spawns inside the existing worktree — no re-creation, and none of the old `-w` "already checked out" failures.
 
 **A failed spawn records why.** The spawn failure paths write the `Error`
-lifecycle transition *with the reason*: the orchestrator's `report_spawn_failure`,
-the deferred attempt (`on_error_if_pending`), a panicked spawn future and a
-circuit's failed initial-prompt delivery all go through
-`session_lifecycle::on_spawn_failed`, which puts the reason in the lifecycle
-message (`every_spawn_failure_path_records_its_reason` checks each of those
-files for the reasonless fallback). The desktop toasts the reason from the
-`node-spawn-failed` event, and the persisted lifecycle snapshot keeps it — so the
-reason survives a restart and rides the `agent-lifecycle` event. The generic
-"agent process error" fallback is for callers that genuinely have no reason to
-give, not the default for a spawn that failed. Resume already carried its reason
-through `on_resume_failed`; the fresh-spawn paths are the ones that used to drop
-it.
+lifecycle transition *with the reason*, which becomes the lifecycle message.
+The deferred attempt (`on_error_if_pending`), a panicked spawn future and a
+circuit's failed initial-prompt delivery go through
+`session_lifecycle::on_spawn_failed`. The orchestrator's `record_launch_failure`
+picks `on_new_conversation_failed` when the failure gets the record described in
+[Failed launch of a new conversation](#failed-launch-of-a-new-conversation), and
+otherwise `on_resume_failed` for a resume or `on_spawn_failed`.
+`every_spawn_failure_path_records_its_reason` checks each of those files for the
+reasonless fallback. The desktop toasts the reason from the `node-spawn-failed`
+event, and the persisted lifecycle snapshot keeps it — so the reason survives a
+restart and rides the `agent-lifecycle` event. The generic "agent process error"
+fallback is for callers that genuinely have no reason to give, not the default
+for a spawn that failed.
 
 **A deferred attempt is not a failure.** The orchestrator returns
 `SpawnOutcome::Skipped` for several reasons (a spawn already in flight, a

@@ -487,6 +487,15 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
         }
     }
 
+    let buildmesh_assigns_id =
+        adapter.descriptor().supports_resume && !adapter.self_assigns_session_id();
+    let resumes_unstarted_conversation = node
+        .lifecycle
+        .as_ref()
+        .is_some_and(|lifecycle| lifecycle.new_conversation_failed == Some(true));
+    let new_conversation_failed =
+        buildmesh_assigns_id && (resume.is_none() || resumes_unstarted_conversation);
+
     let result = effects
         .run_phases(
             &claim,
@@ -546,7 +555,7 @@ pub(super) async fn spawn_with_intent_inner<E: SpawnEffects + Sync>(
             Ok(SpawnOutcome::Started(refreshed))
         }
         Err(error) => {
-            effects.report_failure(node_id, is_resume_intent, false, &error);
+            effects.report_failure(node_id, is_resume_intent, new_conversation_failed, &error);
             Err(error)
         }
     };

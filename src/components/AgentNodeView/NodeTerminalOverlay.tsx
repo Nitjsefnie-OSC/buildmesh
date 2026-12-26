@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { writeTextToClipboard } from '../../lib/clipboard';
-import { canResumeSuspendedNode } from '../../lib/suspended';
+import { canResumeSuspendedNode, conversationNeverStarted } from '../../lib/suspended';
 import { addToast } from '../../stores/toastStore';
 import type { AgentNode } from '../../types/generated/AgentNode';
 
@@ -81,18 +81,20 @@ export function NodeTerminalOverlay({
   };
 
   if (node.status === 'error') {
-    title = hasSessionId ? 'Agent stopped with an error' : 'Agent failed to start';
+    const leadsWithFresh = hasSessionId && conversationNeverStarted(node);
+    title = hasSessionId && !leadsWithFresh ? 'Agent stopped with an error' : 'Agent failed to start';
     description = errorMessage
       ? errorMessage
-      : 'The agent process exited or could not start. Retry to launch again or inspect node details.';
+      : `The agent process exited or could not start. ${leadsWithFresh ? 'Start fresh' : 'Retry'} to launch again or inspect node details.`;
     toneClass = 'border-status-error/40';
+    if (leadsWithFresh) actions.push(freshAction);
     actions.push({
       kind: 'resume',
       label: hasSessionId ? 'Resume' : 'Retry',
       busyLabel: hasSessionId ? 'Resuming…' : 'Retrying…',
       run: onResume,
     });
-    if (hasSessionId) actions.push(freshAction);
+    if (hasSessionId && !leadsWithFresh) actions.push(freshAction);
   } else if (node.status === 'lost') {
     title = 'Session lost';
     description = 'This node stopped without a recoverable session identity.';
