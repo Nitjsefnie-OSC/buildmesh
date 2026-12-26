@@ -118,10 +118,9 @@ since they do not share the desktop clipboard. Programmatic `term.paste(text)`
 retains its existing semantics.
 
 Backend prompt injection (`agent::prompt_delivery::PreparedPrompt`, used by
-"Handover to node" and by Circuit prompt dispatches including turns, continuations,
-and nudges) cannot use the clipboard, so it fixes the paste body instead. The
-coordinator's `AgentDriver::send_prompt` is single-line by contract and bypasses
-staged delivery. ConPTY turns every pasted byte into a key event: an LF is dropped
+"Handover to node", the Coordinator's prompts, "Ask agent to split" and by
+Circuit prompt dispatches including turns, continuations, and nudges) cannot use
+the clipboard, so it fixes the paste body instead. ConPTY turns every pasted byte into a key event: an LF is dropped
 and a CRLF is an Enter. A terminal selection is CRLF-joined on Windows, so an
 unmodified Grok handover submitted line 1 and queued the rest as separate messages.
 A harness whose adapter returns true from `paste_requires_cr_newlines` (Grok and
@@ -130,7 +129,7 @@ for a manual paste. Other harnesses keep their line endings as given, but any pr
 containing CR or LF is treated as multiline: bracketed by `injection_payload` and
 subject to the adapter's rendered-paste gate (such as Codex and Muse) when
 the caller explicitly requires observation. Ordinary prompts retain their
-timed settling and one Enter, plus the defensive Enter described in
+timed settling and one Enter, plus, in some modes, the defensive Enter described in
 [automated prompt delivery](agent-nodes.md#automated-prompt-delivery-issue-2674). Raw `write_to_agent` stays on its
 direct bounded queue path; it never enters readiness/submission coordination.
 See [automated prompt delivery](agent-nodes.md#automated-prompt-delivery-issue-2674)

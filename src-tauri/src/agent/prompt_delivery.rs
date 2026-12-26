@@ -21,6 +21,7 @@ pub(crate) enum ObservationRequirement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DeliveryMode {
     LaterTurn,
+    LaterTurnSingleEnter,
     OrdinaryStartup,
     VerifiedStartup,
     Prefilled,
@@ -605,7 +606,9 @@ fn execute(
             progress = DeliveryProgress::TextStaged;
         }
         submit(io, request, &mut stamp, &mut progress, ENTER_ACK_WINDOW)?;
-        reinforce_submission(io, request, &mut stamp, &mut progress);
+        if request.mode != DeliveryMode::LaterTurnSingleEnter {
+            reinforce_submission(io, request, &mut stamp, &mut progress);
+        }
         Ok(())
     })();
     DeliveryOutcome {

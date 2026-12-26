@@ -35,13 +35,20 @@ test('a tooltip over a Browser page cuts a hole in it instead of hiding it', asy
   await item.hover();
   const tooltip = page.getByRole('tooltip');
   await expect(tooltip).toBeVisible();
-  await expect.poll(async () => (await calls()).at(-1)?.args.cutouts?.length).toBe(1);
+  await expect.poll(async () => {
+    const latest = (await calls()).at(-1);
+    const tip = await tooltip.boundingBox();
+    const hole = latest?.cmd === 'show_browser' ? latest.args.cutouts[0] : undefined;
+    if (!tip || !hole) return Number.POSITIVE_INFINITY;
+    return Math.max(
+      Math.abs((hole.x + hole.width) * 1280 - (tip.x + tip.width)),
+      Math.abs((hole.y + hole.height) * 900 - (tip.y + tip.height)),
+    );
+  }).toBeLessThan(0.5);
   const shown = (await calls()).at(-1)!;
+  expect(shown.cmd).toBe('show_browser');
+  expect(shown.args.cutouts).toHaveLength(1);
   expect(shown.args.bounds).toEqual(before.args.bounds);
-  const tip = (await tooltip.boundingBox())!;
-  const hole = shown.args.cutouts[0];
-  expect((hole.x + hole.width) * 1280).toBeCloseTo(tip.x + tip.width, 0);
-  expect((hole.y + hole.height) * 900).toBeCloseTo(tip.y + tip.height, 0);
 
   await page.mouse.move(700, 5);
   await expect(tooltip).toHaveCount(0);

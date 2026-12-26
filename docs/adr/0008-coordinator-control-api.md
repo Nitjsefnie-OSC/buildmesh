@@ -57,4 +57,4 @@ Content is **raw and truncated, not pre-summarised**: the Coordinator is itself 
 
 ## Amendment (2026-12-26): a permission request blocks driving
 
-In item 5, a live node that is blocked on a permission request is no longer driven: the route answers `409` and writes nothing, because the text could answer the request. `Delivered` now means that the node was `Ready` before the write; every other prompt that is written gets `Unverified`.
+In item 5, a live node that is blocked on a permission request is no longer driven: the route answers `409` and writes nothing, because the text could answer the request. A node whose input box may hold unsent text is refused in the same way. `Delivered` now means that the node was `Ready` before the write and that Enter was sent; every other prompt that is written gets `Unverified`.

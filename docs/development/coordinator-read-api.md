@@ -313,14 +313,33 @@ Response shape:
 
 `POST /nodes/{id}/prompt` needs the `drive` token. The body carries `prompt` and
 `idempotency_key`; a `200` answers with `verdict`, `idempotency_key` and
-`replayed`. The verdict describes the node just before the write:
+`replayed`. Buildmesh types the prompt into the agent's input box, waits a
+second, presses Enter once and types nothing more, so a request takes about a
+second. A plain terminal gets the prompt and a line feed in one write instead.
 
-- `delivered`: the node was `ready` for a prompt.
-- `unverified`: the prompt was written while the node was in any other state,
-  for example busy, or waiting for an answer to a question. The text may then
-  become that answer.
+- `delivered`: the node was `ready` for a prompt just before the write, and Enter
+  was sent.
+- `unverified`: the node was in any other state, for example busy, or waiting for
+  an answer to a question; the text may then become that answer. It is also the
+  verdict when the text was typed but Enter was not sent, for example because a
+  person used the terminal, a permission request was reported or the terminal
+  stopped taking input meanwhile. The text can then still be in the input box, and
+  Buildmesh leaves the node's attention state alone, so check its terminal.
 
-Neither verdict proves that the agent submitted the text.
+Neither verdict proves that the agent accepted the prompt. Sending the same
+request again returns the recorded verdict with `replayed: true` and types
+nothing. A retry that arrives while the first request is still running waits up
+to five seconds for its verdict, then answers `409` `in_progress`. If the first
+request was refused, the retry sends the prompt itself.
+
+A node whose input box may hold unsent text answers `409` with an `error` that
+starts with `unsent_input`. So does one whose terminal is in the middle of a
+paste or a key. A key typed into a dialog, such as the number that answers a
+permission request, counts as unsent text until someone presses Enter or Ctrl+C
+there or deletes it with Backspace. Nothing was written and the
+`idempotency_key` is free again. The rest of the `error` says what to do, such as
+submitting or clearing the text in the node's terminal; send the same request
+after that. There is no `Retry-After`.
 
 A node blocked on a permission request answers `409` with an `error` that starts
 with `blocked_on_permission`. Nothing was written, the node still asks for
@@ -330,11 +349,15 @@ a person has answered the permission request in the node's terminal. There is no
 
 The refusal relies on what the harness has reported to Buildmesh:
 
-- A permission dialog that the harness reports late or never, or that opens
-  between the check and the write, is not caught. Nor is one whose report a
-  later status change has replaced.
+- The check runs before the text is typed and again before Enter. A permission
+  dialog that the harness reports late or never is not caught. Nor is one whose
+  report a later status change has replaced.
 - An answer given with a key other than Enter is noticed at the harness's next
   report at the earliest, so the node can stay refused after the dialog has gone.
+  Dismissing the dialog with Esc is the exception: the node becomes `ready` when
+  the harness's transcript records the interruption within about ten seconds, as
+  Claude Code's does. Buildmesh looks for the same record after Ctrl+C, but Claude
+  Code 2.1.358 keeps the dialog open then and records nothing.
 
 ## Field reference
 

@@ -88,9 +88,9 @@ LF to drop newlines and CRLF to submit prematurely; across all platforms (Window
 macOS, Linux), manual user pastes in xterm.js rewrite newlines to CR by default
 (`replace(/\r?\n/g, "\r")`), so delivering CR mirrors xterm.js's standard paste behavior.
 The Unix basis is inferred from this manual-paste behavior and has not yet been directly
-probed on native Linux or macOS PTYs. Circuit prompt dispatches (turns, continuations, and nudges)
-and terminal handovers go through this preparation. The coordinator's `AgentDriver::send_prompt`
-is single-line by contract and bypasses staged delivery. Other harnesses keep their line endings
+probed on native Linux or macOS PTYs. Circuit prompt dispatches (turns, continuations, and nudges),
+terminal handovers, the Coordinator's prompts and "Ask agent to split" go through this
+preparation. Other harnesses keep their line endings
 as given; any prompt containing CR or LF is treated as multiline, bracketed by
 `injection_payload`, and subject to non-generic paste gates.
 

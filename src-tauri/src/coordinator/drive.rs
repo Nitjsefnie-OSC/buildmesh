@@ -6,6 +6,7 @@
 //! scheduler will reuse the same trait rather than grow a parallel write path
 //! (the single-execution-path rule, ADR-0008 §1).
 
+use crate::agent::process::UnsentPrompt;
 use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;
 use std::time::{Duration, Instant};
@@ -65,6 +66,12 @@ pub struct DriveOutcome {
     pub replayed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentPrompt {
+    pub prior_status: SessionStatus,
+    pub submitted: bool,
+}
+
 /// Why a drive attempt could not even reach a verdict.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DriveError {
@@ -99,6 +106,7 @@ pub enum DriveError {
     InProgress,
     PersonSubmitsPrompts(String),
     BlockedOnPermission,
+    UnsentInput(&'static str),
 }
 
 /// Maximum time `drive_node_idempotent` will briefly wait for a peer holding
@@ -147,19 +155,48 @@ pub trait DriveTarget {
     /// Clear attention for the node — flip it `Running` and fan out
     /// `attention-cleared`, mirroring the mobile drive primitive.
     fn clear_attention(&self, node_id: i64);
+    fn submit_prompt(&self, node_id: i64, prompt: &str) -> Result<bool, DriveError> {
+        write_line(self, node_id, prompt)?;
+        self.clear_attention(node_id);
+        Ok(true)
+    }
+}
+
+fn write_line<T: DriveTarget + ?Sized>(
+    target: &T,
+    node_id: i64,
+    prompt: &str,
+) -> Result<(), DriveError> {
+    let payload = format!("{prompt}\n");
+    // Issue #1530: only an *accepted* write may clear attention or lead to
+    // a delivered verdict. Pre-fix, a full PTY input queue returned
+    // `Ok(())` here, so the drive went on to clear the node's attention
+    // and the orchestrator recorded `Delivered` for a prompt that had
+    // never been queued.
+    match target.write_prompt(node_id, &payload) {
+        Ok(crate::agent::process::InputDisposition::Accepted) => Ok(()),
+        Ok(crate::agent::process::InputDisposition::Backpressured) => {
+            Err(DriveError::Backpressured)
+        }
+        Ok(crate::agent::process::InputDisposition::Closed) => {
+            Err(DriveError::WriteFailed("Agent not running".to_string()))
+        }
+        Err(e) => Err(DriveError::WriteFailed(e)),
+    }
 }
 
 /// #178's write-side driver trait. v1 is `send_prompt` + `verify_delivery`; the
 /// scheduler (#178) widens it with `provision`/`await_ready` when it lands.
 pub trait AgentDriver {
-    /// Write `prompt` into the node's PTY, returning the status captured
-    /// *before* the write — the input to [`AgentDriver::verify_delivery`].
     /// Errors with [`DriveError::NotLive`] when the node has no live PTY.
-    fn send_prompt(&self, node_id: i64, prompt: &str) -> Result<SessionStatus, DriveError>;
+    fn send_prompt(&self, node_id: i64, prompt: &str) -> Result<SentPrompt, DriveError>;
 
-    fn verify_delivery(&self, prior_status: SessionStatus) -> Verdict {
-        match prior_status {
-            SessionStatus::Ready => Verdict::Delivered,
+    fn verify_delivery(&self, sent: SentPrompt) -> Verdict {
+        match sent {
+            SentPrompt {
+                prior_status: SessionStatus::Ready,
+                submitted: true,
+            } => Verdict::Delivered,
             _ => Verdict::Unverified,
         }
     }
@@ -178,13 +215,13 @@ impl<T: DriveTarget> PtyDriver<T> {
 }
 
 impl<T: DriveTarget> AgentDriver for PtyDriver<T> {
-    fn send_prompt(&self, node_id: i64, prompt: &str) -> Result<SessionStatus, DriveError> {
+    fn send_prompt(&self, node_id: i64, prompt: &str) -> Result<SentPrompt, DriveError> {
         // Liveness first, before capturing status, so a non-live node is a clean
         // `NotLive` rather than a confusing write failure.
         if !self.target.is_live(node_id) {
             return Err(DriveError::NotLive);
         }
-        let (prior, waiting_on) = self
+        let (prior_status, waiting_on) = self
             .target
             .status_and_wait(node_id)
             .ok_or(DriveError::NotLive)?;
@@ -194,32 +231,20 @@ impl<T: DriveTarget> AgentDriver for PtyDriver<T> {
         if waiting_on == Some(LifecycleKind::PermissionRequested) {
             return Err(DriveError::BlockedOnPermission);
         }
-        // Newline submits the prompt, exactly as `send_to_agent` does for a
-        // human keystroke — the PTY's stdin *is* the input box.
-        let payload = format!("{prompt}\n");
-        // Issue #1530: only an *accepted* write may clear attention or lead to
-        // a delivered verdict. Pre-fix, a full PTY input queue returned
-        // `Ok(())` here, so the drive went on to clear the node's attention
-        // and the orchestrator recorded `Delivered` for a prompt that had
-        // never been queued.
-        match self.target.write_prompt(node_id, &payload) {
-            Ok(crate::agent::process::InputDisposition::Accepted) => {}
-            Ok(crate::agent::process::InputDisposition::Backpressured) => {
-                return Err(DriveError::Backpressured);
-            }
-            Ok(crate::agent::process::InputDisposition::Closed) => {
-                return Err(DriveError::WriteFailed("Agent not running".to_string()));
-            }
-            Err(e) => return Err(DriveError::WriteFailed(e)),
-        }
         // A plain terminal has no LLM attention state to clear; flipping it to
         // Running would paint a spurious "Running" badge on a shell sitting at a
         // prompt. This is the same rule `session_lifecycle::on_user_submitted`
         // applies to the desktop and mobile input paths.
-        if !self.target.is_plain_terminal(node_id) {
-            self.target.clear_attention(node_id);
-        }
-        Ok(prior)
+        let submitted = if self.target.is_plain_terminal(node_id) {
+            write_line(&self.target, node_id, prompt)?;
+            true
+        } else {
+            self.target.submit_prompt(node_id, prompt)?
+        };
+        Ok(SentPrompt {
+            prior_status,
+            submitted,
+        })
     }
 }
 
@@ -283,6 +308,27 @@ impl DriveTarget for RegistryTarget {
         crate::http::events::emit(crate::http::events::EventMsg::AttentionCleared {
             session_id: node_id,
         });
+    }
+
+    fn submit_prompt(&self, node_id: i64, prompt: &str) -> Result<bool, DriveError> {
+        let node = crate::db::get_agent_node_by_id(node_id).map_err(|_| DriveError::NotLive)?;
+        let provider = crate::agent::provider::resolve_node_provider(&node);
+        let activity = crate::agent::process::submit_prompt(
+            &crate::agent::process::PROCESS_REGISTRY,
+            provider.adapter(),
+            node_id,
+            prompt,
+        )
+        .map_err(|unsent| match unsent {
+            UnsentPrompt::PermissionRequested => DriveError::BlockedOnPermission,
+            UnsentPrompt::InputUnavailable(reason) => DriveError::UnsentInput(reason),
+            UnsentPrompt::Backpressured => DriveError::Backpressured,
+            UnsentPrompt::Failed(reason) => DriveError::WriteFailed(reason),
+        })?;
+        if activity.submitted {
+            self.clear_attention(node_id);
+        }
+        Ok(activity.submitted)
     }
 }
 
@@ -554,6 +600,10 @@ where
 #[cfg(test)]
 #[path = "drive_person_tests.rs"]
 mod person_tests;
+
+#[cfg(test)]
+#[path = "drive_submit_tests.rs"]
+mod submit_tests;
 
 #[cfg(test)]
 #[path = "drive_waiting_tests.rs"]

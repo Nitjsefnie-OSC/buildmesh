@@ -602,6 +602,56 @@ pub(crate) fn insert_trivial_agent(
     (generation, writer_exited)
 }
 
+pub(crate) fn capture_writes(
+    registry: &AgentProcessRegistry,
+    session_id: i64,
+    capacity: usize,
+) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    insert_trivial_agent(registry, session_id);
+    let (tx, writes) = std::sync::mpsc::sync_channel(capacity);
+    let agent = registry.get(&session_id).unwrap();
+    *agent.writer_tx.lock().unwrap() = Some(tx);
+    writes
+}
+
+pub(crate) fn node_row(provider: &str, path: &str, status: crate::models::SessionStatus) -> i64 {
+    let mesh = db::create_mesh("node-row", path).unwrap();
+    let node = db::create_agent_node(db::NewAgentNode {
+        mesh_id: mesh.id,
+        name: "node-row",
+        path,
+        branch: "main",
+        env: EnvType::Windows,
+        provider,
+        worktree_name: None,
+        source_issue: None,
+        source_pr: None,
+        source_pr_pinned_sha: None,
+        use_worktree: false,
+        head_repo_owner: None,
+        head_repo_clone_url: None,
+        worktree_path: None,
+        spawn_configuration: None,
+    })
+    .unwrap();
+    db::update_agent_node_status(node.id, status).unwrap();
+    node.id
+}
+
+pub(crate) fn wait_on(node_id: i64, kind: session_lifecycle::LifecycleKind) {
+    let detail = session_lifecycle::HookSignalDetail {
+        kind: Some(kind),
+        ..Default::default()
+    };
+    assert!(session_lifecycle::on_attention_with_signal(
+        &session_lifecycle::DbOnlySink,
+        node_id,
+        None,
+        &detail
+    )
+    .unwrap());
+}
+
 use testing::blocked_writer_registry;
 
 /// Fill the queue and confirm the next write is *reported*, not swallowed.
@@ -846,7 +896,7 @@ fn a_large_bracket_paste_stays_one_accepted_write() {
 
 /// Poll until `condition` holds, so a test never depends on how fast a
 /// writer thread gets scheduled.
-fn wait_for(mut condition: impl FnMut() -> bool, what: &str) {
+pub(crate) fn wait_for(mut condition: impl FnMut() -> bool, what: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !condition() {
         assert!(
