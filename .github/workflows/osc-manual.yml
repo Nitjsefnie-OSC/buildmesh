@@ -2,7 +2,7 @@
 # check with scripts/verify_wrapper.py before pushing.
 # Jobs kept (verbatim, except the two sanctioned adaptations:
 # checkout pinned to ${{ inputs.target_ref }}, and the inserted
-# Provenance step):
+# Provenance step; job-level concurrency is dropped):
 #   - changes [WARNING: source workflow does not run on pull_request/push (on: workflow_call)]
 #   - manifest-versions [WARNING: source workflow does not run on pull_request/push (on: workflow_call)]
 #   - supply-chain [WARNING: source workflow does not run on pull_request/push (on: workflow_call)]
@@ -21,11 +21,11 @@
 #   - platform-smoke: not in the keep list; pull requests never run it (push/dispatch only).
 #     The Windows Rust tests the candidate needs run in osc-adv-windows-rust.yml
 
-# Source: upstream .github/workflows/verify.yml at ae806a4d2ec65eb4cc26d367eacb292651508643,
-# which build.yml calls via workflow_call (pull requests pass profile: full).
+# Source: upstream .github/workflows/verify.yml at 14c764a1322e353dab2a0cc7c4c7b197d6da0a0e,
+# which build.yml calls via workflow_call.
 # Adaptations beyond the generator's two, applied to the source before generation:
-#   1. dispatch input `profile` (choice, default full) stands in for the workflow_call
-#      input, so rust-build and rust-bindings (if: inputs.profile == 'full') run;
+#   1. dispatch input `profile` (choice, default full) is ours: light skips the
+#      Rust graph (rust-build and rust-bindings also require profile == 'full');
 #   2. dispatch input `base_sha` (the pull request's base commit) is read first by the
 #      diff-scoped quality gates (AGENT_DIFF_BASE, DOCS_DIFF_BASE, COMMENT_BASE);
 #      left empty, those gates diff against HEAD and check nothing changed;
@@ -56,10 +56,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: osc-manual-${{ github.repository }}-${{ inputs.target_ref }}
-  cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
 jobs:
@@ -393,6 +389,7 @@ jobs:
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
       with:
+        toolchain: 1.101.0
         components: clippy
     - name: Cache Rust build
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -556,6 +553,8 @@ jobs:
     - name: Setup Rust
       if: steps.rust-doctests.outputs.runnable == 'true'
       uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+      with:
+        toolchain: 1.101.0
     - name: Cache Rust build
       if: steps.rust-doctests.outputs.runnable == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -670,6 +669,7 @@ jobs:
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
       with:
+        toolchain: 1.101.0
         targets: x86_64-apple-darwin
     - name: Cache the Intel Rust dependencies
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -743,6 +743,7 @@ jobs:
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
       with:
+        toolchain: 1.101.0
         targets: x86_64-apple-darwin
     - name: Cache the Intel Rust dependencies
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
