@@ -47,7 +47,7 @@ jobs:
               if [ $((i % 10)) = 1 ]; then
                 m="$W/mnt"; mkdir -p "$m"; /usr/bin/hdiutil attach -readonly -nobrowse -mountpoint "$m" t.dmg >/dev/null
                 codesign --verify --deep --strict "$m/Buildmesh.app" && diff -r Buildmesh.app "$m/Buildmesh.app" && [ -x "$m/Buildmesh.app/Contents/MacOS/buildmesh" ] && [ "$(readlink "$m/Applications")" = /Applications ] || { badimg=$((badimg+1)); echo "BAD IMAGE $i"; }
-                [ $i = 1 ] && { ls -la "$m"; diskutil info "$m" | grep -E 'Volume Name|File System|Personality'; ls -l t.dmg; tail -40 "$W/out.txt"; }
+                [ $i = 1 ] && { ls -la "$m"; stat -f "root mode %Lp" "$m"; diskutil info "$m" | grep -E 'Volume Name|File System|Personality'; ls -l t.dmg; tail -40 "$W/out.txt"; }
                 /usr/bin/hdiutil detach -force "$m" >/dev/null
               fi
             else

@@ -62,9 +62,10 @@ in ADRs. See the [source comment lint](docs/development/README.md#source-comment
 On every pull request, CI runs the required checks: the static agent/docs/lint
 gates, the frontend build and bundle budget, the vitest unit and integration
 suites and the `verify-smoke` Playwright project whenever the diff touches
-frontend code, and the Rust suite whenever it touches Rust. The Windows and
-macOS platform smoke builds are not part of this — they are post-merge signals
-that run on pushes to `main`, release tags, and manual dispatches. CI does
+frontend code, and the Rust suite whenever it touches Rust. macOS code
+is linted on Linux. The Windows platform smoke build is not part of this — it is
+a post-merge signal that runs on pushes to `main`, release tags, and manual
+dispatches — and native macOS builds run weekly. CI does
 **not** run the full local Playwright
 suite that `npm run test:ci` triggers — that `chromium` project needs a
 dev-tools build listening on the authenticated test bridge (:1991) and is a

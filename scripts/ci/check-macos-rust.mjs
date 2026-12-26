@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -19,25 +18,22 @@ for arg in "$@"; do
 done
 `;
 
-const stubs = mkdtempSync(path.join(tmpdir(), 'buildmesh-macos-cc-'));
-try {
-  const compiler = path.join(stubs, 'cc');
-  const archiver = path.join(stubs, 'ar');
-  writeFileSync(compiler, COMPILER, { mode: 0o755 });
-  writeFileSync(archiver, ARCHIVER, { mode: 0o755 });
-  const suffix = TARGET.replaceAll('-', '_');
-  const result = spawnSync('cargo', ['clippy', '--locked', '--all-targets', '--target', TARGET, '--', '-D', 'warnings'], {
-    cwd: 'src-tauri',
-    env: {
-      ...process.env,
-      [`CC_${suffix}`]: compiler,
-      [`CXX_${suffix}`]: compiler,
-      [`AR_${suffix}`]: archiver,
-    },
-    stdio: 'inherit',
-  });
-  if (result.error) console.error(`::error::cargo could not start: ${result.error.message}`);
-  process.exitCode = result.status ?? 1;
-} finally {
-  rmSync(stubs, { recursive: true, force: true });
-}
+const stubs = path.resolve('src-tauri/target/macos-lint-stubs');
+mkdirSync(stubs, { recursive: true });
+const compiler = path.join(stubs, 'cc');
+const archiver = path.join(stubs, 'ar');
+writeFileSync(compiler, COMPILER, { mode: 0o755 });
+writeFileSync(archiver, ARCHIVER, { mode: 0o755 });
+const suffix = TARGET.replaceAll('-', '_');
+const result = spawnSync('cargo', ['clippy', '--locked', '--all-targets', '--target', TARGET, '--', '-D', 'warnings'], {
+  cwd: 'src-tauri',
+  env: {
+    ...process.env,
+    [`CC_${suffix}`]: compiler,
+    [`CXX_${suffix}`]: compiler,
+    [`AR_${suffix}`]: archiver,
+  },
+  stdio: 'inherit',
+});
+if (result.error) console.error(`::error::cargo could not start: ${result.error.message}`);
+process.exitCode = result.status ?? 1;

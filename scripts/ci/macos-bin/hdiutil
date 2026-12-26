@@ -26,6 +26,7 @@ case "${1:-}" in
     [[ "$src" == *.app ]] || { echo "hdiutil shim: expected an .app source, got $src" >&2; exit 2; }
     stage=$(mktemp -d)
     trap 'rm -rf "$stage"' EXIT
+    chmod 755 "$stage"
     cp -Rp "$src" "$stage/"
     "$real" makehybrid -hfs -default-volume-name "$name" -o "$out" "$stage"
     "$real" convert "$out" -format UDRW -ov -o "$out"

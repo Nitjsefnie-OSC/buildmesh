@@ -264,7 +264,7 @@ retry lowers those odds and cannot remove them, so nothing that runs for a pull
 request, a push or a release tag's verification uses a macOS runner.
 `tests/agent-infra/release-macos.test.mjs` enforces that.
 
-Each thing a macOS runner used to prove for a change has a Linux check:
+These parts of the old macOS job now run on Linux:
 
 - **macOS code compiles.** `Rust macOS lint (Linux)` runs strict Clippy for
   `aarch64-apple-darwin` over all targets
@@ -279,7 +279,8 @@ Each thing a macOS runner used to prove for a change has a Linux check:
 Linking against Apple's frameworks and bundling need a Mac. `Weekly package
 smoke (macos-15-intel)` does both for both architectures, and the release job
 does them again. A linker or bundler regression can therefore reach `main` and
-wait up to a week; dispatch `build.yml` by hand after a risky dependency or
+wait up to a week, or longer if GitHub has no runner for the weekly job, which
+raises no alert. Dispatch `build.yml` by hand after a risky dependency or
 bundle change.
 
 ### After a merge

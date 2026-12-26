@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { macOSChecksumAssetNames, macOSChecksumRows, macOSDmgName, macOSUpdaterArchiveName } from '../../scripts/ci/macos-artifacts.mjs';
 import { buildManifest, createPublishedChecksumManifest } from '../../scripts/ci/publish-macos-checksums.mjs';
@@ -164,6 +164,9 @@ function workflowJob(text, jobId) {
 test('no check on a pull request, a push or a release tag waits for a macOS runner', () => {
   const config = verifyWorkflow.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
   assert.doesNotMatch(config, /macos-(?:latest|\d+)/);
+  const users = readdirSync(new URL('../../.github/workflows/', import.meta.url))
+    .filter((name) => /^\s*(?!#).*\bmacos-(?:latest|\d+)/m.test(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8')));
+  assert.deepEqual(users.filter((name) => name !== 'tmp-dmg-experiment.yml').sort(), ['build.yml', 'release.yml']);
   for (const [, jobId] of buildWorkflow.slice(buildWorkflow.indexOf('\njobs:')).matchAll(/\n {2}([a-z][\w-]*):\n/g)) {
     const job = workflowJob(buildWorkflow, jobId);
     if (!/macos-(?:latest|\d+)/.test(job)) continue;
