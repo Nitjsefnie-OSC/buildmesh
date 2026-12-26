@@ -1048,6 +1048,16 @@ fn remove_worktrees_removes_linked_worktree() {
     assert_eq!(info.worktrees.len(), 1, "only the main worktree remains");
 }
 
+fn delete_request(path: String, deleted_branches: &[&str]) -> WorktreeDeleteRequest {
+    WorktreeDeleteRequest {
+        path,
+        deleted_branches: deleted_branches
+            .iter()
+            .map(|name| name.to_string())
+            .collect(),
+    }
+}
+
 #[test]
 fn worktree_delete_checks_tell_every_outcome_apart() {
     let dir = TempDir::new();
@@ -1077,20 +1087,14 @@ fn worktree_delete_checks_tell_every_outcome_apart() {
         .delete()
         .unwrap();
 
-    let checks = worktree_delete_checks(
-        &[
-            clean.path_str(),
-            clean
-                .path()
-                .join("already-gone")
-                .to_string_lossy()
-                .into_owned(),
-            broken.path_str(),
-            branch_deleted.path_str(),
-            dirty.path_str(),
-        ],
-        &[],
-    );
+    let missing = clean.path().join("already-gone");
+    let checks = worktree_delete_checks(&[
+        delete_request(clean.path_str(), &[]),
+        delete_request(missing.to_string_lossy().into_owned(), &[]),
+        delete_request(broken.path_str(), &[]),
+        delete_request(branch_deleted.path_str(), &[]),
+        delete_request(dirty.path_str(), &[]),
+    ]);
 
     assert!(matches!(
         checks[0],
@@ -1118,7 +1122,7 @@ fn worktree_delete_checks_tell_every_outcome_apart() {
         "the deleted branch must leave a stale worktree"
     );
     for worktree in stale {
-        let check = &worktree_delete_checks(std::slice::from_ref(&worktree.path), &[])[0];
+        let check = &worktree_delete_checks(&[delete_request(worktree.path.clone(), &[])])[0];
         assert_ne!(
             *check,
             WorktreeDeleteCheck::Unreadable,
@@ -1185,8 +1189,7 @@ fn worktree_delete_checks_do_not_count_branches_that_are_being_deleted() {
     branch_from_head(&wt_repo, "keep");
 
     let check = |deleted: &[&str]| {
-        let deleted: Vec<String> = deleted.iter().map(|name| name.to_string()).collect();
-        worktree_delete_checks(&[wt_dir.path_str()], &deleted).remove(0)
+        worktree_delete_checks(&[delete_request(wt_dir.path_str(), deleted)]).remove(0)
     };
     let detached = |has_unpushed: bool| WorktreeDeleteCheck::Inspected {
         has_uncommitted: false,
@@ -1205,6 +1208,44 @@ fn worktree_delete_checks_do_not_count_branches_that_are_being_deleted() {
         .reference("refs/remotes/origin/keep", work, false, "test")
         .unwrap();
     assert_eq!(check(&["keep", "second"]), detached(false));
+}
+
+#[test]
+fn worktree_delete_checks_apply_deleted_branches_only_to_their_own_repository() {
+    let repository = || {
+        let dir = TempDir::new();
+        let repo = init_repo(dir.path());
+        let wt_dir = TempDir::new();
+        repo.worktree("detached", wt_dir.path(), None).unwrap();
+        let wt_repo = git2::Repository::open(wt_dir.path()).unwrap();
+        let base = wt_repo.head().unwrap().peel_to_commit().unwrap().id();
+        wt_repo.set_head_detached(base).unwrap();
+        commit_file(&wt_repo, "work.txt", "detached work");
+        branch_from_head(&wt_repo, "release");
+        (dir, wt_dir)
+    };
+    let (_a_dir, a) = repository();
+    let (_b_dir, b) = repository();
+    let detached = |has_unpushed: bool| WorktreeDeleteCheck::Inspected {
+        has_uncommitted: false,
+        has_unpushed,
+        is_detached: true,
+    };
+
+    assert_eq!(
+        worktree_delete_checks(&[
+            delete_request(a.path_str(), &[]),
+            delete_request(b.path_str(), &["release"]),
+        ]),
+        [detached(false), detached(true)]
+    );
+    assert_eq!(
+        worktree_delete_checks(&[
+            delete_request(a.path_str(), &["release"]),
+            delete_request(b.path_str(), &[]),
+        ]),
+        [detached(true), detached(false)]
+    );
 }
 
 #[test]

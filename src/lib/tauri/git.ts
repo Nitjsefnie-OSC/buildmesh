@@ -6,6 +6,7 @@ import type { DiffHunk } from '../../types/generated/DiffHunk';
 import type { DiffLine } from '../../types/generated/DiffLine';
 import type { DiffResult } from '../../types/generated/DiffResult';
 import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
+import type { WorktreeDeleteRequest } from '../../types/generated/WorktreeDeleteRequest';
 import type { FileDiff } from '../../types/generated/FileDiff';
 import type { FreeResult } from '../../types/generated/FreeResult';
 import type { GitBranchStatus } from '../../types/generated/GitBranchStatus';
@@ -226,8 +227,8 @@ export const deleteBranches = (meshId: number, worktreePath: string, branchNames
 export const deleteWorktrees = (worktreePaths: string[]) =>
   _invoke<void>('delete_worktrees', { worktreePaths });
 
-export const getWorktreeDeleteChecks = (worktreePaths: string[], deletedBranches: string[]) =>
-  _invoke<WorktreeDeleteCheck[]>('get_worktree_delete_checks', { worktreePaths, deletedBranches });
+export const getWorktreeDeleteChecks = (worktrees: WorktreeDeleteRequest[]) =>
+  _invoke<WorktreeDeleteCheck[]>('get_worktree_delete_checks', { worktrees });
 
 export const getChangedWorktrees = (worktreePaths: string[]) =>
   _invoke<string[]>('get_changed_worktrees', { worktreePaths });

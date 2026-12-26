@@ -23,6 +23,7 @@ import {
   type WorktreeInfo,
 } from '../../lib/tauri';
 import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
+import type { WorktreeDeleteRequest } from '../../types/generated/WorktreeDeleteRequest';
 import { LoadingState, RefreshControl } from '../shared/Spinner';
 import { ProbeTabBody } from './ProbeTabBody';
 import { ProbeScopeNote, ProbeSection } from './ProbeSection';
@@ -270,9 +271,9 @@ function RepositoryContents() {
   // Memoized on the two inputs that change it: `repos` (the list) and
   // `selected` (the user's checkboxes). Unrelated state changes (e.g.
   // `loading` / `error` / `recoveryMessage`) don't re-walk the list.
-  const { branchesByRepo, worktreePaths, branchCount, worktreeCount } = useMemo(() => {
+  const { branchesByRepo, worktreeRequests, worktreePaths, branchCount, worktreeCount } = useMemo(() => {
     const byRepo = new Map<string, string[]>();
-    const paths: string[] = [];
+    const requests: WorktreeDeleteRequest[] = [];
     for (const repo of repos) {
       for (const b of repo.local_branches) {
         if (selected.has(branchKey(repo.path, b.name))) {
@@ -282,11 +283,19 @@ function RepositoryContents() {
         }
       }
       for (const w of repo.worktrees) {
-        if (selected.has(worktreeKey(w.path))) paths.push(w.path);
+        if (selected.has(worktreeKey(w.path))) {
+          requests.push({ path: w.path, deleted_branches: byRepo.get(repo.path) ?? [] });
+        }
       }
     }
     const bCount = [...byRepo.values()].reduce((n, l) => n + l.length, 0);
-    return { branchesByRepo: byRepo, worktreePaths: paths, branchCount: bCount, worktreeCount: paths.length };
+    return {
+      branchesByRepo: byRepo,
+      worktreeRequests: requests,
+      worktreePaths: requests.map((request) => request.path),
+      branchCount: bCount,
+      worktreeCount: requests.length,
+    };
   }, [repos, selected]);
   const selectionEmpty = branchCount === 0 && worktreeCount === 0;
 
@@ -316,7 +325,7 @@ function RepositoryContents() {
       const superseded = () => !mountedRef.current || checkGeneration.current !== generation;
       setCheckingRisk(true);
       try {
-        const checks = await getWorktreeDeleteChecks(worktreePaths, [...branchesByRepo.values()].flat());
+        const checks = await getWorktreeDeleteChecks(worktreeRequests);
         if (superseded()) return;
         const unchecked = worktreePaths.filter((_, index) => (checks[index]?.state ?? 'unreadable') === 'unreadable');
         if (unchecked.length > 0) {

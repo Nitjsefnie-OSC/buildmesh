@@ -31,6 +31,9 @@ import type { MeshRow } from '../../src/types/generated/MeshRow';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 import { openProbeDestination } from './helpers/openProbeDestination';
 import type { Mesh } from '../../src/types/generated/Mesh';
+import type { WorktreeDeleteRequest } from '../../src/types/generated/WorktreeDeleteRequest';
+
+type DeleteCheckArgs = { worktrees: WorktreeDeleteRequest[] };
 
 const MESH: Mesh = {
   id: 42,
@@ -207,7 +210,7 @@ function mockBackend(
       case 'delete_branches':
         return Promise.resolve();
       case 'get_worktree_delete_checks':
-        return Promise.resolve((args as { worktreePaths: string[] }).worktreePaths.map(() => inspected(false)));
+        return Promise.resolve((args as DeleteCheckArgs).worktrees.map(() => inspected(false)));
       case 'get_changed_worktrees':
         return Promise.resolve([]);
       case 'delete_worktrees':
@@ -269,7 +272,8 @@ function overrideCommand(command: string, answer: (args: unknown) => Promise<unk
 
 const callsTo = (command: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command);
 
-const mockDeleteCheck = (answer: () => Promise<unknown>) => overrideCommand('get_worktree_delete_checks', answer);
+const mockDeleteCheck = (answer: (args: DeleteCheckArgs) => Promise<unknown>) =>
+  overrideCommand('get_worktree_delete_checks', (args) => answer(args as DeleteCheckArgs));
 const mockLabelRead = (answer: (worktreePaths: string[]) => Promise<unknown>) =>
   overrideCommand('get_changed_worktrees', (args) => answer((args as { worktreePaths: string[] }).worktreePaths));
 const labelReads = () => callsTo('get_changed_worktrees');
@@ -518,8 +522,37 @@ describe('RepositoryTab (issue #1460)', () => {
     const confirm = await screen.findByRole('button', { name: /^Delete$/ });
     expect(confirm.closest('[role="dialog"]')?.textContent).toContain(expected);
     expect(invoke).toHaveBeenCalledWith('get_worktree_delete_checks', {
-      worktreePaths: ['/repos/demo/.worktrees/orphan'],
-      deletedBranches: ['feature/done'],
+      worktrees: [{ path: '/repos/demo/.worktrees/orphan', deleted_branches: ['feature/done'] }],
+    });
+  });
+
+  it('counts a deleted branch only against the worktrees of its own repository', async () => {
+    const user = userEvent.setup();
+    const [main, done] = PRUNE_INFO[0].local_branches;
+    const repository = (name: string) => ({
+      ...PRUNE_INFO[0],
+      path: `/repos/${name}`,
+      local_branches: [main, { ...done, name: 'release' }],
+      worktrees: [{ path: `/repos/${name}/.worktrees/${name}-tree`, branch: null, is_active: false, is_stale: false, is_pool: false }],
+    });
+    mockBackend({ prune: [repository('alpha'), repository('beta')] });
+    mockDeleteCheck(({ worktrees }) => Promise.resolve(worktrees.map(({ deleted_branches }) => ({
+      state: 'inspected', has_uncommitted: false, has_unpushed: deleted_branches.includes('release'), is_detached: true,
+    }))));
+    openProbeDestination('worktrees');
+    await user.click(await screen.findByRole('checkbox', { name: /^alpha-tree/ }));
+    await user.click(screen.getByRole('checkbox', { name: /^beta-tree/ }));
+    await user.click(screen.getAllByRole('checkbox', { name: /^release/ })[1]);
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+
+    const text = (await screen.findByRole('dialog')).textContent;
+    expect(text).toContain('beta-tree (commits on no remaining branch)');
+    expect(text).not.toContain('alpha-tree');
+    expect(invoke).toHaveBeenCalledWith('get_worktree_delete_checks', {
+      worktrees: [
+        { path: '/repos/alpha/.worktrees/alpha-tree', deleted_branches: [] },
+        { path: '/repos/beta/.worktrees/beta-tree', deleted_branches: ['release'] },
+      ],
     });
   });
 
@@ -537,7 +570,7 @@ describe('RepositoryTab (issue #1460)', () => {
 
     expect((await screen.findByRole('dialog')).textContent).toContain('orphan (uncommitted changes)');
     expect(callsTo('get_worktree_delete_checks')).toEqual([
-      ['get_worktree_delete_checks', { worktreePaths, deletedBranches: [] }],
+      ['get_worktree_delete_checks', { worktrees: [{ path: worktreePaths[0], deleted_branches: [] }] }],
     ]);
     await user.click(screen.getByRole('button', { name: /^Delete$/ }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('delete_worktrees', { worktreePaths }));
