@@ -549,7 +549,11 @@ pub enum BuildRunMode {
 }
 
 #[tauri::command]
-pub async fn build_run(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Result<u64, String> {
+pub async fn build_run(
+    node_id: i64,
+    mode: BuildRunMode,
+    app: AppHandle,
+) -> Result<Option<u64>, String> {
     // Offload: the body opens the repo with git2 (worktree-registration
     // check — a stat-heavy walk on large repos / WSL UNC paths) and then
     // opens a ConPTY + spawns a shell. Both are blocking calls that must
@@ -557,9 +561,16 @@ pub async fn build_run(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Resu
     crate::commands::run_blocking("build_run", move || build_run_blocking(node_id, mode, app)).await
 }
 
-/// Sync core for [`build_run`] — see the `*_blocking` + `run_blocking`
-/// convention in `commands/mod.rs`.
-fn build_run_blocking(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Result<u64, String> {
+struct BuildRunLaunch {
+    node: crate::models::AgentNode,
+    resolved: env::ResolvedPath,
+    command: String,
+}
+
+fn resolve_build_run_launch(
+    node_id: i64,
+    mode: BuildRunMode,
+) -> Result<Option<BuildRunLaunch>, String> {
     // 1. Get agent node (node.path == mesh.path for all nodes)
     let node = db::get_agent_node_by_id(node_id)
         .map_err(|e| format!("failed to get agent node {}: {}", node_id, e))?;
@@ -615,6 +626,30 @@ fn build_run_blocking(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Resul
             _ => "build command not configured".to_string(),
         }
     })?;
+    let command = command.to_string();
+
+    Ok(Some(BuildRunLaunch {
+        node,
+        resolved,
+        command,
+    }))
+}
+
+/// Sync core for [`build_run`] — see the `*_blocking` + `run_blocking`
+/// convention in `commands/mod.rs`.
+fn build_run_blocking(
+    node_id: i64,
+    mode: BuildRunMode,
+    app: AppHandle,
+) -> Result<Option<u64>, String> {
+    let Some(BuildRunLaunch {
+        node,
+        resolved,
+        command,
+    }) = resolve_build_run_launch(node_id, mode)?
+    else {
+        return Ok(None);
+    };
 
     // 6. Get shell working directory from resolved path
     let shell_cwd = &resolved.spawn_path;
@@ -662,7 +697,7 @@ fn build_run_blocking(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Resul
 
     // 10. Spawn the shell INTO the (now-free) worktree. After this,
     //     we have a fully-formed `BuildRunProcess` ready to publish.
-    let mut cmd = build_shell_command(mode, command, resolved.env_type);
+    let mut cmd = build_shell_command(mode, &command, resolved.env_type);
     cmd.cwd(shell_cwd);
     crate::pty::strip_git_env_vars(&mut cmd);
     crate::services::worktree_env::apply_to_command(
@@ -720,7 +755,7 @@ fn build_run_blocking(node_id: i64, mode: BuildRunMode, app: AppHandle) -> Resul
     };
     set_reader_handle(&arc, reader_handle);
 
-    Ok(generation)
+    Ok(Some(generation))
 }
 
 /// Reader thread body, factored out of `build_run_blocking` so it has
