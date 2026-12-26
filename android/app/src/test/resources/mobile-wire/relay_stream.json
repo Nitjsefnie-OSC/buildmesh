@@ -1,0 +1,149 @@
+{
+  "latestSeq": 9,
+  "messages": [
+    {
+      "category": "needs_you",
+      "meshId": 3,
+      "message": {
+        "at": 1793793600000,
+        "author": "Created agent",
+        "choices": [
+          "Existing parser",
+          "New parser"
+        ],
+        "event": "question",
+        "id": "status/17/2026-11-01T09:00:00Z/awaiting_input",
+        "kind": "node",
+        "nodeId": 17,
+        "requestKey": "req-1",
+        "status": "awaiting_input",
+        "text": "Which parser?"
+      },
+      "resolvedAt": 1793793650000,
+      "seq": 9
+    },
+    {
+      "category": "directive",
+      "meshId": 3,
+      "message": {
+        "at": 1793793660000,
+        "author": "You",
+        "id": "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+        "kind": "user",
+        "receipt": "Staged; press Enter to submit",
+        "recipient": "Created agent",
+        "recipientNodeId": 17,
+        "text": "Use the existing parser."
+      },
+      "seq": 3
+    },
+    {
+      "category": "pr_opened",
+      "meshId": 3,
+      "message": {
+        "at": 1793793720000,
+        "author": "Created agent",
+        "event": "pr",
+        "id": "pr/17/42",
+        "kind": "node",
+        "nodeId": 17,
+        "pr": {
+          "draft": false,
+          "number": 42,
+          "state": "open",
+          "title": "Fix deadline",
+          "url": "https://github.com/octo/repo/pull/42"
+        },
+        "text": "Pull request #42 is open: Fix deadline — https://github.com/octo/repo/pull/42"
+      },
+      "seq": 4
+    },
+    {
+      "category": "issue_closed",
+      "issue": {
+        "number": 77,
+        "stateReason": "not_planned",
+        "title": "Deadline is off by one",
+        "url": "https://github.com/octo/repo/issues/77"
+      },
+      "meshId": 3,
+      "message": {
+        "at": 1793793780000,
+        "author": "Created agent",
+        "id": "issue-closed/77",
+        "kind": "node",
+        "nodeId": 17,
+        "text": "Issue #77 closed"
+      },
+      "seq": 5
+    },
+    {
+      "category": "circuit_outcome",
+      "meshId": 3,
+      "message": {
+        "at": 1793793840000,
+        "author": "Created agent",
+        "circuit": {
+          "durationMs": 3900000,
+          "lastStep": "review_pass",
+          "name": "Review",
+          "nodeId": 17,
+          "nodeName": "Created agent",
+          "runId": 8,
+          "state": "failed",
+          "subject": "Fix deadline"
+        },
+        "id": "circuit/8/failed",
+        "kind": "node",
+        "nodeId": 17,
+        "text": "Review failed"
+      },
+      "seq": 6
+    },
+    {
+      "category": "action",
+      "meshId": 3,
+      "message": {
+        "action": {
+          "error": "One step failed",
+          "fields": [
+            {
+              "label": "Title",
+              "value": "Deadline is off by one"
+            }
+          ],
+          "kind": "create_issue",
+          "results": [
+            {
+              "error": "Labels were not applied",
+              "label": "#78 Deadline is off by one",
+              "nodeId": 17,
+              "note": "Created",
+              "url": "https://github.com/octo/repo/issues/78"
+            }
+          ],
+          "state": "partial",
+          "summary": "Create an issue in Buildmesh",
+          "taskId": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+        },
+        "at": 1793793900000,
+        "author": "Companion",
+        "id": "action/1",
+        "kind": "assistant",
+        "text": "Create an issue"
+      },
+      "seq": 7
+    },
+    {
+      "category": "companion",
+      "message": {
+        "at": 1793793960000,
+        "author": "Companion",
+        "id": "companion/1",
+        "kind": "assistant",
+        "text": "[Created agent](buildmesh://node/17) needs you."
+      },
+      "seq": 8
+    }
+  ]
+}

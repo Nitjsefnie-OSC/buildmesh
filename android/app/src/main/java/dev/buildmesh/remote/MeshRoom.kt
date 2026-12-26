@@ -27,7 +27,29 @@ data class RoomPullRequest(
     val draft: Boolean,
 )
 
-data class RoomCircuitRun(val runId: Long, val name: String, val state: String)
+data class RoomCircuitRun(
+    val runId: Long,
+    val name: String,
+    val state: String,
+    val subject: String? = null,
+    val lastStep: String? = null,
+    val nodeId: Long? = null,
+    val nodeName: String? = null,
+    val durationMs: Long? = null,
+)
+
+data class RoomActionField(val label: String, val value: String)
+
+data class RoomActionResult(val label: String, val url: String?, val nodeId: Long?, val note: String?, val error: String?)
+
+data class RoomAction(
+    val state: String,
+    val taskId: String,
+    val summary: String,
+    val fields: List<RoomActionField>,
+    val results: List<RoomActionResult>,
+    val error: String?,
+)
 
 data class RoomMessage(
     val id: String,
@@ -45,31 +67,32 @@ data class RoomMessage(
     val requestKey: String?,
     val pr: RoomPullRequest?,
     val circuit: RoomCircuitRun?,
+    val action: RoomAction? = null,
 )
 
-private fun JsonObject.optionalNumber(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+internal fun JsonObject.wireNumber(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
-private fun JsonObject.optionalText(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.wireText(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-private fun JsonObject.stringList(key: String): List<String> =
+internal fun JsonObject.stringList(key: String): List<String> =
     (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
 fun readRoomMessages(response: JsonElement): List<RoomMessage> = response.objects().map { readRoomMessage(it) }
 
-private fun readRoomMessage(obj: JsonObject): RoomMessage = RoomMessage(
+internal fun readRoomMessage(obj: JsonObject): RoomMessage = RoomMessage(
     id = obj.text("id"),
     author = obj.text("author"),
     kind = obj.text("kind"),
     text = obj.text("text"),
     at = obj.number("at"),
-    nodeId = obj.optionalNumber("nodeId"),
-    recipient = obj.optionalText("recipient"),
-    recipientNodeId = obj.optionalNumber("recipientNodeId"),
-    receipt = obj.optionalText("receipt"),
-    event = obj.optionalText("event"),
-    status = obj.optionalText("status"),
+    nodeId = obj.wireNumber("nodeId"),
+    recipient = obj.wireText("recipient"),
+    recipientNodeId = obj.wireNumber("recipientNodeId"),
+    receipt = obj.wireText("receipt"),
+    event = obj.wireText("event"),
+    status = obj.wireText("status"),
     choices = obj.stringList("choices"),
-    requestKey = obj.optionalText("requestKey"),
+    requestKey = obj.wireText("requestKey"),
     pr = obj.objectAt("pr")?.let { pr ->
         RoomPullRequest(
             number = pr.number("number"),
@@ -80,8 +103,29 @@ private fun readRoomMessage(obj: JsonObject): RoomMessage = RoomMessage(
         )
     },
     circuit = obj.objectAt("circuit")?.let { run ->
-        RoomCircuitRun(runId = run.number("runId"), name = run.text("name"), state = run.text("state"))
+        RoomCircuitRun(
+            runId = run.number("runId"),
+            name = run.text("name"),
+            state = run.text("state"),
+            subject = run.wireText("subject"),
+            lastStep = run.wireText("lastStep"),
+            nodeId = run.wireNumber("nodeId"),
+            nodeName = run.wireText("nodeName"),
+            durationMs = run.wireNumber("durationMs"),
+        )
     },
+    action = obj.objectAt("action")?.let(::readRoomAction),
+)
+
+private fun readRoomAction(obj: JsonObject): RoomAction = RoomAction(
+    state = obj.text("state"),
+    taskId = obj.text("taskId"),
+    summary = obj.text("summary"),
+    fields = obj.arrayAt("fields").map { RoomActionField(it.text("label"), it.text("value")) },
+    results = obj.arrayAt("results").map {
+        RoomActionResult(it.text("label"), it.wireText("url"), it.wireNumber("nodeId"), it.wireText("note"), it.wireText("error"))
+    },
+    error = obj.wireText("error"),
 )
 
 data class RoomSendFailure(val target: String, val nodeId: Long?, val message: String)
@@ -94,7 +138,7 @@ fun readRoomSendOutcome(response: JsonElement): RoomSendOutcome {
         val failure = element.obj()
         RoomSendFailure(
             target = failure.text("target"),
-            nodeId = failure.optionalNumber("nodeId"),
+            nodeId = failure.wireNumber("nodeId"),
             message = failure.text("message"),
         )
     }
@@ -252,10 +296,10 @@ fun chatCounts(messages: List<RoomMessage>, nodes: List<JsonObject>, readAt: Lon
 private const val GROUP_WINDOW_MS = 5 * 60_000L
 private const val ACTIVITY_FOLD = 4
 
-private fun localDay(at: Long): LocalDate =
+internal fun localDay(at: Long): LocalDate =
     Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 
-private fun dayLabel(at: Long): String =
+internal fun dayLabel(at: Long): String =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
         .format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 
@@ -876,6 +920,7 @@ sealed interface ChatBlock {
     data class OrderedItem(val number: Int, val inlines: List<ChatInline>) : ChatBlock
     data class BlockQuote(val blocks: List<ChatBlock>) : ChatBlock
     data class CodeBlock(val language: String?, val code: String) : ChatBlock
+    data class Table(val rows: List<List<List<ChatInline>>>) : ChatBlock
     data object Rule : ChatBlock
 }
 
@@ -886,6 +931,8 @@ private val BULLET = Regex("""^ {0,3}[-+*]\s+(.*)$""")
 private val ORDERED = Regex("""^ {0,3}(\d{1,9})[.)]\s+(.*)$""")
 private val BLOCKQUOTE = Regex("""^ {0,3}> ?(.*)$""")
 private val SETEXT = Regex("""^ {0,3}(=+|-+)\s*$""")
+private val TABLE_DELIMITER = Regex("""^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$""")
+private val TABLE_CELL_BREAK = Regex("""(?<!\\)\|""")
 private const val ESCAPABLE = "\\`*_{}[]()#+-.!>~"
 
 fun parseChatBlocks(text: String): List<ChatBlock> = parseChatBlocks(text, basePath = null)
@@ -916,6 +963,17 @@ private fun listItemContent(first: String, lines: List<String>, start: Int): Pai
         index += 1
     }
     return parts.joinToString("\n") to index
+}
+
+private fun tableCells(line: String): List<String> {
+    val inner = line.trim().removePrefix("|").let { if (it.endsWith("|") && !it.endsWith("\\|")) it.dropLast(1) else it }
+    return inner.split(TABLE_CELL_BREAK).map { it.replace("\\|", "|").trim() }
+}
+
+private fun startsTable(lines: List<String>, index: Int): Boolean {
+    val delimiter = lines.getOrNull(index + 1) ?: return false
+    return '|' in lines[index] && '|' in delimiter && TABLE_DELIMITER.matches(delimiter) &&
+        tableCells(lines[index]).size == tableCells(delimiter).size
 }
 
 private fun skipBlankLines(lines: List<String>, start: Int): Int {
@@ -1020,10 +1078,22 @@ private fun parseBlockLines(lines: List<String>, basePath: String?): List<ChatBl
             blocks += ChatBlock.CodeBlock(null, content.joinToString("\n"))
             continue
         }
+        if (startsTable(lines, index)) {
+            val columns = tableCells(line).size
+            val rows = mutableListOf(line)
+            index += 2
+            while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines[index])) rows += lines[index++]
+            blocks += ChatBlock.Table(rows.map { row ->
+                val cells = tableCells(row)
+                List(columns) { column -> parseInlines(cells.getOrElse(column) { "" }, basePath, allowRefs = true) }
+            })
+            continue
+        }
         val paragraphLines = mutableListOf<String>()
         while (index < lines.size && lines[index].isNotBlank()) {
             val current = lines[index]
             if (paragraphLines.isNotEmpty()) {
+                if (startsTable(lines, index)) break
                 val setext = SETEXT.matchEntire(current)
                 if (setext != null) {
                     val level = if (setext.groupValues[1].startsWith("=")) 1 else 2

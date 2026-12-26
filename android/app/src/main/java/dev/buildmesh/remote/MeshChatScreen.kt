@@ -62,9 +62,9 @@ private val COMPANION_RUNNING = setOf("running", "confirming", "cancelling")
 private val WORKING_STATUSES = setOf("running", "spawning", "pending")
 private val TIME_FORMAT by lazy { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-private fun companionRunning(task: JsonObject?): Boolean = task != null && task.text("status") in COMPANION_RUNNING
+internal fun companionRunning(task: JsonObject?): Boolean = task != null && task.text("status") in COMPANION_RUNNING
 
-private fun formatTime(at: Long): String = TIME_FORMAT.format(Date(at))
+internal fun formatTime(at: Long): String = TIME_FORMAT.format(Date(at))
 
 private fun authorOf(message: RoomMessage, nodeById: Map<Long, JsonObject>): String =
     message.nodeId?.let { nodeById[it]?.text("name") } ?: message.author
@@ -72,10 +72,10 @@ private fun authorOf(message: RoomMessage, nodeById: Map<Long, JsonObject>): Str
 private fun recipientOf(message: RoomMessage, nodeById: Map<Long, JsonObject>): String? =
     message.recipient?.let { stored -> message.recipientNodeId?.let { nodeById[it]?.text("name") } ?: stored }
 
-private fun basePathOf(node: JsonObject?): String? =
+internal fun basePathOf(node: JsonObject?): String? =
     node?.let { it.text("worktree_path").ifEmpty { it.text("path") }.ifEmpty { null } }
 
-private fun adoptTask(current: JsonObject?, incoming: JsonObject?): JsonObject? {
+internal fun adoptTask(current: JsonObject?, incoming: JsonObject?): JsonObject? {
     if (incoming == null || current == null) return incoming
     if (incoming.text("id") == current.text("id") && current.number("revision") >= incoming.number("revision")) return current
     if (incoming.number("generation") < current.number("generation")) return current
@@ -344,10 +344,10 @@ fun MeshChatScreen(
         if (atBottom && rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex)
     }
     LaunchedEffect(atBottom, rows.size, foreground) {
-        if (atBottom && foreground && messages.isNotEmpty()) store.saveChatReadAt(meshId, System.currentTimeMillis())
+        if (atBottom && foreground && messages.isNotEmpty()) store.saveChatReadAt(meshId, maxOf(messages.last().at, System.currentTimeMillis()))
     }
     DisposableEffect(meshId) {
-        onDispose { if (atBottom && foreground && messages.isNotEmpty()) store.saveChatReadAt(meshId, System.currentTimeMillis()) }
+        onDispose { if (atBottom && foreground && messages.isNotEmpty()) store.saveChatReadAt(meshId, maxOf(messages.last().at, System.currentTimeMillis())) }
     }
 
     Column(Modifier.fillMaxSize().background(MeshColors.background).testTag("mesh-chat")) {
@@ -469,10 +469,15 @@ fun MeshChatScreen(
 }
 
 @Composable
-private fun TapTarget(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+internal fun TapTarget(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.CenterStart,
+    content: @Composable BoxScope.() -> Unit,
+) {
     Box(
         modifier.clickable(role = Role.Button, onClick = onClick).sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = contentAlignment,
         content = content,
     )
 }
@@ -721,7 +726,7 @@ private fun RoomRowView(
 }
 
 @Composable
-private fun DividerRow(label: String, strong: Boolean) {
+internal fun DividerRow(label: String, strong: Boolean) {
     val color = if (strong) MeshColors.borderStrong else MeshColors.borderSubtle
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),

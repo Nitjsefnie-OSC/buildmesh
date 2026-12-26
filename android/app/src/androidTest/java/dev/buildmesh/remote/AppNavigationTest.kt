@@ -51,6 +51,9 @@ class AppNavigationTest {
                     "/api/nodes" -> MockResponse().setBody(nodes.toString())
                     "/api/nodes/11/glance" -> MockResponse().setBody("""{"status":"running","observed_at_ms":$now,"status_since_ms":${now - 180000},"session_started_at_ms":${now - 600000},"created_at_ms":${now - 700000},"transcript":{"last_prompt":"Converge the phone clients on one IA","last_message":"Updated the home list and node detail","message_after_prompt":true,"activity":[{"tool":"Read","target":"src/mobile/screens/NodeList.tsx"},{"tool":"Edit","target":"android/app/src/main/java/dev/buildmesh/remote/BuildmeshApp.kt"}],"tool_calls_since_prompt":6,"updated_at_ms":${now - 8000}}}""")
                     "/api/agents/11/git/branch" -> MockResponse().setBody("""{"branch":"gh3171-mobile-converge"}""")
+                    "/api/relay" -> MockResponse().setBody("""{"messages":[],"latestSeq":0}""")
+                    "/api/relay/unread" -> MockResponse().setBody("""{"relay":0,"meshes":[]}""")
+                    "/api/relay/rollup" -> MockResponse().setBody("""{"generatedAt":$now,"needsYou":[{"key":"node/11","meshId":1,"meshName":"Buildmesh","nodeId":11,"nodeName":"Buildmesh agent","signal":"input","text":"Ready for a decision","choices":[],"sinceMs":$now}],"stalled":[],"working":[],"active":[],"idle":[],"relayUnread":0}""")
                     "/api/meshes/1/pulls" -> MockResponse().setBody("""{"items":[],"completeness":{"returned":0,"pages_fetched":0,"complete":true,"incomplete_reason":null,"reported_total":0}}""")
                     else -> MockResponse().setBody("[]")
                 }
@@ -126,11 +129,11 @@ class AppNavigationTest {
         }
     }
 
-    @Test fun aPhoneOffersThreePeerDestinationsAndNoTabsThatDoNothing() {
+    @Test fun aPhoneOffersFourPeerDestinationsAndNoTabsThatDoNothing() {
         withApp {
             compose.onNodeWithTag("bottom-navigation").assertIsDisplayed()
             compose.onNodeWithTag("navigation-rail").assertDoesNotExist()
-            listOf("Agents", "Capture", "Usage").forEach {
+            listOf("Agents", "Relay", "Capture", "Usage").forEach {
                 compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("bottom-navigation"))).assertIsDisplayed()
             }
             listOf("Meshes", "Settings", "Overview", "Work", "New task").forEach {
@@ -207,6 +210,70 @@ class AppNavigationTest {
         }
     }
 
+    @Test fun relayCountsWhatNeedsYouAndBackReturnsToIt() {
+        withApp {
+            val bar = hasAnyAncestor(hasTestTag("bottom-navigation"))
+            compose.waitUntil(10000) { viewModel.relay.state.value.needsYou == 1 && viewModel.relay.state.value.loaded }
+            compose.onNode(hasText("Relay") and bar).performClick()
+            compose.onNode(hasText("Relay") and bar).assertIsSelected()
+            compose.onNodeWithContentDescription("1 node needs you", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("Ready for a decision").assertIsDisplayed()
+            compose.onNodeWithText("Nothing has happened yet").assertIsDisplayed()
+            saveScreenshot("relay-phone")
+            compose.onNodeWithText("Open node").performClick()
+            compose.onNodeWithText("Open terminal").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("bottom-navigation").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNode(hasText("Relay") and bar).assertIsSelected()
+            Espresso.pressBack()
+            compose.onNode(hasText("Agents") and bar).assertIsSelected()
+            compose.onNodeWithText("Buildmesh agent").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNode(hasText("Agents") and bar).assertIsSelected()
+        }
+    }
+
+    @Test fun agentsOpenedFromRelayGoesBackToRelayUntilADestinationIsChosen() {
+        withApp {
+            val bar = hasAnyAncestor(hasTestTag("bottom-navigation"))
+            fun openWebsite() {
+                compose.onNode(hasText("Relay") and bar).performClick()
+                compose.onNodeWithTag("relay-composer").performTextInput("/open @Website")
+                compose.onNodeWithText("Send").performClick()
+                compose.onNode(hasText("Agents") and bar).assertIsSelected()
+                Espresso.closeSoftKeyboard()
+            }
+            openWebsite()
+            compose.onNodeWithText("Website agent").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNode(hasText("Agents") and bar).assertIsSelected()
+            Espresso.pressBack()
+            compose.onNode(hasText("Relay") and bar).assertIsSelected()
+            openWebsite()
+            compose.onNode(hasText("Agents") and bar).performClick()
+            compose.runOnIdle { assertFalse(compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()) }
+        }
+    }
+
+    @Test fun aSpawnCommandFillsCaptureOnceAndNeverReplacesAnUnsentPrompt() {
+        withApp {
+            val bar = hasAnyAncestor(hasTestTag("bottom-navigation"))
+            compose.runOnUiThread { viewModel.saveDraft("capture", "") }
+            compose.onNode(hasText("Relay") and bar).performClick()
+            compose.onNodeWithTag("relay-composer").performTextInput("/spawn @Website fix the header")
+            compose.onNodeWithText("Send").performClick()
+            compose.onNodeWithText("Mesh: Website").assertIsDisplayed()
+            compose.onNodeWithText("fix the header").assertExists()
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+            compose.onNode(hasText("Relay") and bar).assertIsSelected()
+            compose.onNodeWithTag("relay-composer").performTextInput("/spawn @Website another")
+            compose.onNodeWithText("Send").performClick()
+            compose.onNodeWithText("Capture already holds an unsent prompt. Send or clear it first.").assertIsDisplayed()
+            compose.runOnUiThread { viewModel.saveDraft("capture", ""); viewModel.relay.writeDraft("") }
+        }
+    }
+
     @Test fun aMeshNewAgentOpensCaptureOnThatMeshWithTheBar() {
         withApp {
             compose.onNodeWithContentDescription("Start a new agent in Website with Mesh default").performClick()
@@ -223,7 +290,7 @@ class AppNavigationTest {
         withApp(density = wideDensity()) {
             compose.onNodeWithTag("navigation-rail").assertIsDisplayed()
             compose.onNodeWithTag("bottom-navigation").assertDoesNotExist()
-            listOf("Agents", "Capture", "Usage").forEach {
+            listOf("Agents", "Relay", "Capture", "Usage").forEach {
                 compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("navigation-rail"))).assertIsDisplayed()
             }
             compose.onNodeWithText("Select a mesh to see its agents.").assertIsDisplayed()

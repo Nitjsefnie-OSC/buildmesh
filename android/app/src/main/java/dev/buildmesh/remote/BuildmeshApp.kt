@@ -44,15 +44,35 @@ import kotlin.math.roundToInt
 
 private enum class Destination(val label: String, val icon: ImageVector, val screen: String) {
     Agents("Agents", Icons.Default.Hub, "home"),
+    Relay("Relay", Icons.Default.Sensors, "relay"),
     Capture("Capture", Icons.Default.Add, "capture"),
     Usage("Usage", Icons.Default.BarChart, "usage"),
 }
 
 private fun destinationOf(screen: String) = when (screen) {
     "home" -> Destination.Agents
+    "relay" -> Destination.Relay
     "capture" -> Destination.Capture
     "usage" -> Destination.Usage
     else -> null
+}
+
+internal fun needsYouLabel(count: Int): String = "$count ${if (count == 1) "node needs" else "nodes need"} you"
+
+@Composable
+private fun DestinationIcon(target: Destination, needsYou: Int) = when {
+    target == Destination.Capture -> Box(
+        Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(MeshColors.accentRest),
+        contentAlignment = Alignment.Center,
+    ) { Icon(target.icon, null, tint = MeshColors.onAccent) }
+    target == Destination.Relay && needsYou > 0 -> BadgedBox(badge = {
+        Badge(
+            containerColor = MeshColors.amber,
+            contentColor = MeshColors.onAccent,
+            modifier = Modifier.testTag("relay-needs-you").semantics { contentDescription = needsYouLabel(needsYou) },
+        ) { Text(if (needsYou > 99) "99+" else needsYou.toString()) }
+    }) { Icon(target.icon, null) }
+    else -> Icon(target.icon, null)
 }
 
 @Composable
@@ -78,6 +98,9 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
     var jumpOrigin by rememberSaveable { mutableStateOf("home") }
     var focusIssue by rememberSaveable { mutableLongStateOf(0L) }
     var focusPull by rememberSaveable { mutableLongStateOf(0L) }
+    var cameFromRelay by rememberSaveable { mutableStateOf(false) }
+    var agentsFromRelay by rememberSaveable { mutableStateOf(false) }
+    val relayState by vm.relay.state.collectAsStateWithLifecycle()
     // An agent lives in a mesh, so opening one also selects that mesh. Back then
     // lands on the mesh the agent belongs to, however the agent was reached
     // (a notification, the waiting deck, an issue, a new task).
@@ -91,7 +114,16 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
         launch = option
         screen = "capture"
     }
-    LaunchedEffect(state.paired) { if (!state.paired) screen = "home" }
+    fun showDestination(target: Destination) {
+        cameFromRelay = target == Destination.Relay
+        agentsFromRelay = false
+        screen = target.screen
+    }
+    fun openAgentsFromRelay() {
+        showDestination(Destination.Agents)
+        agentsFromRelay = true
+    }
+    LaunchedEffect(state.paired) { if (!state.paired) showDestination(Destination.Agents) }
     // A notification names the node it is about, so opening it lands on that
     // node. The request waits for the inventory before it navigates: an empty
     // node list before the first read means "not loaded yet", not "that node
@@ -105,6 +137,8 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
         if (pendingNodeId <= 0L) return@LaunchedEffect
         val present = state.nodes.any { it.number("id") == pendingNodeId }
         if (present || (state.loaded && !state.refreshing)) {
+            cameFromRelay = false
+            agentsFromRelay = false
             openNode(pendingNodeId)
             pendingNodeId = 0L
         }
@@ -113,14 +147,19 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
     // them, and an agent, a resource list or the mesh page return to the mesh.
     // Everything else is a destination, whose Back is the start destination.
     fun back() {
+        if (screen == "home" && agentsFromRelay) {
+            showDestination(Destination.Relay)
+            return
+        }
         screen = when (screen) {
             "terminal", "changes", "pr" -> "node"
             "diff" -> "changes"
             "jump" -> jumpOrigin
-            else -> "home"
+            else -> if (cameFromRelay && screen != "relay") "relay" else "home"
         }
+        if (screen == "home") cameFromRelay = false
     }
-    BackHandler(state.paired && screen != "home") { back() }
+    BackHandler(state.paired && (screen != "home" || agentsFromRelay)) { back() }
     val destination = destinationOf(screen)
     val showNavigation = state.paired && destination != null
     val selectedMesh = state.meshes.firstOrNull { it.number("id") == meshId }
@@ -145,7 +184,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                     val title = when (screen) {
                         "node", "terminal", "changes", "diff", "pr" -> selected?.text("name") ?: "Agent Node"
                         "chat" -> selectedMesh?.text("name") ?: "Channel"
-                        "issues" -> "Issues"; "pulls" -> "Pull requests"; "archive" -> "Archive"; "capture" -> "Capture"
+                        "issues" -> "Issues"; "pulls" -> "Pull requests"; "archive" -> "Archive"; "capture" -> "Capture"; "relay" -> "Relay"
                         "connection" -> "Settings"; "usage" -> "Usage"; "jump" -> "Jump"; else -> "Buildmesh"
                     }
                     val statusLabel = if (screen == "node" && selected != null) nodeLabel(selected) else null
@@ -165,10 +204,10 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                 navigationIconContentColor = MeshColors.secondary, actionIconContentColor = MeshColors.secondary,
             ),
                 navigationIcon = {
-                    if (screen !in setOf("home", "capture", "usage")) IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    if (destination == null) IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 }, actions = {
                     if (screen == "terminal" && selected != null) MeshTextButton(onClick = { screen = "changes" }) { Text("Changes") }
-                    if (screen in setOf("home", "capture")) IconButton(onClick = {
+                    if (screen in setOf("home", "relay", "capture")) IconButton(onClick = {
                         jumpOrigin = screen
                         screen = "jump"
                     }) { Icon(Icons.Default.Search, "Jump to mesh, issue, pull request or agent") }
@@ -186,11 +225,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                         indicatorColor = if (capture) Color.Transparent else MeshColors.cardHover,
                         unselectedIconColor = if (capture) MeshColors.onAccent else MeshColors.secondary,
                         unselectedTextColor = if (capture) MeshColors.text else MeshColors.secondary,
-                    ), onClick = { screen = target.screen }, icon = {
-                        if (capture) Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(MeshColors.accentRest), contentAlignment = Alignment.Center) {
-                            Icon(target.icon, null, tint = MeshColors.onAccent)
-                        } else Icon(target.icon, null)
-                    }, label = { Text(target.label) })
+                    ), onClick = { showDestination(target) }, icon = { DestinationIcon(target, relayState.needsYou) }, label = { Text(target.label) })
                 }
             }
         },
@@ -207,11 +242,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                         indicatorColor = if (capture) Color.Transparent else MeshColors.cardHover,
                         unselectedIconColor = if (capture) MeshColors.onAccent else MeshColors.secondary,
                         unselectedTextColor = if (capture) MeshColors.text else MeshColors.secondary,
-                    ), onClick = { screen = target.screen }, icon = {
-                        if (capture) Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(MeshColors.accentRest), contentAlignment = Alignment.Center) {
-                            Icon(target.icon, null, tint = MeshColors.onAccent)
-                        } else Icon(target.icon, null)
-                    }, label = { Text(target.label) })
+                    ), onClick = { showDestination(target) }, icon = { DestinationIcon(target, relayState.needsYou) }, label = { Text(target.label) })
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -254,11 +285,49 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                                     openNode(id)
                                 })
                         }
-                        "node" -> if (selected != null) NodeScreen(selected, vm, { screen = "terminal" }, { screen = "changes" }, { screen = "pr" }, { id -> nodeId = id; screen = "terminal" }, onClosed = { screen = "home" })
+                        "node" -> if (selected != null) NodeScreen(selected, vm, { screen = "terminal" }, { screen = "changes" }, { screen = "pr" }, { id -> nodeId = id; screen = "terminal" }, onClosed = { screen = if (cameFromRelay) "relay" else "home" })
                             else CenterNote(message = "This node is no longer available.")
                         "terminal" -> vm.api?.let { TerminalPane(it, nodeId, vm) }
                         "changes" -> vm.api?.let { ChangesScreen(it, nodeId, vm, { file = it; screen = "diff" }) }
                         "diff" -> vm.api?.let { DiffScreen(it, nodeId, file, vm) }
+                        "relay" -> Box(Modifier.fillMaxSize().consumeWindowInsets(padding)) {
+                            val world = remember(state.meshes, state.nodes) { routingWorld(state.meshes, state.nodes) }
+                            val places = remember(state.meshes, state.nodes, state.circuitRuns) { RelayPlaces(state.meshes, state.nodes, state.circuitRuns) }
+                            fun openChannel(id: Long) { meshId = id; screen = "chat" }
+                            fun openLiveNode(id: Long) {
+                                if (places.node(id) != null) openNode(id) else vm.notice("That node is no longer available.")
+                            }
+                            fun runCommand(command: RelayCommand): String {
+                                when (command) {
+                                    RelayCommand.Help -> return RELAY_COMMANDS.joinToString("\n") { (usage, does) -> "$usage: $does" }
+                                    RelayCommand.Workspace -> openAgentsFromRelay()
+                                    is RelayCommand.Channel -> openChannel(command.meshId)
+                                    is RelayCommand.Open -> if (command.nodeId != null) openNode(command.nodeId) else {
+                                        meshId = command.meshId
+                                        openAgentsFromRelay()
+                                    }
+                                    is RelayCommand.Spawn -> {
+                                        if (command.prompt != null) {
+                                            check(vm.draft("capture").isBlank()) { "Capture already holds an unsent prompt. Send or clear it first." }
+                                            vm.saveDraft("capture", command.prompt)
+                                        }
+                                        openCapture(command.meshId, "")
+                                    }
+                                }
+                                return ""
+                            }
+                            RelayScreen(vm.relay, world, places, RelayLinks(
+                                openNode = ::openLiveNode,
+                                openChanges = { id -> openNode(id, "changes") },
+                                openChannel = ::openChannel,
+                                openBuildmeshLink = { link, id ->
+                                    if (link == GRID_LINK) {
+                                        if (id != null) meshId = id
+                                        openAgentsFromRelay()
+                                    } else openLiveNode(nodeIdFromLink(link))
+                                },
+                            ), ::runCommand)
+                        }
                         "capture" -> TaskScreen(state, vm, meshId, { meshId = it }, launch, { launch = it }, { id -> openNode(id) })
                         "issues", "archive" -> vm.api?.let { ResourceScreen(it, meshId, screen, state, vm, { id -> openNode(id) }, if (screen == "issues") focusIssue else 0L) }
                         "pulls" -> vm.api?.let { PullRequestsScreen(it, meshId, vm, { id -> openNode(id) }, focusPull.takeIf { n -> n > 0L }) }
@@ -270,7 +339,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                         "pr" -> if (selected != null) vm.api?.let { CreatePrScreen(it, selected.number("mesh_id"), nodeId, vm) }
                             else CenterNote(message = "This node is no longer available.")
                         "connection" -> ConnectionScreen(state.origin, vm, {
-                            meshId = 0; nodeId = 0; screen = "home"
+                            meshId = 0; nodeId = 0; showDestination(Destination.Agents)
                         })
                         "jump" -> vm.api?.let { api ->
                             JumpScreen(
@@ -282,7 +351,7 @@ private fun BuildmeshShell(vm: BuildmeshViewModel, invitation: String, requested
                                     meshId = id
                                     focusIssue = 0
                                     focusPull = 0
-                                    screen = "home"
+                                    showDestination(Destination.Agents)
                                 },
                                 openIssue = { id, number ->
                                     meshId = id

@@ -1,0 +1,54 @@
+{
+  "active": [],
+  "generatedAt": 1793794000000,
+  "idle": [
+    {
+      "meshId": 4,
+      "name": "Website",
+      "nodes": [],
+      "unread": 0
+    }
+  ],
+  "needsYou": [
+    {
+      "choices": [
+        "Existing parser",
+        "New parser"
+      ],
+      "key": "node/17",
+      "meshId": 3,
+      "meshName": "Buildmesh",
+      "nodeId": 17,
+      "nodeName": "Created agent",
+      "signal": "question",
+      "sinceMs": 1793793600000,
+      "text": "Which parser?"
+    }
+  ],
+  "relayUnread": 2,
+  "stalled": [
+    {
+      "key": "run/8",
+      "meshId": 3,
+      "meshName": "Buildmesh",
+      "nodeName": "Review",
+      "runId": 8,
+      "signal": "error_loop",
+      "sinceMs": 1793793700000,
+      "text": "The same step failed three times."
+    }
+  ],
+  "working": [
+    {
+      "key": "node/18",
+      "kind": "node",
+      "meshId": 3,
+      "meshName": "Buildmesh",
+      "name": "Second agent",
+      "nodeId": 18,
+      "sinceMs": 1793793800000,
+      "status": "running",
+      "text": "Running the suite"
+    }
+  ]
+}

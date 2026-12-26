@@ -409,8 +409,8 @@ HEAD)" — a false claim about files that demonstrably changed.
 
 ## Mobile task navigation and idea capture
 
-Both phone clients follow one navigation model (issue #3171): three bottom
-destinations — **Agents · Capture · Usage** — with Capture carrying the bar's
+Both phone clients follow one navigation model (issue #3171): the bottom
+destinations **Agents · Capture · Usage**, plus **Relay** on Android, with Capture carrying the bar's
 only accent fill, and Settings as a step from the home app bar's gear action
 (Back returns to Agents). Detail screens (node, terminal, changes, diff,
 issues, pull requests, archive, settings, jump) show Back and hide the bar.
