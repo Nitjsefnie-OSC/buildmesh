@@ -659,17 +659,20 @@ that no Mac has been run on.
 
 ### Disk images without the mount race
 
-Tauri's `bundle_dmg.sh` fills a disk image by mounting it. macOS services open
-every new volume, and `hdiutil` then fails with `Resource busy` in one of two
-places: `create -srcfolder`, which mounts and releases a volume internally, and
-the final `detach`. It hit 5 of 84 Intel bundle builds, on no commit in
-particular.
+Tauri's `bundle_dmg.sh` fills a disk image by mounting it. Spotlight's `mds`
+daemon opens every new volume, even with indexing turned off, and `hdiutil` then
+fails with `Resource busy` in one of two places: `create -srcfolder`, which
+mounts and releases a volume internally, and the final `detach`. It hit 5 of 84
+Intel bundle builds, on no commit in particular, and 6 of 128 runs of the script
+in a loop. Turning off Spotlight indexing or XProtect did not stop it.
 
 `scripts/ci/macos-bin/hdiutil` goes first on `PATH` for the release and weekly
-packaging and removes both waits. It builds the image with `makehybrid`, which
-never mounts one, and forces the detach after a `sync`. Other commands pass
-through, and a `create` option it does not know fails the build, so a changed
-Tauri script cannot silently produce a different image.
+packaging and removes both waits. It copies the app into a staging folder, builds
+the image from it with `makehybrid`, which never mounts one, and forces the
+detach after a `sync`. Other commands pass through, and a `create` call it does
+not know fails the build, so a changed Tauri script cannot silently produce a
+different image. The weekly job mounts the finished DMG and compares the app
+inside with the one that was built.
 
 ### The updater feed has three writers
 
