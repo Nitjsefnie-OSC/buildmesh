@@ -5,13 +5,6 @@
 //! #178's write-side seam, introduced here as its first consumer. #178's
 //! scheduler will reuse the same trait rather than grow a parallel write path
 //! (the single-execution-path rule, ADR-0008 §1).
-//!
-//! ## Why the verdict is honest
-//!
-//! There is no out-of-band "agent woke up" signal to wait on. In Buildmesh the
-//! `attention-cleared` transition is driven *by the writer itself* — exactly as
-//! the mobile relay does in [`crate::http::ws`]: a newline-terminated write to a
-//! node that was `awaiting_input` clears its attention and flips it `Running`.
 
 use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;

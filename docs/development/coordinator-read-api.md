@@ -331,7 +331,8 @@ a person has answered the permission request in the node's terminal. There is no
 The refusal relies on what the harness has reported to Buildmesh:
 
 - A permission dialog that the harness reports late or never, or that opens
-  between the check and the write, is not caught.
+  between the check and the write, is not caught. Nor is one whose report a
+  later status change has replaced.
 - An answer given with a key other than Enter is noticed at the harness's next
   report at the earliest, so the node can stay refused after the dialog has gone.
 
@@ -426,9 +427,8 @@ cloning the repo, a friend grabbing the binary) is safe by construction:
   Cloudflare Tunnel, WireGuard, SSH). Buildmesh does not open an internet port.
 - The coordinator token is **distinct from the mobile root token**. Granting
   read access does not hand over the mobile session.
-- The token is **capability-scoped** (`read` only here). Even if leaked, it
-  cannot drive nodes — driving is a separate PRD (#313) with a separate
-  `drive` scope.
+- The token is **capability-scoped**. Even if leaked, a `read` token cannot
+  drive nodes — driving needs a separate token with the `drive` scope.
 - The Settings UI shows a **"shown once, copy it now"** banner when the
   token is minted, because we have no place to re-display it. The master
   switch disables the API outright.
@@ -442,9 +442,6 @@ machine I control, reached over my own tunnel."* It is not designed for
 
 Out of scope for this PRD, deferred by design (see ADR-0008):
 
-- **Driving nodes.** Sending prompts is the **drive-side PRD** (#313), which
-  depends on the `#178` `AgentDriver`. A read token cannot drive a node
-  even if the drive surface later lands.
 - **MCP sessions, SSE streams or resource subscriptions.** The MCP endpoint
   is stateless tools only; pushing attention changes to a client is future
   work (ADR-0071).
