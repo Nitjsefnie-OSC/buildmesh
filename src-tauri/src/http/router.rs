@@ -270,6 +270,8 @@ enum Handler {
     CompanionActive,
     CompanionAction,
     Prompts,
+    PromptSave,
+    PromptDelete,
     SessionRevoke,
     SessionForget,
 }
@@ -959,6 +961,20 @@ const ROUTES: &[Route] = &[
     },
     Route {
         method: "POST",
+        m: RouteMatch::Exact("/api/prompts/save"),
+        scope: RouteScope::Admin,
+        body: BodyPolicy::Cap(256 * 1024),
+        handler: Handler::PromptSave,
+    },
+    Route {
+        method: "POST",
+        m: RouteMatch::Exact("/api/prompts/delete"),
+        scope: RouteScope::Admin,
+        body: BodyPolicy::Cap(8 * 1024),
+        handler: Handler::PromptDelete,
+    },
+    Route {
+        method: "POST",
         m: RouteMatch::Exact("/api/session/revoke"),
         scope: RouteScope::Admin,
         body: BodyPolicy::None,
@@ -1173,6 +1189,8 @@ async fn run_handler(
         Handler::CompanionActive => Http(routes::companion::active(req).await),
         Handler::CompanionAction => Http(routes::companion::action(req).await),
         Handler::Prompts => Http(routes::prompts::list(req).await),
+        Handler::PromptSave => Http(routes::prompts::save(req).await),
+        Handler::PromptDelete => Http(routes::prompts::delete(req).await),
         Handler::SessionRevoke => Http(routes::session::revoke(req, resolved).await),
         Handler::SessionForget => Http(routes::session::forget(req).await),
     }

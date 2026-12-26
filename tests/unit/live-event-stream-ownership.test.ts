@@ -85,6 +85,7 @@ describe('live event stream ownership (issue #2531)', () => {
     ['provider-list-changed', 'src/lib/streams/providerListStream.ts'],
     ['worktree-directory-changed', 'src/lib/streams/worktreeDirectoryStream.ts'],
     ['mesh-sync-warning', 'src/lib/streams/meshSyncWarningStream.ts'],
+    ['saved-prompts-changed', 'src/lib/streams/savedPromptsStream.ts'],
   ])('%s has exactly one subscriber — its owner', (event, owner) => {
     // Six modules used to subscribe to `circuit-run-updated` and each one
     // re-implemented the "is this about MY run?" filter. The other three

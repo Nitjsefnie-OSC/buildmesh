@@ -1,6 +1,10 @@
 package dev.buildmesh.remote
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.content.edit
@@ -70,6 +74,10 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
     var api: BuildmeshApi? = null
         private set
     private var generation = 0
+    var startedNode by mutableLongStateOf(0L)
+        private set
+    var promptSave by mutableStateOf<PromptSaveResult?>(null)
+        private set
     private var polling: Job? = null
     private var actionJob: Job? = null
     private var foreground = false
@@ -338,6 +346,45 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
     fun draft(key: String) = draftPrefs.getString(scopedDraftKey(key), "").orEmpty()
     fun saveDraft(key: String, value: String) { draftPrefs.edit { putString(scopedDraftKey(key), value) } }
 
+    fun operationKey(submission: JsonObject): String {
+        val slot = operationSlot(submission)
+        val now = System.currentTimeMillis()
+        val (key, since) = draftPrefs.getString(slot, null)?.split('|')?.takeIf { it.size == 2 } ?: listOf("", "0")
+        if (key.isNotEmpty() && now - (since.toLongOrNull() ?: 0L) in 0 until OPERATION_RETRY_WINDOW_MS) return key
+        return newOperationKey().also { fresh -> draftPrefs.edit(commit = true) { putString(slot, "$fresh|$now") } }
+    }
+
+    fun settleOperation(submission: JsonObject) { draftPrefs.edit { remove(operationSlot(submission)) } }
+
+    private fun operationSlot(submission: JsonObject): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(submission.toString().toByteArray(Charsets.UTF_8))
+        return scopedDraftKey("operation:${Base64.getUrlEncoder().withoutPadding().encodeToString(digest)}")
+    }
+
+    fun agentStarted(id: Long) { startedNode = id }
+    fun takeStartedNode(): Long = startedNode.also { startedNode = 0L }
+
+    fun savePromptEdit(edit: PromptEdit, name: String, body: String, retry: Boolean) {
+        promptSave = null
+        action { client ->
+            var sent = false
+            promptSave = try {
+                val landed = if (retry && edit.id == null) {
+                    loadSavedPrompts(client).lastOrNull { it.name == name.trim() && it.body == body.trim() }
+                } else null
+                PromptSaveResult(edit.token, saved = landed ?: run { sent = true; savePrompt(client, edit.id, name, body) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ApiException && e.sessionRejected) throw e
+                val refused = sent && !e.isNetworkFailure && !(e is ApiException && e.status >= 500)
+                PromptSaveResult(edit.token, error = friendlyError(e), refused = refused)
+            }
+            if (promptSave?.saved != null) notice("Prompt saved")
+        }
+    }
+    fun clearPromptSave() { promptSave = null }
+
     private fun scopedDraftKey(key: String) = "${state.value.draftNamespace}:$key"
 
     override fun chatDraft(meshId: Long) = draft("room:$meshId")
@@ -356,6 +403,7 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
         actionJob?.cancel(); actionJob = null
         pause()
         api?.close(); api = null
+        startedNode = 0L; promptSave = null
         store.clear()
         // Nothing on this phone may keep using the credential that was just
         // withdrawn, so the feed is rebuilt against an empty store.
@@ -387,6 +435,8 @@ class BuildmeshViewModel(application: Application) : AndroidViewModel(applicatio
     }
     override fun onCleared() { actionJob?.cancel(); pause(); api?.close() }
 }
+
+private const val OPERATION_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000L
 
 private fun draftNamespace(session: DeviceSession): String {
     val origin = session.origin.toHttpUrl()

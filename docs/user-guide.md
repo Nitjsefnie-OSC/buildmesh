@@ -1927,6 +1927,28 @@ was created but launch failed, **Retry launch** sends your current prompt to
 that same node with its original configuration. Keep the dialog open to retain
 any unsaved prompt edits for this retry.
 
+### Prompts in the Android app
+
+Open **Capture** and tap **Saved prompts**, or choose **Prompts** from a mesh's
+**⋯** button. The list holds the same saved prompts as the desktop, then the
+built-ins. **Set up this Mesh for Buildmesh** is missing because only the desktop
+can start it.
+
+- **Start an agent:** choose the mesh in **Spawn in**, then tap the prompt's
+  start button for the default agent, or the arrow beside it for another agent,
+  configuration or login. The new agent opens. A prompt longer than 16,000 bytes
+  has to be started from the desktop.
+- **Change it for one launch:** open the prompt's actions button and choose
+  **Customise in Capture**. The saved prompt stays as it is.
+- **Save a prompt:** tap **New prompt**, or write your task in **Capture** and
+  tap **Save as prompt**. The actions button also has **Duplicate**, and
+  **Edit saved prompt** and **Delete prompt** for your own prompts.
+
+Prompts you save on the phone are kept on the desktop, so saving needs a connection and
+appears on the desktop at once. If a save fails, the text stays in the dialog
+so you can try again. If the phone says changing prompts requires an updated
+desktop app, update Buildmesh on the desktop.
+
 ## Launch Configurations
 
 Use **Settings → Launch Configurations** to name the recipes you launch (the
@@ -2652,8 +2674,9 @@ saved draft. You can edit it before choosing **Start agent**, and cancel speech
 input to keep the draft as it was. Availability and offline support depend on
 your phone's speech provider, which may use an online service. If speech input
 is unavailable, type your task or use your keyboard's microphone. Both phone
-clients also offer **Saved prompts** to fill the prompt from the desktop's
-saved prompts, and the browser's **Dictate** control uses the browser's speech
+clients also offer **Saved prompts**: the browser fills the prompt from the
+desktop's library, and Android opens the library itself
+([Prompts in the Android app](#prompts-in-the-android-app)). The browser's **Dictate** control uses the browser's speech
 recognition when available. A **Jump** search on both clients finds meshes,
 issues, pull requests and agents.
 

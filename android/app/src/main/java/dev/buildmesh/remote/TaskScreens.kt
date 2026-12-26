@@ -187,7 +187,7 @@ fun NodeScreen(node: JsonObject, vm: BuildmeshViewModel, terminal: () -> Unit, c
 // `launch` is a menu row id, or "" for the mesh default; the Overview's spawn
 // button pre-selects it before opening this screen.
 fun TaskScreen(state: RemoteState, vm: BuildmeshViewModel, selectedMesh: Long, selectMesh: (Long) -> Unit,
-    launch: String, selectLaunch: (String) -> Unit, openNode: (Long) -> Unit) {
+    launch: String, selectLaunch: (String) -> Unit, openNode: (Long) -> Unit, openPrompts: () -> Unit = {}) {
     var prompt by rememberSaveable(state.draftNamespace) { mutableStateOf(vm.draft("capture")) }
     // Keep the launch's desktop identity across recreation and re-pairing.
     var speechNamespace by rememberSaveable { mutableStateOf<String?>(null) }
@@ -209,21 +209,8 @@ fun TaskScreen(state: RemoteState, vm: BuildmeshViewModel, selectedMesh: Long, s
             }
         }
     }
-    // Issue #2331 — one operation key per *submission*, reused for every retry
-    // of it, so a retry after a lost response resolves to the same node instead
-    // of creating a duplicate. Editing the prompt, the mesh, or the launch
-    // configuration starts a new submission, which must mint a fresh key: the
-    // desktop rejects a key reused with different content as a conflict.
-    var operationKey by rememberSaveable(state.draftNamespace) { mutableStateOf("") }
-    var operationFor by rememberSaveable(state.draftNamespace) { mutableStateOf("") }
-    var showPrompts by rememberSaveable { mutableStateOf(false) }
-    val submission = "$selectedMesh|$launch|$prompt"
-    LaunchedEffect(submission) {
-        if (operationFor != submission) {
-            operationKey = ""
-            operationFor = submission
-        }
-    }
+    var savingPrompt by rememberSaveable(state.draftNamespace, stateSaver = PromptEdit.Saver) { mutableStateOf(null) }
+    StartedAgentEffect(vm) { id -> prompt = vm.draft("capture"); openNode(id) }
     val options = launchOptions(state.providers, needsPrompt = false, includeUnavailable = true)
     val chosen = options.firstOrNull { it.text("id") == launch }
     val mesh = state.meshes.firstOrNull { it.number("id") == selectedMesh }
@@ -263,25 +250,15 @@ fun TaskScreen(state: RemoteState, vm: BuildmeshViewModel, selectedMesh: Long, s
             },
         )
         speechError?.let { Text(it, color = MeshColors.amberStrong) }
-        vm.api?.let { api ->
-            OutlinedButton(
-                colors = buildmeshSecondaryButtonColors(),
-                shape = MaterialTheme.shapes.small,
-                enabled = !state.busy && speechNamespace == null,
-                onClick = { showPrompts = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Saved prompts") }
-            if (showPrompts) {
-                SavedPromptsDialog(
-                    api,
-                    onPick = { body ->
-                        prompt = body
-                        vm.saveDraft("capture", body)
-                        showPrompts = false
-                    },
-                    onClose = { showPrompts = false },
-                )
-            }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val ready = !state.busy && speechNamespace == null
+            OutlinedButton(colors = buildmeshSecondaryButtonColors(), shape = MaterialTheme.shapes.small, enabled = ready,
+                onClick = openPrompts) { Text("Saved prompts") }
+            OutlinedButton(colors = buildmeshSecondaryButtonColors(), shape = MaterialTheme.shapes.small, enabled = ready && prompt.isNotBlank(),
+                onClick = { savingPrompt = PromptEdit.new(prompt) }) { Text("Save as prompt") }
+        }
+        savingPrompt?.let { edit ->
+            PromptEditorDialog(edit, vm, state.busy, onClose = { savingPrompt = null }, onSaved = { savingPrompt = null })
         }
         LaunchPicker("Launch configuration", options, launch, selectLaunch, enabled = !state.busy,
             defaultLabel = defaultName?.let { "Mesh default ($it)" } ?: "Mesh default")
@@ -289,39 +266,35 @@ fun TaskScreen(state: RemoteState, vm: BuildmeshViewModel, selectedMesh: Long, s
         if (unavailable.isNotEmpty()) Text(unavailable, color = MeshColors.amberStrong)
         if (options.isEmpty()) Text("No launch configuration is available. Configure an agent harness on the desktop.", color = MeshColors.amberStrong)
         if (promptRejected) Text("${chosen?.text("label")} can't take an initial prompt. Clear the prompt to open a plain session, or choose another launch configuration.", color = MeshColors.amberStrong)
-        val fits = prompt.toByteArray(Charsets.UTF_8).size <= 16_000
-        if (!fits) Text("The prompt must be at most 16000 bytes.", color = MeshColors.amberStrong)
+        val fits = fitsLaunch(prompt)
+        if (!fits) Text("The prompt must be at most $LAUNCH_PROMPT_MAX_BYTES bytes.", color = MeshColors.amberStrong)
         Button(colors = buildmeshButtonColors(), shape = MaterialTheme.shapes.small, enabled = !state.busy && speechNamespace == null && mesh != null && unavailable.isEmpty() && !promptRejected && fits, onClick = {
-            val key = operationKey.ifEmpty { newOperationKey() }
-            operationKey = key
-            vm.action { api ->
-                val outcome = readCreateNodeOutcome(api.post("/api/nodes/create", createNodeBody(selectedMesh, chosen, prompt, key)).obj())
-                when (outcome) {
-                    // Running: the draft is done and the new node is the focus.
-                    is CreateNodeOutcome.Active -> {
-                        vm.acceptNode(outcome.node)
-                        operationKey = ""; prompt = ""; vm.saveDraft("capture", "")
-                        openNode(outcome.node.number("id"))
-                        vm.notice("Agent started")
-                    }
-                    // Committed but not running (#2331): the node exists, so
-                    // send the user to it instead of showing the same message
-                    // as "nothing happened", which invited a duplicate retry.
-                    is CreateNodeOutcome.StartPending -> {
-                        vm.acceptNode(outcome.node)
-                        operationKey = ""; prompt = ""; vm.saveDraft("capture", "")
-                        openNode(outcome.node.number("id"))
-                        vm.notice("Node created but not started: ${outcome.reason}")
-                    }
-                    is CreateNodeOutcome.StartFailed -> {
-                        vm.acceptNode(outcome.node)
-                        operationKey = ""; prompt = ""; vm.saveDraft("capture", "")
-                        openNode(outcome.node.number("id"))
-                        vm.notice("Node created but not started: ${outcome.startError}")
-                    }
-                }
-            }
+            vm.action { api -> startAgent(api, vm, selectedMesh, chosen, prompt) }
         }, modifier = Modifier.fillMaxWidth()) { Text("Start agent") }
         Text("Your draft stays on this phone until the desktop acknowledges the new agent.", style = MaterialTheme.typography.bodySmall, color = MeshColors.secondary)
     }
+}
+
+@Composable
+fun StartedAgentEffect(vm: BuildmeshViewModel, openNode: (Long) -> Unit) {
+    LaunchedEffect(vm.startedNode) { if (vm.startedNode != 0L) openNode(vm.takeStartedNode()) }
+}
+
+suspend fun startAgent(api: BuildmeshApi, vm: BuildmeshViewModel, meshId: Long, option: JsonObject?, prompt: String) {
+    val submission = createNodeBody(meshId, option, prompt, "")
+    val outcome = try {
+        readCreateNodeOutcome(api.post("/api/nodes/create", createNodeBody(meshId, option, prompt, vm.operationKey(submission))).obj())
+    } catch (e: ApiException) {
+        if (e.status == 409) vm.settleOperation(submission)
+        throw e
+    }
+    vm.settleOperation(submission)
+    if (vm.draft("capture").trim() == prompt.trim()) vm.saveDraft("capture", "")
+    vm.acceptNode(outcome.node)
+    vm.agentStarted(outcome.node.number("id"))
+    vm.notice(when (outcome) {
+        is CreateNodeOutcome.Active -> "Agent started"
+        is CreateNodeOutcome.StartPending -> "Node created but not started: ${outcome.reason}"
+        is CreateNodeOutcome.StartFailed -> "Node created but not started: ${outcome.startError}"
+    })
 }

@@ -33,7 +33,8 @@ coalesce with owner/revision fences, and forgetting cancels pending actions. See
 The browser's own Settings screen uses `POST /api/session/revoke` to delete the
 calling device row (and close its sockets) and `POST /api/session/forget` to
 clear only the `bm_session` cookie; `GET /api/prompts` exposes the saved prompt
-list to both phone clients. All three routes are covered by the admin auth
+list to both phone clients, and the Android app changes it through
+`POST /api/prompts/save` and `POST /api/prompts/delete`. These routes are covered by the admin auth
 boundary or a public cookie-clearing body, and the saved-prompt response has a
 committed mobile wire fixture.
 

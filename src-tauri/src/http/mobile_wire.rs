@@ -1140,6 +1140,22 @@ fn fixtures() -> Vec<Fixture> {
             &[],
         ),
         request_fixture(
+            "save_prompt_request",
+            &crate::http::routes::prompts::SavePromptRequest {
+                id: Some("prompt-review".to_string()),
+                name: "Review changes".to_string(),
+                body: "Review the current changes and report issues.".to_string(),
+            },
+            &[],
+        ),
+        request_fixture(
+            "delete_prompt_request",
+            &crate::http::routes::prompts::DeletePromptRequest {
+                id: "prompt-review".to_string(),
+            },
+            &[],
+        ),
+        request_fixture(
             "issue_label_request",
             &crate::http::routes::issues::LabelRequest {
                 label: "bug".to_string(),
