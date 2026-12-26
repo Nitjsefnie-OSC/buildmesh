@@ -55,7 +55,6 @@ function ensureListening(): void {
   listening = true;
   subscribeProviderListChanges(() => {
     inflight = null;
-    cached = null;
     load();
   });
 }

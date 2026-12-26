@@ -1,6 +1,5 @@
 import {
   Suspense,
-  lazy,
   useCallback,
   useEffect,
   useRef,
@@ -20,21 +19,29 @@ import { isStartingStatus } from "../lib/status";
 import { terminalHasNoProcess } from "./nodeControls";
 import { useLiveNode } from "./useLiveNode";
 import { useBrowserAttentionNotifications } from "./useBrowserAttentionNotifications";
-import { ScreenLoading } from "./ui";
+import { PulseDots, ScreenLoading, Sheet } from "./ui";
 import { textSize } from "./textSize";
+import { ScreenCache, ScreenCacheProvider } from "./screenCache";
+import { lazyComponent, preloadWhenIdle } from "../lib/preload";
 
 // Terminal pulls in xterm.js + FitAddon (~90 KB gzipped). Most mobile
 // sessions look at the node list and don't open a terminal; defer the
 // chunk until first use to keep the initial load fast.
-const TerminalScreen = lazy(() => import("./screens/TerminalScreen"));
-const ChangesScreen = lazy(() => import("./screens/ChangesScreen"));
-const DiffScreen = lazy(() => import("./screens/DiffScreen"));
-const CreatePrSheet = lazy(() => import("./screens/CreatePrSheet"));
-const ArchivedNodesScreen = lazy(() => import("./screens/ArchivedNodesScreen"));
-const IssuesScreen = lazy(() => import("./screens/IssuesScreen"));
-const UsageScreen = lazy(() => import("./screens/UsageScreen"));
-const SettingsScreen = lazy(() => import("./screens/SettingsScreen"));
-const JumpScreen = lazy(() => import("./screens/JumpScreen"));
+const { Component: TerminalScreen, preload: loadTerminal } = lazyComponent(() => import("./screens/TerminalScreen"));
+const { Component: ChangesScreen, preload: loadChanges } = lazyComponent(() => import("./screens/ChangesScreen"));
+const { Component: DiffScreen, preload: loadDiff } = lazyComponent(() => import("./screens/DiffScreen"));
+const { Component: CreatePrSheet, preload: loadCreatePr } = lazyComponent(() => import("./screens/CreatePrSheet"));
+const { Component: ArchivedNodesScreen, preload: loadArchive } = lazyComponent(() => import("./screens/ArchivedNodesScreen"));
+const { Component: IssuesScreen, preload: loadIssues } = lazyComponent(() => import("./screens/IssuesScreen"));
+const { Component: UsageScreen, preload: loadUsage } = lazyComponent(() => import("./screens/UsageScreen"));
+const { Component: SettingsScreen, preload: loadSettings } = lazyComponent(() => import("./screens/SettingsScreen"));
+const { Component: JumpScreen, preload: loadJump } = lazyComponent(() => import("./screens/JumpScreen"));
+
+const NEXT_SCREENS: Partial<Record<Screen["kind"], (() => Promise<unknown>)[]>> = {
+  list: [loadJump, loadIssues, loadUsage, loadArchive, loadSettings],
+  overview: [loadChanges, loadTerminal],
+  changes: [loadDiff, loadCreatePr],
+};
 
 const PROVIDERS_TIMEOUT_MS = 15000;
 
@@ -263,6 +270,12 @@ export default function App() {
   } | null>(null);
   const [prCreatedUrl, setPrCreatedUrl] = useState<string | null>(null);
   const [toastStack, setToastStack] = useState<HTMLElement | null>(null);
+  const [screenCache] = useState(() => new ScreenCache());
+  const [answered, setAnswered] = useState(false);
+  useEffect(
+    () => (answered ? preloadWhenIdle(NEXT_SCREENS[screen.kind] ?? []) : undefined),
+    [answered, screen.kind],
+  );
   const nextWorkVisitId = useCallback(() => ++workVisitIdRef.current, []);
   const nextLaunchVisitId = useCallback(() => ++launchVisitIdRef.current, []);
 
@@ -377,6 +390,7 @@ export default function App() {
     authRecoveryRef.current = true;
     recoveryVersionRef.current += 1;
     clearStoredToken();
+    screenCache.clear();
     setAuthNotice(notice);
     const sheetWasOpen = prSheetRef.current !== null;
     prSheetRef.current = null;
@@ -388,7 +402,7 @@ export default function App() {
     if (sheetWasOpen) {
       window.history.back();
     }
-  }, []);
+  }, [screenCache]);
 
   const handleAuthFailed = useCallback(() => {
     disconnectWithNotice("Connection expired — scan the QR code again to reconnect.");
@@ -468,7 +482,7 @@ export default function App() {
   if (booting) return <ScreenLoading />;
 
   return (
-    <>
+    <ScreenCacheProvider value={screenCache}>
       {screen.kind === "connect" && (
         <Connect notice={authNotice} onConnected={handleConnected} />
       )}
@@ -517,6 +531,7 @@ export default function App() {
           onReachable={() => {
             if (activeRecoveryVersion !== recoveryVersionRef.current) return;
             setOffline(false);
+            setAnswered(true);
           }}
           onAuthFailed={handleAuthFailedForActiveScreen}
         />
@@ -593,6 +608,8 @@ export default function App() {
           }
           onTerminalNode={(node) => navigate({ kind: 'terminal', node, visitId: nextWorkVisitId() })}
           onActionBusyChange={handleNodeActionBusy}
+          onRenamed={(node) => setScreen((current) =>
+            isWorkScreen(current) && current.node.id === node.id ? { ...current, node } : current)}
           onChanges={() =>
             navigate({
               kind: "changes",
@@ -691,7 +708,7 @@ export default function App() {
         <PullRequestsScreen mesh={screen.mesh} focusNumber={screen.prNumber} onBack={goBack} onAuthFailed={handleAuthFailedForActiveScreen} backHandlerRef={pullsBackRef} />
       </Suspense>}
       {prSheet && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Sheet label="Create Pull Request" onClose={goBack}><PulseDots /></Sheet>}>
           <CreatePrSheet
             key={prSheet.instanceId}
             meshId={prSheet.node.mesh_id}
@@ -787,6 +804,6 @@ export default function App() {
           </button>
         </div>
       )}
-    </>
+    </ScreenCacheProvider>
   );
 }

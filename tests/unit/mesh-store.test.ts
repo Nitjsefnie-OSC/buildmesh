@@ -4,7 +4,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { useMeshStore } from '../../src/stores/meshStore';
 import type { Mesh } from '../../src/types/generated/Mesh';
 
-
 const DELETED_MESH: Mesh = {
   id: 1, name: 'doomed', path: '/repo/1', branch: 'main', position: 0,
   color: null, layout: 'grid', use_worktree: false, created_at: '2026-01-01',
@@ -13,9 +12,6 @@ const DELETED_MESH: Mesh = {
 const OTHER_MESH: Mesh = { ...DELETED_MESH, id: 2, name: 'survivor', path: '/repo/2', position: 1 };
 
 const mockInvoke = invoke as ReturnType<typeof vi.fn>;
-
-
-
 
 /** Issue #2326 — seed `meshes` and `meshesById` from the same rows. */
 function seedMeshes(meshes: Mesh[]) {
@@ -183,7 +179,6 @@ describe('useMeshStore', () => {
       expect(useMeshStore.getState().error).toContain('Not found');
     });
 
-
     it('owns the collection only — it does not clear the selection', async () => {
       seedMeshes([DELETED_MESH]);
 
@@ -194,7 +189,8 @@ describe('useMeshStore', () => {
 
       await useMeshStore.getState().deleteMesh(1);
 
-      expect(useMeshStore.getState().meshes.map((m) => m.id)).toEqual([2]);
+      expect(useMeshStore.getState().meshes).toEqual([]);
+      await vi.waitFor(() => expect(useMeshStore.getState().meshes.map((m) => m.id)).toEqual([2]));
 
       expect(useMeshStore.getState().selectedMeshId).toBe(1);
     });

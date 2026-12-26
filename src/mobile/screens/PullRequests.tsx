@@ -1,3 +1,4 @@
+import { useScreenCache } from '../screenCache';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gitBranch, isAuthError, listPulls, prMergeability, spawnFromPull, squashMerge } from '../api';
 import type { Mesh } from '../api';
@@ -83,9 +84,13 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
   /** Records the launch in flight (the screen owns the dismissal decision). */
   onSpawningPrChange: (pr: number | null) => void;
 }) {
-  const [feed, setFeed] = useState<GitHubPullRequestFeed | null>(null);
+  const cache = useScreenCache();
+  const [cachedBranch] = useState(() => (nodeId === undefined ? '' : cache?.get(`changes:${nodeId}`)?.branch));
+  const [feed, setFeed] = useState<GitHubPullRequestFeed | null>(() =>
+    (cachedBranch === undefined ? undefined : cache?.get(`pulls:${meshId}:open`)) ?? null);
+  const [live, setLive] = useState(false);
   const [stateFilter, setStateFilter] = useState<StateFilter>('open');
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState(cachedBranch ?? '');
   const [error, setError] = useState('');
   const [spawnError, setSpawnError] = useState('');
   const [spawnNotice, setSpawnNotice] = useState('');
@@ -115,12 +120,13 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
   async function refresh(isLatest: () => boolean = () => true, signal?: AbortSignal) {
     if (merging.current) return;
     const request = ++version.current;
+    const requested = filter.current;
     const owns = () => active.current && request === version.current && isLatest();
     try {
       // `signal` is the polling hook's dispose signal (issue #1576): an
       // unmounted screen cancels its own in-flight feed read.
       const [next, currentBranch] = await Promise.all([
-        listPulls(meshId, filter.current, signal), nodeId === undefined ? Promise.resolve('') : gitBranch(nodeId, signal).then(b => b.branch),
+        listPulls(meshId, requested, signal), nodeId === undefined ? Promise.resolve('') : gitBranch(nodeId, signal).then(b => b.branch),
       ]);
       if (!owns()) return;
       setConfirm(current => {
@@ -129,10 +135,12 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
         const updated = next.items.find(pr => pr.number === current);
         return currentBranch === branch && previous && updated && canMerge(updated) && previous.head_sha === updated.head_sha ? current : null;
       });
-      setFeed(next); setBranch(currentBranch); setError('');
+      setFeed(next); setBranch(currentBranch); setError(''); setLive(true);
+      cache?.set(`pulls:${meshId}:${requested}`, next);
+      if (nodeId !== undefined) cache?.set(`changes:${nodeId}`, { ...cache.get(`changes:${nodeId}`), branch: currentBranch });
     } catch (e) {
       if (!owns()) return;
-      setFeed(null); setConfirm(null);
+      setLive(false); setConfirm(null);
       if (isAuthError(e)) onAuthFailed();
       else setError((e as Error).message);
     }
@@ -143,10 +151,8 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
     if (next === filter.current) return;
     filter.current = next;
     setStateFilter(next);
-    // The old rows belong to the previous filter. Drop them so an open PR
-    // cannot linger under the "Closed" heading while the new read is in
-    // flight.
-    setFeed(null);
+    setFeed(cache?.get(`pulls:${meshId}:${next}`) ?? null);
+    setLive(false);
     setConfirm(null);
     setError('');
     setNotice('');
@@ -166,7 +172,9 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
       await squashMerge(meshId, pr.number, pr.url);
       if (!active.current) return;
       setNotice(`PR #${pr.number} squash-merged. Branch deleted.`);
-      setFeed(current => current && { ...current, items: current.items.filter(item => item.number !== pr.number) });
+      const withoutMerged = feed && { ...feed, items: feed.items.filter(item => item.number !== pr.number) };
+      setFeed(withoutMerged);
+      if (withoutMerged) cache?.set(`pulls:${meshId}:open`, withoutMerged);
     } catch (e) {
       if (!active.current) return;
       if (isAuthError(e)) onAuthFailed();
@@ -227,7 +235,7 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
         {onClearFocus && <button className="chip-btn" onClick={onClearFocus}>Show all pull requests</button>}
       </p>
     )}
-    {error && <p role="alert" className="inline-error">{error}</p>}
+    {error && <p role="alert" className="inline-error">{error}{feed && ' — showing the last known pull requests'}</p>}
     {spawnError && !menuPr && <p role="alert" className="inline-error">{spawnError}</p>}
     {spawnNotice && <p role="status">{spawnNotice}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -257,8 +265,8 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
       {nodeId !== undefined && (confirm === pr.number ? <Sheet label="Confirm squash merge" onClose={() => setConfirm(null)}>
         <p>Squash-merge PR #{pr.number} and delete its branch on GitHub?</p>
         <div className="action-grid"><button className="btn-ghost" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
-          <button className="btn-primary" disabled={busy || !canMerge(pr)} onClick={() => void merge(pr)}>Confirm squash merge</button></div>
-      </Sheet> : <button className="btn-primary" disabled={busy || !canMerge(pr)} onClick={() => setConfirm(pr.number)}>{busy ? 'Merging…' : 'Squash and merge'}</button>)}
+          <button className="btn-primary" disabled={busy || !live || !canMerge(pr)} onClick={() => void merge(pr)}>Confirm squash merge</button></div>
+      </Sheet> : <button className="btn-primary" disabled={busy || !live || !canMerge(pr)} onClick={() => setConfirm(pr.number)}>{busy ? 'Merging…' : 'Squash and merge'}</button>)}
     </article>)}
     {menuPr && <SpawnMenuSheet
       label="Choose a launch configuration"

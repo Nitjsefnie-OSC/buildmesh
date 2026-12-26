@@ -45,6 +45,7 @@ export interface SettingsData {
     catalog: api.ProviderAccount[];
     keysInPreferences: string[] | null;
   } | null>;
+  dropReads: (key: ResourceKey) => void;
   loadPairings: () => Promise<{
     effective: api.ProviderPairing[];
     verifications: api.PairingVerification[];
@@ -163,10 +164,12 @@ export function SettingsDataProvider({
     loadCoordinator,
     loadDevices,
     loadNetwork,
+    dropReads,
     retryResource,
   } = useSettingsResources({
     onPreferencesLoaded: (prefs) => setPreferences(prefs),
     onRoutingLoaded: setRoutingProviders,
+    onStoredPairings: (data) => setPairings(prev => prev && { ...data, verifications: prev.verifications }),
     onPairingsLoaded: (data) => setPairings(data),
     onCoordinatorLoaded: (data) => setCoordinator(data),
     onDevicesLoaded: (list) => setDevices(list),
@@ -256,6 +259,7 @@ export function SettingsDataProvider({
       loadCoordinator,
       loadDevices,
       loadNetwork,
+      dropReads,
       retryResource,
       accounts,
       setAccounts,
@@ -285,6 +289,7 @@ export function SettingsDataProvider({
       loadCoordinator,
       loadDevices,
       loadNetwork,
+      dropReads,
       retryResource,
       accounts,
       keyedCatalog,

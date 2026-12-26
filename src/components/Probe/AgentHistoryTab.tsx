@@ -153,7 +153,7 @@ export function AgentHistoryTab() {
   const adoptNode = useAgentNodeStore(s => s.adoptAgentNode);
   const spawn = useAgentNodeStore(s => s.spawnAgent);
   const identity = live.map(n => n.id).join(',');
-  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.sessions.load, { meshId: null }, 'host', { refreshToken: identity });
+  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.sessions.load, { meshId: null }, 'host', { refreshToken: identity, remember: true });
   const { loading, error } = resource.state;
   const history = useMemo(() => resource.state.data ?? [], [resource.state.data]);
   const setError = resource.reportError;

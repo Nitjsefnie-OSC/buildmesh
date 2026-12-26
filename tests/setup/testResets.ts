@@ -2,6 +2,7 @@ import type { Plugin } from 'vite';
 
 export const TEST_RESETS: Record<string, string> = {
   'src/lib/pathInvalidatedCache.ts': 'resetPathInvalidatedCacheForTests',
+  'src/lib/probeResource.ts': 'resetRememberedProbeDataForTests',
   'src/lib/providerCache.ts': 'resetProviderCachesForTests',
   'src/hooks/useProviderList.ts': '__resetSharedProviderListForTests',
   'src/hooks/useEscapeKey.ts': '_resetEscapeKeyStackForTests',

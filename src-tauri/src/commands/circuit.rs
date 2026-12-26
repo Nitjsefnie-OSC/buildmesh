@@ -386,9 +386,12 @@ pub fn update_circuit_graph(circuit_id: i64, graph_json: String) -> Result<(), S
 }
 
 #[command]
-pub fn cancel_circuit_run(app: AppHandle, run_id: i64) -> Result<(), String> {
-    crate::services::circuit_control::cancel_run(Some(&app), run_id)
-        .map_err(|error| error.to_string())
+pub async fn cancel_circuit_run(app: AppHandle, run_id: i64) -> Result<(), String> {
+    crate::blocking::run_blocking("cancel_circuit_run", move || {
+        crate::services::circuit_control::cancel_run(Some(&app), run_id)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[command]
@@ -429,13 +432,19 @@ pub fn reorder_circuit_queue(mesh_id: i64, ordered_run_ids: Vec<i64>) -> Result<
 /// and a single `circuit-run-updated` event refreshes the Probe once.
 /// Missing rows are already gone and skipped without failing the batch.
 #[command]
-pub fn cancel_circuit_runs(app: AppHandle, run_ids: Vec<i64>) -> Result<(), String> {
-    crate::services::circuit_control::cancel_runs(Some(&app), run_ids)
+pub async fn cancel_circuit_runs(app: AppHandle, run_ids: Vec<i64>) -> Result<(), String> {
+    crate::blocking::run_blocking("cancel_circuit_runs", move || {
+        crate::services::circuit_control::cancel_runs(Some(&app), run_ids)
+    })
+    .await
 }
 
 #[command]
-pub fn delete_circuit(app: AppHandle, circuit_id: i64) -> Result<(), String> {
-    crate::services::circuit_control::delete_circuit(Some(&app), circuit_id)
+pub async fn delete_circuit(app: AppHandle, circuit_id: i64) -> Result<(), String> {
+    crate::blocking::run_blocking("delete_circuit", move || {
+        crate::services::circuit_control::delete_circuit(Some(&app), circuit_id)
+    })
+    .await
 }
 
 #[command]

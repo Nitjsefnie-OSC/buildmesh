@@ -16,6 +16,7 @@ import { WorktreeCloseDialog } from './components/WorktreeCloseDialog/WorktreeCl
 import { WindowCloseGuard } from './components/WindowCloseGuard/WindowCloseGuard';
 import { CloneActivityEntry } from './components/Mesh/CloneActivityEntry';
 import {
+  IDLE_SURFACE_LOADERS,
   LazyAgentNodeView,
   LazyCanvasSpawnMenu,
   LazyCloneProgressModal,
@@ -50,6 +51,7 @@ import { useFileDropToTerminal } from './hooks/useFileDropToTerminal';
 import { useNamingBackendFailureToast } from './hooks/useNamingBackendFailureToast';
 import { useIdleAnimationGate } from './hooks/useIdleAnimationGate';
 import * as api from './lib/tauri';
+import { preloadWhenIdle } from './lib/preload';
 import { startBrowserTabs } from './lib/browserTabs';
 import { addToast, dismissToast, useToastStore } from './stores/toastStore';
 import type { CircuitNotificationPayload } from './types/generated/CircuitEvents';
@@ -153,6 +155,7 @@ function App() {
   useIdleAnimationGate();
 
   useEffect(() => startBrowserTabs(), []);
+  useEffect(() => preloadWhenIdle(IDLE_SURFACE_LOADERS), []);
 
   useWindowShortcuts({
     bindings: WINDOW_SHORTCUT_BINDINGS,

@@ -21,6 +21,7 @@ export interface ProbeResourceState<T> {
   error: string | null;
   attempted: boolean;
   refreshing: boolean;
+  stale: boolean;
 }
 
 /**
@@ -34,12 +35,34 @@ export interface ProbeResourceOptions {
   pollIntervalMs?: number;
   refreshToken?: string;
   discardOnError?: boolean;
+  remember?: boolean;
 }
 
-export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoadContext, options: ProbeResourceOptions = {}) {
+const remembered = new Map<unknown, Map<string, unknown>>();
+const MAX_REMEMBERED_PER_LOADER = 8;
+
+function rememberSubject(loader: unknown, key: string, data: unknown) {
+  const subjects = remembered.get(loader) ?? new Map<string, unknown>();
+  remembered.set(loader, subjects);
+  subjects.delete(key);
+  if (data === null) return;
+  subjects.set(key, data);
+  for (const oldest of subjects.keys()) {
+    if (subjects.size <= MAX_REMEMBERED_PER_LOADER) break;
+    subjects.delete(oldest);
+  }
+}
+
+export function resetRememberedProbeDataForTests() {
+  remembered.clear();
+}
+
+export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoadContext, options: ProbeResourceOptions & { key?: string } = {}) {
   const { pollIntervalMs, discardOnError = false } = options;
+  const memoryKey = options.remember && !discardOnError ? options.key : undefined;
+  const seed = memoryKey === undefined ? null : (remembered.get(loader)?.get(memoryKey) as T | undefined) ?? null;
   let state: ProbeResourceState<T> = {
-    data: null, loading: true, error: null, attempted: false, refreshing: false,
+    data: seed, loading: true, error: null, attempted: false, refreshing: false, stale: seed !== null,
   };
   let active = false;
   let request: AbortController | null = null;
@@ -63,6 +86,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
     );
     if (!changed) return;
     state = { ...state, ...next };
+    if (memoryKey !== undefined && 'data' in next) rememberSubject(loader, memoryKey, state.data);
     for (const listener of listeners) listener();
   };
   const resource = {
@@ -91,7 +115,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       const owner = new AbortController();
       request = owner;
       const current = () => active && request === owner && !owner.signal.aborted;
-      if (state.data === null || options.manual) {
+      if (state.data === null || (state.stale && !state.attempted) || options.manual) {
         publish({ loading: true, error: null, refreshing: state.refreshing || !!options.manual });
       }
       const errorAtEntry = state.error;
@@ -103,6 +127,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
         const kept = state.data !== null && structuralEqual(state.data, data) ? state.data : data;
         publish({
           data: kept,
+          stale: false,
           loading: false,
           attempted: true,
           refreshing: false,
@@ -112,7 +137,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       } catch (cause) {
         if (!current()) return false;
         publish({
-          ...(discardOnError ? { data: null } : {}),
+          ...(discardOnError ? { data: null } : { stale: state.data !== null }),
           error: formatError(cause), loading: false, attempted: true, refreshing: false,
         });
         return false;
@@ -135,6 +160,7 @@ export function createProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoa
       if (!active || state.data === null) return;
       request?.abort();
       publish({ data: update(state.data), loading: false, refreshing: false });
+      if (state.stale && memoryKey !== undefined) void resource.reload();
     },
     reportError(error: string | null) {
       if (active) publish({ error });
@@ -147,11 +173,11 @@ export type ProbeResource<T> = ReturnType<typeof createProbeResource<T>>;
 
 /** The key names the read's subject, including any server-side filter. */
 export function useProbeResource<T>(loader: ProbeLoader<T>, context: ProbeLoadContext, key: string, options: ProbeResourceOptions = {}) {
-  const { pollIntervalMs, refreshToken, discardOnError } = options;
+  const { pollIntervalMs, refreshToken, discardOnError, remember } = options;
   // The key is deliberately explicit: labels/fallbacks may change while an
   // editing session is open without authorizing another read over its draft.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- context is captured only when its scoped key changes.
-  const resource = useMemo(() => createProbeResource(loader, context, { pollIntervalMs, discardOnError }), [loader, key, pollIntervalMs, discardOnError]);
+  const resource = useMemo(() => createProbeResource(loader, context, { pollIntervalMs, discardOnError, remember, key }), [loader, key, pollIntervalMs, discardOnError, remember]);
   const state = useSyncExternalStore(resource.subscribe, resource.getSnapshot);
   useEffect(() => {
     resource.activate();

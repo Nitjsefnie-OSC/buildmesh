@@ -153,6 +153,7 @@ import {
   LoadingState,
   RefreshControl,
 } from '../shared/Spinner';
+import { ProbeRefreshError } from './ProbeRefreshError';
 import { ProbeTabBody } from './ProbeTabBody';
 import { ProbeToolbar } from './ProbeToolbar';
 import { formatRelativeAge } from '../../lib/time';
@@ -213,8 +214,9 @@ export function usageCountLabel(meters: ProviderMeters[]): string {
 }
 
 export function UsageTab() {
-  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.usage.load, { meshId: null }, 'host');
-  const { error, attempted, refreshing: isRefreshing } = resource.state;
+  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.usage.load, { meshId: null }, 'host', { remember: true });
+  const { error, attempted, stale } = resource.state;
+  const isRefreshing = resource.state.refreshing || (stale && resource.state.loading);
   const meters = resource.state.data?.meters ?? null;
   const accounts = resource.state.data?.accounts ?? [];
   const lastRefreshedAt = resource.state.data?.refreshedAt ?? null;
@@ -246,7 +248,7 @@ export function UsageTab() {
   // the loaded rows, even on a refresh (the in-flight Refresh paints
   // its busy state on the rows container rather than blanking the
   // surface — mirrors GitIssuesTab / GitPullRequestsTab).
-  if (!attempted) {
+  if (!attempted && !stale) {
     return (
       <div className="flex items-center justify-center h-full p-6">
         <LoadingState label="Loading usage…" />
@@ -322,16 +324,7 @@ export function UsageTab() {
           during `isRefreshing` to avoid double-signalling the
           in-flight refresh. */}
       {error !== null && hasRows && !isRefreshing && (
-        <div
-          role="alert"
-          data-testid="usage-refresh-error"
-          className="px-3 py-1 text-micro text-status-error shrink-0 break-words"
-          title={error}
-        >
-          <span className="font-semibold">Refresh failed:</span>{' '}
-          <span className="break-words">{error}</span>
-          {' — showing last known data'}
-        </div>
+        <ProbeRefreshError error={error} testId="usage-refresh-error" />
       )}
 
       <ProbeTabBody

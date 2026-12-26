@@ -451,7 +451,9 @@ Both phone clients put the desktop's node actions on the agent detail screen
 (issue #3170), so stopping an agent has a visible control alongside the
 Android swipe:
 
-- **Rename** opens an inline name field; saving sends
+- **Rename** opens an inline name field. The browser shows the new name while the
+  request is out, and a refusal restores the old one and reopens the field as
+  typed. Saving sends
   `POST /api/nodes/{id}/rename` with the generated `RenameNodeRequest` body.
   The backend validates through `services::agent_node::validate_rename_name`,
   the desktop command's own helper, so an empty or over-long name answers
@@ -675,11 +677,32 @@ how many nodes exist, so reconciling against it would blank a populated Work lis
 a `200` may replace the snapshot. Concretely: `NodeList`'s `catch` routes `401`/`403`
 to `onAuthFailed`, a `5xx` to the **stale notice** (the desktop answered — it just could
 not read its own state — so the full-screen "can't reach the desktop" overlay would be a
-false claim *and* would cover the data we kept), and anything else to `onOffline`; none of
-them clears `nodes`. The next successful poll calls `onReachable`, which retires an
+false claim *and* would cover the data we kept), and anything else to the same notice
+worded for an unreachable desktop. `onOffline` and its full-screen overlay are only for a
+phone with no list to show; none of them clears `nodes`. The next successful poll calls `onReachable`, which retires an
 offline overlay raised while reads were failing, and drops the stale notice. Convergence
 is part of the contract — an overlay that outlives the fault hides data that is already
 fresh.
+
+**Reads commit in start order, and events do not starve them.** `useNodeListSnapshot`
+drops a read only when one that *started* later has already settled. A stream of events on
+a slow link therefore still commits the reads it overtakes; lifecycle patches that arrived
+after a read began are replayed over its rows. Event-driven reads run one at a time with
+one trailing read for whatever arrived meanwhile.
+
+**Screens repaint from the last read.** `src/mobile/screenCache.ts` holds the last
+successful read behind the agent list, Issues, Pull requests, Usage, Archive and Changes,
+plus the list's search, filter and scroll. A screen paints it at once and always starts a
+new read. The cache is memory only and `disconnectWithNotice` clears it, so nothing read
+from a desktop outlives the pairing. Cached rows are a claim about the past: Approve and
+Reject stay disabled until this visit's first list read, and Squash and merge until its
+first pull request read, and again after a failed one. Open and closed pull requests are
+separate entries, so one filter's rows never appear under the other. Renaming and closing
+an agent update the cached list on acknowledgement.
+
+**Code loads ahead of the tap.** Once the desktop has answered, `src/lib/preload.ts`
+loads the chunks one tap away while the page is idle, one at a time, and not at all when
+the browser asks to save data. The terminal chunk waits until an agent is open.
 
 **When the chain runs.** Each tick is a chained `setTimeout` armed only after the
 previous refresh settled, so iterations are `intervalMs` apart rather than overlapping.
@@ -1127,3 +1150,5 @@ are pinned by `tests/unit/mobile-type-tokens.test.ts` and
   result opens the mesh filter, issues screen filtered to that issue, pull
   request focused on that number, or the agent node. Per-mesh GitHub read
   failures are reported beside the results without hiding the readable meshes.
+  In the browser, meshes and agents are searchable at once; each mesh's issues
+  and pull requests join as they arrive, four requests at a time.

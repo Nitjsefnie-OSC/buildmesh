@@ -421,8 +421,9 @@ test('the PR-created toast follows the screen it is shown on', async ({ page }) 
   await expect(page.getByTestId('node-list')).toBeVisible();
   server.replies['/api/nodes'] = 'unreachable';
   await refetchNodes(page);
-  await expect(page.getByTestId('offline-overlay')).toBeVisible();
-  expect(await paintedOver(toast, '[data-testid="offline-overlay"]'), 'the offline overlay should cover the toast').toBe(true);
+  await expect(page.getByTestId('stale-notice')).toBeVisible();
+  await expect(page.getByTestId('offline-overlay')).toHaveCount(0);
+  await expectToastAboveNav(page, toast);
 });
 
 test('the pull indicator stays between the app bar and the list', async ({ page }) => {

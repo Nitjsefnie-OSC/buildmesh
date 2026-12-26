@@ -713,6 +713,47 @@ describe('GitPullRequestsTab', () => {
   // waiting up to 60s for the freshness window to expire. The cache
   // primitive is unit-tested in `dual-key-cache.test.ts`; this test
   // pins the wiring between the merge flow and the cache primitive.
+  it('drops a merged PR on the acknowledgement, without waiting for the list to be read again', async () => {
+    mockBackend({ open: SETTLED_PRS });
+    render(<GitPullRequestsTab />);
+    const target = SETTLED_PRS.find(pr => pr.mergeable)!;
+    await screen.findByText(target.title);
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'get_repo_pulls' ? new Promise(() => {}) : base(cmd, args)
+    ));
+    await userEvent.click(screen.getByRole('button', { name: `Merge pull request #${target.number}` }));
+    await userEvent.click(screen.getByRole('button', { name: `Confirm squash merge of pull request #${target.number}` }));
+    await waitFor(() => expect(screen.queryByText(target.title)).toBeNull());
+  });
+
+  it('reopens on its last rows, holds merging until they are confirmed, and keeps them when the read fails', async () => {
+    mockBackend({ open: SETTLED_PRS });
+    const target = SETTLED_PRS.find(pr => pr.mergeable)!;
+    const mergeButton = () => screen.getByRole('button', { name: `Merge pull request #${target.number}` }) as HTMLButtonElement;
+    const first = render(<GitPullRequestsTab />);
+    await screen.findByText(target.title);
+    expect(mergeButton().disabled).toBe(false);
+    first.unmount();
+
+    let fail!: (error: Error) => void;
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'get_repo_pulls' ? new Promise((_, reject) => { fail = reject; }) : base(cmd, args)
+    ));
+    render(<GitPullRequestsTab />);
+    expect(screen.getByText(target.title)).toBeTruthy();
+    expect(mergeButton().disabled).toBe(true);
+    await act(async () => fail(new Error('offline')));
+    expect(screen.getByRole('alert').textContent).toContain('offline');
+    expect(screen.getByText(target.title)).toBeTruthy();
+    expect(mergeButton().disabled).toBe(true);
+
+    vi.mocked(invoke).mockImplementation(base);
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }));
+    await waitFor(() => expect(mergeButton().disabled).toBe(false));
+  });
+
   it('after a successful merge, refreshOpenPrByPath fires for matching agent nodes', async () => {
     // Agent node whose branch matches PR 201's head ref (`feat/201-add-widget`).
     // Worktree name is empty â†’ `getNodeGitPath` returns `node.path`

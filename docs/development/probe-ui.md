@@ -188,17 +188,32 @@ in that entry. Destination IDs and order derive from the record; the panel
 renders its component, and test preloading traverses its `preload` functions.
 The adapter contains no rendering branches, and tab chunks remain lazy.
 
+`src/lib/preload.ts` owns lazy chunks for both clients. Use `lazyComponent`, not
+`React.lazy`: a plain promise resolves a tick after React has shown the Suspense
+fallback, and React then keeps that fallback for 300 ms even when the chunk is
+already loaded. `lazyComponent` hands a loaded module over synchronously. The
+desktop shell loads `IDLE_SURFACE_LOADERS` once it is idle, and an open Probe
+loads the other tabs. Neither runs before the first screen is up.
+
 `src/lib/probeResource.ts` owns non-path read state. `useProbeResource` takes a
 loader, load context and explicit subject key (including server-side filters).
 A refresh token invalidates the same subject without discarding its data.
-A subject change creates an empty resource and disposes the outgoing one.
+A subject change creates a new resource and disposes the outgoing one. The new
+resource is empty unless the reader passes `remember`: then it starts from the
+last successful read of that subject, marked `stale` until a read confirms it,
+so reopening a tab shows rows while it refreshes. A failed refresh keeps the
+rows, marks them stale, and shows a `ProbeRefreshError` banner. Stale rows are for
+reading: merge controls stay disabled until a read confirms the row. Memory is
+per loader, capped at eight subjects, lost on restart and never used with
+`discardOnError`.
 Within a subject, only the newest live request can commit data, error or
 completion. Reload retains that subject's last successful data; rejection keeps
 it with an error. Reads whose old data would assert current eligibility use
 `discardOnError`, which keeps that data absent through pending retries.
 Disposal aborts the signal and drops late success/rejection,
 even when IPC cannot cancel the backend operation. Returning to a subject starts
-a fresh owner. `mutate` aborts older reads before applying an acknowledged write.
+a fresh owner. `mutate` aborts older reads before applying an acknowledged write,
+and reads again when the rows it changed were stale.
 Manual busy feedback survives competing background reads until the latest read
 settles. Optional polling waits until each read settles before arming its timer.
 PR mergeability keeps its bounded retry budget and row disclosure rules in the tab.
@@ -212,6 +227,44 @@ policy. The resource governs local read publication, not store-owned drafts or
 cross-surface reconciliation. `tests/unit/probe-resource.test.tsx` exercises the
 adapter contract for every destination in both completion orders, plus mutation,
 error, refresh and disposal behavior.
+
+### Answering a click before the backend does
+
+A write whose result the tab can predict shows it at once and undoes it if the
+backend refuses: queue order, circuit enablement, run capacity, issue tags,
+mesh name, colour and layout. Roll back only the field the write changed, and
+only while it still shows that write, so a late refusal never undoes newer
+work. Release the control on the acknowledgement and refresh behind it. A
+failed refresh after a successful write says the write was saved. Writes that
+the server decides (merge, cancel, pause, resume, delete) are never predicted.
+A merged pull request leaves the list on its acknowledgement and stays out if
+the next read still lists it, for as long as the tab stays open.
+
+When writes to the same thing overlap, only the last one to finish settles the
+screen: it shows the last stored value, re-reads and releases the control. An
+earlier one reports its error but neither rolls back nor reads, because either
+would cover the newer edit. The settings panes share `createWriteOrder` for
+this, and show stored pairings without waiting for the host verification
+checks. The Circuits tab counts writes per mesh, and `meshStore` tracks each
+field.
+
+### Timing an interaction
+
+`scripts/interaction-timings.mjs` measures the wait between a click and the
+screen answering it, on desktop and phone, against a mock backend that is slow
+(600 ms a local call, 1.5 s a GitHub call), large or failing. Build a bundle for
+each commit to compare, then run the script on each:
+
+```bash
+npx vite build --outDir /tmp/after/desktop --emptyOutDir
+npx vite build --mode mobile --outDir /tmp/after/mobile --emptyOutDir
+node scripts/interaction-timings.mjs /tmp/after --runs 3 --only Phone
+```
+
+`--only` filters by name, `--out` writes JSON and `--video` records each run. A
+row with a failed sample prints `null`. The backend is a mock, so the numbers
+show what the interface does with a given delay, not how long a real desktop or
+GitHub takes.
 
 ## Probe Context Lenses (issue #1456)
 Probe destinations have explicit ownership in `src/lib/probeContext.ts`; the

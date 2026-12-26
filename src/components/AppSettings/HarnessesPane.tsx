@@ -29,6 +29,7 @@ import { HarnessLoginsSection } from './HarnessLoginsSection';
 import { SettingsSection } from './SettingsRow';
 import { ResourceLoadStatus } from './ResourceLoadStatus';
 import { getHostPairingVerifications } from './settingsUtils';
+import { createWriteOrder, inOrder } from './writeOrder';
 import { useSettingsData, type PairingsPayload } from './SettingsDataContext';
 import { isWindows } from '../../lib/platform';
 import { listSpawnConfigurations, getLaunchTargets, getHarnessModelCatalog, saveSpawnConfiguration, deleteSpawnConfiguration, verifyLaunchConfiguration, reorderSpawnConfigurations } from '../../lib/tauri/provider';
@@ -68,6 +69,7 @@ export function HarnessesPane({
     loadProviders,
     loadAccounts,
     loadPairings,
+    dropReads,
     retryResource,
     setError,
     siteDirtyChange,
@@ -80,6 +82,14 @@ export function HarnessesPane({
   // on failure. The remaining three are pure reads off the committed
   // payload and are derived inline (see below).
   const [pairings, setPairings] = useState<ProviderPairing[]>([]);
+  const [pairingOrders] = useState(() => createWriteOrder<string[]>());
+  const [harnessOrders] = useState(() => createWriteOrder<string[]>());
+  const reloadPairings = async () => {
+    if (pairingOrders.idle()) await loadPairings();
+  };
+  const reloadProviders = async () => {
+    if (harnessOrders.idle()) await loadProviders();
+  };
   const [pairingVerifications, setPairingVerifications] = useState<PairingVerification[]>([]);
 
   // Adopt each committed pairing load *during render* rather than from an
@@ -97,7 +107,7 @@ export function HarnessesPane({
   if (pairingsPayload && pairingsPayload !== adopted) {
     setAdopted(pairingsPayload);
     setPairings(pairingsPayload.effective);
-    setPairingVerifications(pairingsPayload.verifications);
+    if (pairingsPayload.verifications !== adopted?.verifications) setPairingVerifications(pairingsPayload.verifications);
   }
 
   // Pure reads off the committed payload — no local copy, so they cannot
@@ -207,7 +217,7 @@ export function HarnessesPane({
       // account card shows a stale "no key" state until the modal is
       // reopened. Update and detach below deliberately do NOT refresh
       // accounts — neither mutates a provider's key.
-      await Promise.all([loadRouting(), loadProviders(), loadAccounts(), loadPairings()]);
+      void Promise.all([loadRouting(), reloadProviders(), loadAccounts(), reloadPairings()]);
     } catch (e) {
       setError(formatError(e));
       throw e;
@@ -221,28 +231,40 @@ export function HarnessesPane({
     modelTiers: api.ModelTiers | null,
   ) => {
     setError(null);
+    dropReads('pairings');
     try {
       await api.updateProviderPairing(harnessId, providerId, baseUrl, modelTiers);
       // Update changes pairings too (model tiers / base URL live
       // on the pairing, not on the provider). Concurrent since
       // issue #1935 — neither refresh needs the other's result.
-      await Promise.all([loadRouting(), loadProviders(), loadPairings()]);
+      setPairings(current => current.map(pairing => (
+        pairing.harness_id === harnessId && pairing.provider_id === providerId
+          ? { ...pairing, base_url: baseUrl, model_tiers: modelTiers ?? pairing.model_tiers }
+          : pairing
+      )));
+      void Promise.all([loadRouting(), reloadProviders(), reloadPairings()]);
     } catch (e) {
       setError(formatError(e));
+      void reloadPairings();
       throw e;
     }
   };
 
   const handleDetachProvider = async (harnessId: string, providerId: string) => {
     setError(null);
+    dropReads('pairings');
     try {
       await api.removeProviderPairing(harnessId, providerId);
       // Detach removes the pairing — both providers and pairings
       // need refresh. Concurrent since issue #1935 (same reasoning
       // as attach).
-      await Promise.all([loadRouting(), loadProviders(), loadPairings()]);
+      setPairings(current => current.filter(pairing => (
+        pairing.harness_id !== harnessId || pairing.provider_id !== providerId
+      )));
+      void Promise.all([loadRouting(), reloadProviders(), reloadPairings()]);
     } catch (e) {
       setError(formatError(e));
+      void reloadPairings();
       throw e;
     }
   };
@@ -301,14 +323,25 @@ export function HarnessesPane({
         (rank.get(a.provider_id) ?? previousIndex.get(a.provider_id) ?? 0) -
         (rank.get(b.provider_id) ?? previousIndex.get(b.provider_id) ?? 0),
     );
+    dropReads('pairings');
+    const settle = pairingOrders.begin(harnessId, within.map(p => p.provider_id), reorderedWithin.map(p => p.provider_id));
+    const showStored = (settled: { stored: string[] } | null) => {
+      if (!settled) return;
+      setPairings(current => [
+        ...current.filter(p => p.harness_id !== harnessId),
+        ...inOrder(current.filter(p => p.harness_id === harnessId), settled.stored, p => p.provider_id),
+      ]);
+    };
     setPairings([...outside, ...reorderedWithin]);
     setError(null);
     try {
       await api.setProxiedProviderOrder(harnessId, newProviderIds);
+      showStored(settle(true));
     } catch (e) {
-      setPairings(previous);
+      showStored(settle(false));
       setError(formatError(e));
     }
+    void reloadPairings();
   };
 
   // Persist a new spawn-menu harness order (issue #573). Optimistically reorder
@@ -321,19 +354,22 @@ export function HarnessesPane({
   // `previous` is read from `providersRef` (issue #581) so a handler running
   // against a stale closure still rolls back to the latest committed state.
   const handleReorderHarnesses = async (order: string[]) => {
-    const previous = providersRef.current;
-    const reordered = [
-      ...order.flatMap(id => previous.filter(p => p.harness_id === id)),
-      ...previous.filter(p => !order.includes(p.harness_id)),
-    ];
-    setProviders(reordered);
+    const shown = [...new Set(providersRef.current.map(p => p.harness_id))];
+    const settle = harnessOrders.begin('order', shown, order);
+    const showStored = (settled: { stored: string[] } | null) => {
+      if (settled) setProviders(prev => inOrder(prev, settled.stored, p => p.harness_id));
+    };
+    dropReads('providers');
+    setProviders(prev => inOrder(prev, order, p => p.harness_id));
     setError(null);
     try {
       await api.setHarnessOrder(order);
+      showStored(settle(true));
     } catch (e) {
-      setProviders(previous);
+      showStored(settle(false));
       setError(formatError(e));
     }
+    void reloadProviders();
   };
 
   // Issue #1150 / #1148: persist one harness's application default.

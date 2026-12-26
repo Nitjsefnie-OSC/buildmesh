@@ -236,6 +236,28 @@ describe('CenterDiffOverlay (#379)', () => {
     });
   });
 
+  it('keeps the file drawer through a jump, a failure and a retry', async () => {
+    let fail = true;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'node_changed_files') return Promise.resolve({ files: ['src/app.ts', 'src/other.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0 })), total: 2, truncated: false });
+      if (cmd === 'diff_node_file_against_base') {
+        return args?.filePath === 'src/other.ts' && fail ? Promise.reject(new Error('worktree lock')) : Promise.resolve(DIFF);
+      }
+      return Promise.resolve({});
+    });
+    const { rerender } = render(<CenterDiffOverlay diff={BASE_CTX} />);
+    fireEvent.click(await screen.findByTestId('diff-file-nav-toggle'));
+    const drawerRow = await screen.findByTitle('src/other.ts');
+    rerender(<CenterDiffOverlay diff={{ ...BASE_CTX, filePath: 'src/other.ts' }} />);
+    expect(screen.getByText('Loading diff…')).toBeTruthy();
+    expect(document.contains(drawerRow)).toBe(true);
+    expect((await screen.findByRole('alert')).textContent).toContain('worktree lock');
+    expect(document.contains(drawerRow)).toBe(true);
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('falls back to the mesh name when the context has no node', async () => {
     const headCtx: DiffContext = { ...BASE_CTX, nodeId: null, source: 'head', rootPath: '/repo' };
     render(<CenterDiffOverlay diff={headCtx} />);

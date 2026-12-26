@@ -18,19 +18,25 @@ const mockInvoke = invoke as ReturnType<typeof vi.fn>;
 const agentStoreMock = vi.hoisted(() => {
   const fetchAgentNodes = vi.fn().mockResolvedValue(undefined);
   const setActiveNode = vi.fn();
+  const removeAgentNode = vi.fn();
   const state: {
     nodesById: Record<number, AgentNode>;
     nodeIds: number[];
     activeNodeId: number | null;
     fetchAgentNodes: typeof fetchAgentNodes;
     setActiveNode: typeof setActiveNode;
+    removeAgentNode: typeof removeAgentNode;
   } = {
     nodesById: {},
     nodeIds: [],
     activeNodeId: null,
     fetchAgentNodes,
     setActiveNode,
+    removeAgentNode,
   };
+  removeAgentNode.mockImplementation((id: number) => {
+    if (state.activeNodeId === id) state.activeNodeId = null;
+  });
   setActiveNode.mockImplementation((id: number | null) => {
     state.activeNodeId = id;
   });
@@ -44,12 +50,6 @@ const agentStoreMock = vi.hoisted(() => {
 
 vi.mock('../../src/stores/agentNodeStore', () => ({
   useAgentNodeStore: agentStoreMock.useAgentNodeStore,
-}));
-
-const disposeTerminalMock = vi.hoisted(() => vi.fn());
-vi.mock('../../src/components/Terminal/Terminal', () => ({
-  disposeTerminal: disposeTerminalMock,
-  AgentTerminal: () => null,
 }));
 
 const { deleteMeshWithCleanup } = await import('../../src/lib/meshLifecycle');
@@ -124,20 +124,21 @@ describe('deleteMeshWithCleanup', () => {
     expect(agentStoreMock.state.fetchAgentNodes).toHaveBeenCalledTimes(1);
   });
 
-  it('disposes each doomed node terminal and leaves the survivors alone', async () => {
+  it('drops each doomed node and its terminal before the re-read answers, and leaves the survivors alone', async () => {
     seedAgentNodes([
       makeNode({ id: 10, mesh_id: 1 }),
       makeNode({ id: 11, mesh_id: 1 }),
       makeNode({ id: 12, mesh_id: 2 }),
     ]);
     stubDelete([OTHER_MESH]);
+    agentStoreMock.state.fetchAgentNodes.mockReturnValueOnce(new Promise(() => {}));
 
     await deleteMeshWithCleanup(1);
 
-    expect(disposeTerminalMock).toHaveBeenCalledTimes(2);
-    expect(disposeTerminalMock).toHaveBeenCalledWith(10);
-    expect(disposeTerminalMock).toHaveBeenCalledWith(11);
-    expect(disposeTerminalMock).not.toHaveBeenCalledWith(12);
+    expect(agentStoreMock.state.removeAgentNode).toHaveBeenCalledTimes(2);
+    expect(agentStoreMock.state.removeAgentNode).toHaveBeenCalledWith(10);
+    expect(agentStoreMock.state.removeAgentNode).toHaveBeenCalledWith(11);
+    expect(agentStoreMock.state.removeAgentNode).not.toHaveBeenCalledWith(12);
   });
 
   it('disposes nothing when the doomed Mesh had no nodes', async () => {
@@ -146,7 +147,7 @@ describe('deleteMeshWithCleanup', () => {
 
     await deleteMeshWithCleanup(7);
 
-    expect(disposeTerminalMock).not.toHaveBeenCalled();
+    expect(agentStoreMock.state.removeAgentNode).not.toHaveBeenCalled();
   });
 
   it('announces the scope move when the deleted Mesh was the selected one', async () => {
@@ -182,7 +183,6 @@ describe('deleteMeshWithCleanup', () => {
     await deleteMeshWithCleanup(1);
 
     expect(agentStoreMock.state.activeNodeId).toBeNull();
-    expect(agentStoreMock.state.setActiveNode).toHaveBeenCalledWith(null);
   });
 
   it('leaves activeNodeId alone when it pointed into another Mesh', async () => {
@@ -208,7 +208,7 @@ describe('deleteMeshWithCleanup', () => {
 
     await expect(deleteMeshWithCleanup(1)).rejects.toThrow('backend says no');
     expect(useMeshStore.getState().error).toContain('backend says no');
-    expect(disposeTerminalMock).not.toHaveBeenCalled();
+    expect(agentStoreMock.state.removeAgentNode).not.toHaveBeenCalled();
     expect(agentStoreMock.state.fetchAgentNodes).not.toHaveBeenCalled();
     expect(agentStoreMock.state.activeNodeId).toBe(10);
     expect(useMeshStore.getState().selectedMeshId).toBe(1);

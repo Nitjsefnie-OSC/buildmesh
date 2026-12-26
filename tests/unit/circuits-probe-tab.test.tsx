@@ -959,6 +959,74 @@ describe('CircuitsProbeTab', () => {
     });
   });
 
+  it('moves a queued run and flips a circuit before the backend answers, and puts both back on refusal', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let refuse!: (error: Error) => void;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'move_circuit_run' || cmd === 'set_circuit_enabled'
+        ? new Promise((_, reject) => { refuse = reject; })
+        : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const order = () => [...document.querySelectorAll('[data-testid^="queue-run-"]')].map(row => row.getAttribute('data-testid'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Move run 22 to top' }));
+    expect(order()).toEqual(['queue-run-22', 'queue-run-21']);
+    await act(async () => refuse(new Error('queue moved')));
+    expect(order()).toEqual(['queue-run-21', 'queue-run-22']);
+    expect(screen.getByRole('alert').textContent).toContain('queue moved');
+
+    fireEvent.click(screen.getByTestId('circuits-view-manage'));
+    const enabled = () => (screen.getByRole('checkbox', { name: `Enable ${CIRCUIT.name}` }) as HTMLInputElement).checked;
+    fireEvent.click(screen.getByRole('checkbox', { name: `Enable ${CIRCUIT.name}` }));
+    expect(enabled()).toBe(false);
+    await act(async () => refuse(new Error('disk full')));
+    expect(enabled()).toBe(true);
+  });
+
+  it('stays busy and keeps the newer move when an overlapping older one is refused', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    const moves: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'move_circuit_run'
+        ? new Promise<void>((resolve, reject) => { moves.push({ resolve: () => resolve(), reject }); })
+        : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const order = () => [...document.querySelectorAll('[data-testid^="queue-run-"]')].map(row => row.getAttribute('data-testid'));
+    const toTop = await screen.findByRole('button', { name: 'Move run 22 to top' });
+    act(() => { toTop.click(); toTop.click(); });
+    expect(moves).toHaveLength(2);
+    await act(async () => moves[0].reject(new Error('older move refused')));
+    expect(screen.getByRole('alert').textContent).toContain('older move refused');
+    expect(order()).toEqual(['queue-run-22', 'queue-run-21']);
+    expect(screen.getByRole('button', { name: 'Move run 21 to top' })).toHaveProperty('disabled', true);
+    await act(async () => moves[1].resolve());
+    expect(screen.getByRole('button', { name: 'Move run 22 to top' })).toHaveProperty('disabled', false);
+  });
+
+  it('reads the queue again when the last of two overlapping actions is refused', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    let refuse!: (error: Error) => void;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'cancel_circuit_runs' ? new Promise((_, reject) => { refuse = reject; }) : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const toTop = await screen.findByRole('button', { name: 'Move run 22 to top' });
+    const cancelAll = screen.getByRole('button', { name: /^Cancel all/ });
+    await act(async () => { toTop.click(); cancelAll.click(); });
+    const reads = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'list_circuit_probe').length;
+    const before = reads();
+    await act(async () => refuse(new Error('cancel refused')));
+    expect(reads()).toBe(before + 1);
+    expect(screen.getByRole('alert').textContent).toContain('cancel refused');
+  });
+
   it('shows the complete queue nearest-first with reorder, top/bottom and cancel controls', async () => {
     mockBackend({ queue: QUEUE });
     const user = userEvent.setup();
@@ -1004,7 +1072,6 @@ describe('CircuitsProbeTab', () => {
       expect(invoke).toHaveBeenCalledWith('cancel_circuit_runs', { runIds: [21] });
     });
   });
-
 
   it('queues a free-text prompt through the sole enabled issue review circuit', async () => {
     mockBackend({ circuits: [ISSUE_REVIEW_CIRCUIT], runs: [], queue: [] });
@@ -2643,7 +2710,7 @@ describe('CircuitsProbeTab run diagnostics (#1468)', () => {
       mockBackend({ runs: [RUN_DONE] });
       openProbeDestination('circuits');
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(1000);
       });
       fireEvent.click(screen.getByTestId('circuits-view-history'));
       expect(screen.getByTestId('run-card-11')).toBeTruthy();

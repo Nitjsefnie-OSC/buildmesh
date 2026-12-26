@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useRef } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useMeshStore } from '../../stores/meshStore';
 import { getMeshColor } from '../../lib/meshColors';
@@ -17,6 +17,7 @@ import { preferredDockWidth } from '../../lib/dockSizing';
 import { ProbeToolRail, LABEL_COLLAPSE_WIDTH } from './ProbeToolRail';
 import { RelatedTools } from './RelatedTools';
 import { probeGroupId } from '../../lib/probeGroups';
+import { preloadWhenIdle } from '../../lib/preload';
 import { EmptyState } from '../shared/Spinner';
 import { Separator } from '../shared/Separator';
 import {
@@ -70,6 +71,7 @@ export function ProbePanel() {
  * the closed-state `ProbePanel` render cost is one boolean comparison.
  */
 function ProbePanelContent() {
+  useEffect(() => preloadWhenIdle(Object.values(PROBE_TAB_DEFINITIONS).map(tab => tab.preload)), []);
   const probeTab = useUIStore((s) => s.probeTab);
   const toggleProbe = useUIStore((s) => s.toggleProbe);
   // Issue #724 — the panel is now horizontally resizable (default 360px,

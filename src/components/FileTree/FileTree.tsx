@@ -10,15 +10,12 @@ import {
 import {
   listDirectory,
   type FileNode,
-  diffFileAgainstHead,
-  type DiffResult,
   type GitStatus,
 } from '../../lib/tauri';
 import { useChangedFiles } from '../../hooks/useChangedFiles';
 import { useAsyncEffect } from '../../hooks/useAsyncEffect';
 import { fileDiffStatusMeta as statusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
-import { addToast } from '../../stores/toastStore';
 
 /** Lucide-style glyphs for the tree rows. */
 function ChevronRightIcon({ className }: { className?: string }) {
@@ -73,7 +70,7 @@ function FileIcon({ className }: { className?: string }) {
   );
 }
 
-type ChangedFileSelect = (path: string, diff: DiffResult, relativePath: string) => void;
+type ChangedFileSelect = (path: string, relativePath: string) => void;
 
 interface FileTreeSelectionProps {
   rootPath: string;
@@ -85,15 +82,10 @@ interface FileTreeSelectionProps {
   selectedFile: string | null;
   /** Callback to set the selected file */
   onFileSelect: (path: string | null) => void;
-  /** Optional destination owner shared with other file-selection entrypoints. */
-  onFileSelectionStart?: () => AbortSignal;
   /** A containing panel can keep recovery outside its body scroller. */
   onReadError?: (error: string | null, retry: () => void) => void;
 }
 
-// A badged changed file must have a diff action; it cannot fall through to
-// the unchanged-file editor action. The callback carries an absolute selection
-// path, loaded diff, and repository-relative action path.
 type FileTreeProps = FileTreeSelectionProps & (
   | { showGitStatus: true; onChangedFileSelect: ChangedFileSelect }
   | { showGitStatus: false; onChangedFileSelect?: ChangedFileSelect }
@@ -113,7 +105,6 @@ export function FileTree({
   onUnchangedFileSelect,
   selectedFile,
   onFileSelect,
-  onFileSelectionStart,
   onReadError,
 }: FileTreeProps) {
   const [treeState, setTreeState] = useState<FileNode | null>(null);
@@ -128,12 +119,6 @@ export function FileTree({
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
   // Roving tabindex — exactly one row is `tabIndex={0}` at a time.
   const [activeIndex, setActiveIndex] = useState(0);
-  const selectionVersion = useRef(0);
-  useEffect(() => {
-    const owner = selectionVersion;
-    owner.current++;
-    return () => { owner.current++; };
-  }, [rootPath, reloadKey]);
 
   useAsyncEffect((signal) => {
     if (!rootPath) return;
@@ -190,44 +175,15 @@ export function FileTree({
   );
 
   const handleFileClick = useCallback(
-    async (path: string, relPath: string, isChanged: boolean) => {
-      const version = ++selectionVersion.current;
-      const selectionSignal = onFileSelectionStart?.();
+    (path: string, relPath: string, isChanged: boolean) => {
       if (isChanged && onChangedFileSelect) {
-        // Capture the previous selection so the failure branch can roll
-        // it back. A bare `onFileSelect(null)` would clear any pre-existing
-        // highlight — the user might have had a different file open before
-        // clicking, and clobbering that one too looks like two dead clicks
-        // (issue #1245).
-        const previousSelection = selectedFile;
         onFileSelect(path);
-        try {
-          // diff_file_against_head joins session_path + file_path, so the
-          // file_path must be relative to the repo root.
-          const diff = await diffFileAgainstHead(gitRootPath, relPath);
-          if (version !== selectionVersion.current || selectionSignal?.aborted) return;
-          onChangedFileSelect(path, diff, relPath);
-        } catch (e) {
-          if (version !== selectionVersion.current || selectionSignal?.aborted) return;
-          // Issue #1245 — surface the failure AND undo the optimistic
-          // highlight. Without the rollback the row sits selected as if a
-          // diff had opened, while nothing actually did — the highlight
-          // would lie about an open diff for the rest of the session.
-          // Toast mirrors the convention used by NodeItem.tsx and the
-          // sibling ChangedFilesSection call site so all diff-load
-          // failures dedup under one 'Review' provider slot.
-          addToast(
-            'Review',
-            `Failed to load diff for ${relPath}: ${formatError(e)}`,
-            'error',
-          );
-          onFileSelect(previousSelection);
-        }
+        onChangedFileSelect(path, relPath);
       } else if (onUnchangedFileSelect) {
         onUnchangedFileSelect(path);
       }
     },
-    [gitRootPath, onChangedFileSelect, onUnchangedFileSelect, onFileSelect, onFileSelectionStart, selectedFile]
+    [onChangedFileSelect, onUnchangedFileSelect, onFileSelect]
   );
 
   // Flatten the tree to the rows the user can see right now. The keyboard

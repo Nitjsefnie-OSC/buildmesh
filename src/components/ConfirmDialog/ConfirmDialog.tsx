@@ -8,9 +8,10 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   className?: string;
+  busyLabel?: string | null;
 }
 
-export function ConfirmDialog({ title, message, confirmLabel = 'Delete', onConfirm, onCancel, className }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, message, confirmLabel = 'Delete', onConfirm, onCancel, className, busyLabel = null }: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
     <Modal onClose={onCancel} labelledBy="confirm-dialog-title" maxWidth="max-w-sm" className={className} defaultFocusRef={cancelRef}>
@@ -28,9 +29,10 @@ export function ConfirmDialog({ title, message, confirmLabel = 'Delete', onConfi
         <button
           type="button"
           onClick={onConfirm}
+          disabled={busyLabel !== null}
           className="px-3 py-1.5 text-micro text-on-destructive bg-destructive/80 hover:bg-destructive active:bg-destructive-strong disabled:bg-bg-card-hover disabled:text-text-muted rounded-md transition-colors"
         >
-          {confirmLabel}
+          {busyLabel ?? confirmLabel}
         </button>
       </div>
     </Modal>

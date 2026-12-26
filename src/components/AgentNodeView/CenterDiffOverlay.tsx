@@ -445,15 +445,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
           route through `setViewMode`, so they stay in sync without
           duplicating the localStorage write. */}
       {(viewMode, setViewMode) =>
-        error ? (
-          <div className="h-full flex items-center justify-center text-accent-red text-micro px-3 text-center">
-            {error}
-          </div>
-        ) : files === null ? (
-          <div className="h-full flex items-center justify-center">
-            <LoadingState label="Loading diff…" />
-          </div>
-        ) : (
+        (
           <div className="h-full flex min-h-0">
             {/* Issue #1374 (item 3) — collapsible Quick File Navigation
                 Drawer. Sits as a left-edge side panel inside the body;
@@ -482,6 +474,19 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                 </button>
               </div>
               <div className="flex-1 min-h-0 overflow-auto">
+                {error ? (
+                  <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">
+                    <p className="max-w-full break-words">{error}</p>
+                    <button type="button" onClick={() => void fetchDiff()}
+                      className="min-h-[24px] rounded-md border border-border-default px-2 text-text-primary hover:bg-bg-card-hover">
+                      Retry
+                    </button>
+                  </div>
+                ) : files === null ? (
+                  <div className="h-full flex items-center justify-center">
+                    <LoadingState label="Loading diff…" />
+                  </div>
+                ) : <>
                 {backgroundError && (
                   // Issue #1264 — subtle "refresh failed" chip. The diff
                   // below is still the last-successful render; the chip
@@ -510,6 +515,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   onModeChange={setViewMode}
                   onLoadLargeFile={loadLargeFile}
                 />
+                </>}
               </div>
             </div>
           </div>

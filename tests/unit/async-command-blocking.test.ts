@@ -80,6 +80,10 @@ const FORBIDDEN_UI_THREAD = [
   },
   { kind: 'process spawn', re: /\bCommand::new\s*\(|\bcommand_no_window\s*\(/g },
   { kind: 'blocking network', re: /\breqwest::blocking::/g },
+  {
+    kind: 'circuit spawn barrier',
+    re: /\bcircuit_control::(?:cancel_run|cancel_runs|delete_circuit)\s*\(/g,
+  },
 ] as const;
 
 export interface BlockingViolation {

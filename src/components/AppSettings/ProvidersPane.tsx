@@ -55,7 +55,7 @@ export function ProvidersPane({ onManageConfigurations }: { onManageConfiguratio
   // trivial content and shouldn't inherit the node's model.
   const [namingProvider, setNamingProvider] = useState<string | null>(null);
   const [namingSaving, setNamingSaving] = useState(false);
-  const [companionSaving, setCompanionSaving] = useState(false);
+  const [companionPending, setCompanionPending] = useState<string | null | undefined>(undefined);
   // The preferences payload whose picker values are currently rendered.
   const [adoptedPrefs, setAdoptedPrefs] = useState<AppPreferences | null>(null);
 
@@ -110,7 +110,7 @@ export function ProvidersPane({ onManageConfigurations }: { onManageConfiguratio
 
   const handleSaveCompanion = async (launchConfiguration: string | null) => {
     if (!preferences) return;
-    setCompanionSaving(true);
+    setCompanionPending(launchConfiguration);
     setError(null);
     try {
       await saveCompanionSettings({
@@ -120,7 +120,7 @@ export function ProvidersPane({ onManageConfigurations }: { onManageConfiguratio
     } catch (error) {
       setError(formatError(error));
     } finally {
-      setCompanionSaving(false);
+      setCompanionPending(undefined);
     }
   };
 
@@ -291,9 +291,9 @@ export function ProvidersPane({ onManageConfigurations }: { onManageConfiguratio
           details={<>Uses the same background inference capabilities as auto-naming. Saved model and effort settings apply. Leave unset to use the app default, then Claude Code. Unsupported configurations show why they are unavailable.</>}>
           <SpawnOptionPicker id="companion-launch" size="md" ariaLabel="AI Assistant" unsetValue={null}
             onManageConfigurations={onManageConfigurations}
-            providers={routingChoices} value={preferences?.companion?.launch_configuration ?? null}
+            providers={routingChoices} value={companionPending !== undefined ? companionPending : preferences?.companion?.launch_configuration ?? null}
             unsetLabel="App default (Claude Code when unset)"
-            disabled={!prefsLoaded || !routingReady || companionSaving}
+            disabled={!prefsLoaded || !routingReady || companionPending !== undefined}
             filter={(option) => option.harness_id !== 'terminal'}
             decorate={backgroundInferenceOption}
             onSelect={handleSaveCompanion} />

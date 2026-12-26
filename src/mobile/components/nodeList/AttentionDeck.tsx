@@ -4,9 +4,9 @@ import { AttentionCard } from './AttentionCard';
 import { SectionHeading } from './SectionHeading';
 import type { SentAction, SentMarker } from './types';
 
-export function AttentionDeck({ attentionNodes, meshes, circuitRuns, providers, keyBusy, keySent, sendQuickAction, onOpenNode }: {
+export function AttentionDeck({ attentionNodes, meshes, circuitRuns, providers, keyBusy, keySent, live, sendQuickAction, onOpenNode }: {
   attentionNodes: AgentNode[]; meshes: Mesh[]; circuitRuns: Map<number, NodeCircuitRun>; providers: Provider[];
-  keyBusy: Map<number, SentAction>; keySent: Map<number, SentMarker>; sendQuickAction: (nodeId: number, requestKey: string, action: SentAction) => Promise<void>; onOpenNode: (node: AgentNode, prompt?: string, draft?: string) => void;
+  keyBusy: Map<number, SentAction>; keySent: Map<number, SentMarker>; live: boolean; sendQuickAction: (nodeId: number, requestKey: string, action: SentAction) => Promise<void>; onOpenNode: (node: AgentNode, prompt?: string, draft?: string) => void;
 }) {
   return <>
               {attentionNodes.length > 0 && (
@@ -40,6 +40,7 @@ export function AttentionDeck({ attentionNodes, meshes, circuitRuns, providers, 
                           request={request}
                           circuitRun={circuitRuns.get(node.id)}
                           providers={providers}
+                          live={live}
                           busy={keyBusy.get(node.id)}
                           sent={
                             marker?.requestKey === request.key

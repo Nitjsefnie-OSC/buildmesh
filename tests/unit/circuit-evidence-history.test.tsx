@@ -483,3 +483,16 @@ it('shows a verification result by default, with its output one disclosure away'
   expect(unrun.textContent).toContain('Could not run \u2014 it did not finish within 120 seconds');
   expect(unrun.querySelector('details')).toBeNull();
 });
+
+it('keeps its rows while a run update is read, and drops them for another run', async () => {
+  vi.mocked(circuitRunHistory).mockResolvedValueOnce({ entries: [entry], coverage: [], checkpoints: [] });
+  const { container, rerender } = render(<CircuitEvidenceHistory runId={3} updatedAt="one" />);
+  fireEvent.click(container.querySelector('summary')!);
+  await waitFor(() => expect(container.textContent).toContain('github'));
+  vi.mocked(circuitRunHistory).mockReturnValue(new Promise(() => {}));
+  rerender(<CircuitEvidenceHistory runId={3} updatedAt="two" />);
+  expect(circuitRunHistory).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain('github');
+  rerender(<CircuitEvidenceHistory runId={4} updatedAt="one" />);
+  await waitFor(() => expect(container.textContent).not.toContain('github'));
+});

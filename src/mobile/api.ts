@@ -393,8 +393,8 @@ export interface GitStatusWindow {
   review: import("../types/generated/ChangeSetReview").ChangeSetReview | null;
 }
 
-export async function gitStatus(agentId: number): Promise<GitStatusWindow> {
-  const response = await apiFetch(`/api/agents/${agentId}/git/status`);
+export async function gitStatus(agentId: number, signal?: AbortSignal): Promise<GitStatusWindow> {
+  const response = await apiFetch(`/api/agents/${agentId}/git/status`, { signal });
   const files = (await response.json()) as GitStatusEntry[];
   const reported = Number(response.headers?.get("X-Buildmesh-Changed-Files-Total"));
   const total = Number.isFinite(reported) && reported > 0 ? reported : files.length;
@@ -406,8 +406,8 @@ export async function gitStatus(agentId: number): Promise<GitStatusWindow> {
   };
 }
 
-export async function gitSummary(agentId: number): Promise<GitSummary> {
-  return (await apiFetch(`/api/agents/${agentId}/git/summary`)).json();
+export async function gitSummary(agentId: number, signal?: AbortSignal): Promise<GitSummary> {
+  return (await apiFetch(`/api/agents/${agentId}/git/summary`, { signal })).json();
 }
 
 export async function gitBranch(agentId: number, signal?: AbortSignal): Promise<{ branch: string }> {
@@ -423,8 +423,8 @@ export async function diffFile(
   return (await apiFetch(`/api/agents/${agentId}/diff?${q}`)).json();
 }
 
-export async function ghAuthOk(): Promise<boolean> {
-  const j = (await (await apiFetch("/api/gh/auth")).json()) as { ok: boolean };
+export async function ghAuthOk(signal?: AbortSignal): Promise<boolean> {
+  const j = (await (await apiFetch("/api/gh/auth", { signal })).json()) as { ok: boolean };
   return j.ok;
 }
 
@@ -588,8 +588,9 @@ export type { LaunchChoice };
 
 export async function discoverAgentNodes(
   meshId: number,
+  signal?: AbortSignal,
 ): Promise<ArchivedAgentNode[]> {
-  return (await apiFetch(`/api/meshes/${meshId}/agent-nodes/discover`)).json();
+  return (await apiFetch(`/api/meshes/${meshId}/agent-nodes/discover`, { signal })).json();
 }
 
 export async function importAndResume(

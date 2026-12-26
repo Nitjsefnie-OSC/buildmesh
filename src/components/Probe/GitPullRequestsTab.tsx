@@ -26,6 +26,7 @@ import { MergeMethodMenu } from './MergeMethodMenu';
 import { SpawnButtonCluster } from '../Sidebar/SpawnButtonCluster';
 import { ProbeRow } from './ProbeRow';
 import { ContributorPill } from './ContributorPill';
+import { ProbeRefreshError } from './ProbeRefreshError';
 import { ProbeTabBody } from './ProbeTabBody';
 import { FeedCompletenessNote } from './FeedCompletenessNote';
 import type { GitHubPageCompleteness } from '../../types/generated/GitHubPageCompleteness';
@@ -237,12 +238,18 @@ export function GitPullRequestsTab() {
   const getDefaultReviewerProvider = useMeshStore((s) => s.getDefaultReviewerProvider);
 
   const [stateFilter, setStateFilter] = useState<StateFilter>('open');
-  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.pulls.load, { meshId: activeMeshId, filter: stateFilter }, `${activeMeshId}:${stateFilter}`);
-  const { loading, error } = resource.state;
+  const resource = useProbeResource(PROBE_TAB_DEFINITIONS.pulls.load, { meshId: activeMeshId, filter: stateFilter }, `${activeMeshId}:${stateFilter}`, { remember: true });
+  const { loading, error, stale } = resource.state;
+  const rowsConfirmed = !stale && error === null;
   // The first page is the resource's own read; every further page is appended
   // here by "Load more". `morePages` keeps its own cursor because once a page
   // has been appended, the next cursor comes from that page, not the first.
-  const basePrs = useMemo(() => resource.state.data?.items ?? [], [resource.state.data]);
+  const [mergedUrls, setMergedUrls] = useState<ReadonlySet<string>>(new Set());
+  const listed = useCallback(
+    (pr: GitHubPullRequest) => stateFilter !== 'open' || !mergedUrls.has(pr.url),
+    [stateFilter, mergedUrls],
+  );
+  const basePrs = useMemo(() => (resource.state.data?.items ?? []).filter(listed), [resource.state.data, listed]);
   const [morePages, setMorePages] = useState<{
     items: GitHubPullRequest[];
     cursor: string | null;
@@ -265,12 +272,12 @@ export function GitPullRequestsTab() {
     if (morePages === null) return basePrs;
     const seen = new Set(basePrs.map((pr) => pr.number));
     const appended = morePages.items.filter((pr) => {
-      if (seen.has(pr.number)) return false;
+      if (seen.has(pr.number) || !listed(pr)) return false;
       seen.add(pr.number);
       return true;
     });
     return [...basePrs, ...appended];
-  }, [basePrs, morePages]);
+  }, [basePrs, morePages, listed]);
   const firstPageCompleteness = resource.state.data?.completeness ?? null;
   const nextCursor = morePages === null
     ? (resource.state.data?.next_cursor ?? null)
@@ -280,7 +287,6 @@ export function GitPullRequestsTab() {
   // While more pages are available, the "Load more" button is the affordance
   // and the truncation note would only repeat it. Once paging stops (end of
   // list, or the page budget) the note describes what the list actually holds.
-  //
   // The last page read owns the completeness: it may report `complete: false`
   // with no cursor at all when GitHub says "more pages" but hands back no
   // `endCursor`, and inferring completeness from `nextCursor === null` would
@@ -356,7 +362,7 @@ export function GitPullRequestsTab() {
     pollAttempts.current = 0;
     setPollExhausted(false);
     clearRows();
-    void reload();
+    void reload({ manual: true });
   }, [clearRows, reload]);
   const retryUnknownRow = useCallback(() => {
     pollAttempts.current = 0;
@@ -528,6 +534,8 @@ export function GitPullRequestsTab() {
           }
         }
       }
+      setMergedUrls(previous => new Set(previous).add(pr.url));
+      resource.mutate(feed => feed && { ...feed, items: feed.items.filter(item => item.url !== pr.url) });
       clearRows();
       void reload();
     } catch (e) {
@@ -592,11 +600,12 @@ export function GitPullRequestsTab() {
         />
       </ProbeToolbar>
 
+      {error && prs.length > 0 && !loading && <ProbeRefreshError error={error} />}
       <ProbeTabBody padding="p-3">
         {loading && prs.length === 0 ? (
           // First-load only: refreshes keep the prior list rendered.
           <LoadingState label="Loading pull requests..." />
-        ) : error ? (
+        ) : error && prs.length === 0 ? (
           <ErrorState title="Failed to load pull requests" detail={error} />
         ) : hasNoGitHubRemote(data?.remote_state) ? (
           <EmptyState label={NO_GITHUB_REMOTE_LABEL} hint={NO_GITHUB_REMOTE_PULLS_HINT} />
@@ -738,9 +747,10 @@ export function GitPullRequestsTab() {
                               <button
                                 type="button"
                                 onClick={() => handleMerge(pr, selectedMethod)}
+                                disabled={!rowsConfirmed}
                                 aria-label={selectedMethodDef.confirmAria(pr.number)}
                                 title={selectedMethodDef.confirmTitle}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-accent-green hover:bg-accent-green/25 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-accent-green hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <CheckIcon className="w-3.5 h-3.5" />
                                 <span>{selectedMethodDef.shortLabel}</span>
@@ -770,9 +780,9 @@ export function GitPullRequestsTab() {
                               <button
                                 type="button"
                                 onClick={() => setConfirming(pr.number)}
-                                disabled={merging !== null}
+                                disabled={merging !== null || !rowsConfirmed}
                                 aria-label={`Merge pull request #${pr.number}`}
-                                title={`Merge pull request (${selectedMethodDef.label} & delete branch)`}
+                                title={rowsConfirmed ? `Merge pull request (${selectedMethodDef.label} & delete branch)` : 'Merge is available once this list has refreshed'}
                                 className="inline-flex items-center p-1.5 rounded-l-md bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <GitMergeIcon className="w-3.5 h-3.5" />
@@ -785,7 +795,7 @@ export function GitPullRequestsTab() {
                                     mergeMethodDropdown === pr.number ? null : pr.number,
                                   )
                                 }
-                                disabled={merging !== null}
+                                disabled={merging !== null || !rowsConfirmed}
                                 aria-haspopup="menu"
                                 aria-expanded={mergeMethodDropdown === pr.number}
                                 aria-label={`Choose merge strategy for pull request #${pr.number}`}

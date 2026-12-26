@@ -55,17 +55,15 @@ function LoadedCircuitEditor({
   const chatOpen = useUIStore(s => s.viewMode === 'chat');
 
   const load = useCallback(async () => {
-    try {
-      const [circuit, runs] = await Promise.all([
-        getCircuit(circuitId),
-        listCircuitRuns(circuitId, 30),
-      ]);
-      setCircuit(circuit);
-      setRuns(runs);
+    const circuitRead = getCircuit(circuitId).then(setCircuit);
+    circuitRead.catch(reason => setError(formatError(reason)));
+    const runsRead = listCircuitRuns(circuitId, 30).then(setRuns);
+    const failure = (await Promise.allSettled([circuitRead, runsRead])).find(result => result.status === 'rejected');
+    if (failure) {
+      console.error('Failed to load circuit for editing:', failure.reason);
+      setError(formatError(failure.reason));
+    } else {
       setError(null);
-    } catch (err) {
-      console.error('Failed to load circuit for editing:', err);
-      setError(formatError(err));
     }
   }, [circuitId]);
 
@@ -90,7 +88,7 @@ function LoadedCircuitEditor({
     };
   }, [load]);
 
-  if (error !== null) {
+  if (error !== null && circuit === null) {
     return (
       <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-bg-base" data-testid="circuit-editor-overlay">
         <p className="text-meta text-status-error">{error}</p>
@@ -110,7 +108,13 @@ function LoadedCircuitEditor({
   }
 
   return (
-    <div className="absolute inset-0 z-40" data-testid="circuit-editor-overlay">
+    <div className="absolute inset-0 z-40 flex flex-col" data-testid="circuit-editor-overlay">
+      {error !== null && (
+        <p role="alert" className="shrink-0 bg-bg-base px-3 py-1 text-micro text-status-error break-words">
+          Could not refresh this circuit: {error}. Your edits are kept.
+        </p>
+      )}
+      <div className="relative min-h-0 flex-1">
       <CircuitFlowEditor
         key={circuit.id}
         circuit={circuit}
@@ -118,6 +122,7 @@ function LoadedCircuitEditor({
         onClose={onClose}
         onSaved={() => setVersion((v) => v + 1)}
       />
+      </div>
     </div>
   );
 }

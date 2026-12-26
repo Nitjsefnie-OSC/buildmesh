@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   isAuthError,
   listIssues,
@@ -8,6 +8,7 @@ import {
   type AgentNode,
   type Mesh,
 } from "../api";
+import { useScreenCache, type ScreenCache } from "../screenCache";
 import type { GitHubIssue } from "../../types/generated/GitHubIssue";
 import type { GitHubPullRequest } from "../../types/generated/GitHubPullRequest";
 import {
@@ -25,6 +26,32 @@ type JumpData = {
   issues: { meshId: number; items: GitHubIssue[] }[];
   pullRequests: { meshId: number; items: GitHubPullRequest[] }[];
 };
+
+type FeedRows<T> = { meshId: number; items: T[] }[];
+
+const GITHUB_READS_AT_ONCE = 4;
+
+function rowsFor<T>(meshes: Mesh[], rows: FeedRows<T>): FeedRows<T> {
+  const known = new Map(rows.map((row) => [row.meshId, row.items]));
+  return meshes.map((mesh) => ({ meshId: mesh.id, items: known.get(mesh.id) ?? [] }));
+}
+
+function withRows<T>(rows: FeedRows<T>, meshId: number, items: T[]): FeedRows<T> {
+  return rows.map((row) => (row.meshId === meshId ? { meshId, items } : row));
+}
+
+function fromCache(cache: ScreenCache | null, meshes: Mesh[], nodes: AgentNode[]): JumpData {
+  return {
+    meshes,
+    nodes,
+    issues: meshes.map(({ id }) => ({ meshId: id, items: cache?.get(`issues:${id}`)?.items ?? [] })),
+    pullRequests: meshes.map(({ id }) => ({ meshId: id, items: cache?.get(`pulls:${id}:open`)?.items ?? [] })),
+  };
+}
+
+function describe(cause: unknown, what: string): unknown {
+  return isAuthError(cause) ? cause : new Error(`${what}: ${(cause as Error).message}`);
+}
 
 function categoryLabel(category: string): string {
   if (category === "mesh") return "Mesh";
@@ -57,19 +84,16 @@ export default function JumpScreen({
   onOpenPull: (mesh: Mesh, prNumber: number) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [data, setData] = useState<JumpData | null>(null);
+  const cache = useScreenCache();
+  const [data, setData] = useState<JumpData | null>(() => {
+    const list = cache?.get("list");
+    return list ? fromCache(cache, list.meshes, list.nodes) : null;
+  });
+  const [pendingReads, setPendingReads] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [partialErrors, setPartialErrors] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
-  const active = useRef(true);
-
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -81,50 +105,66 @@ export default function JumpScreen({
           listMeshes(signal),
           listNodes(signal),
         ]);
-        if (!active.current) return;
-        const issueRows: JumpData["issues"] = [];
-        const pullRows: JumpData["pullRequests"] = [];
-        const failures: string[] = [];
-        let authFailure = false;
-        await Promise.all(
-          meshes.map(async (mesh) => {
+        if (signal.aborted) return;
+        setData((current) => ({
+          meshes,
+          nodes,
+          issues: rowsFor(meshes, current?.issues ?? []),
+          pullRequests: rowsFor(meshes, current?.pullRequests ?? []),
+        }));
+        const reads = meshes.flatMap((mesh) => [
+          async () => {
+            const feed = await listIssues(mesh.id, signal).catch((cause: unknown) => {
+              throw describe(cause, `Could not load issues for ${mesh.name}`);
+            });
+            if (signal.aborted) return;
+            cache?.set(`issues:${mesh.id}`, feed);
+            setData((current) => current && {
+              ...current, issues: withRows(current.issues, mesh.id, feed.items),
+            });
+          },
+          async () => {
+            const feed = await listPulls(mesh.id, "open", signal).catch((cause: unknown) => {
+              throw describe(cause, `Could not load pull requests for ${mesh.name}`);
+            });
+            if (signal.aborted) return;
+            cache?.set(`pulls:${mesh.id}:open`, feed);
+            setData((current) => current && {
+              ...current, pullRequests: withRows(current.pullRequests, mesh.id, feed.items),
+            });
+          },
+        ]);
+        setPendingReads(reads.length);
+        const next = reads.values();
+        const worker = async () => {
+          for (const read of next) {
+            if (signal.aborted) return;
             try {
-              const feed = await listIssues(mesh.id, signal);
-              if (!active.current) return;
-              issueRows.push({ meshId: mesh.id, items: feed.items });
+              await read();
             } catch (cause) {
-              if (isAuthError(cause)) authFailure = true;
-              else failures.push(`Could not load issues for ${mesh.name}: ${(cause as Error).message}`);
+              if (signal.aborted) return;
+              if (isAuthError(cause)) throw cause;
+              setPartialErrors((current) => [...current, (cause as Error).message]);
             }
-            try {
-              const feed = await listPulls(mesh.id, "open", signal);
-              if (!active.current) return;
-              pullRows.push({ meshId: mesh.id, items: feed.items });
-            } catch (cause) {
-              if (isAuthError(cause)) authFailure = true;
-              else failures.push(`Could not load pull requests for ${mesh.name}: ${(cause as Error).message}`);
-            }
-          }),
-        );
-        if (!active.current) return;
-        if (authFailure) {
-          onAuthFailed();
-          return;
-        }
-        setData({ meshes, nodes, issues: issueRows, pullRequests: pullRows });
-        setPartialErrors(failures);
+            setPendingReads((count) => count - 1);
+          }
+        };
+        await Promise.all(Array.from({ length: GITHUB_READS_AT_ONCE }, worker));
       } catch (cause) {
-        if (!active.current) return;
+        if (signal.aborted) return;
         if (isAuthError(cause)) {
           onAuthFailed();
           return;
         }
         setError((cause as Error).message);
       } finally {
-        if (active.current) setLoading(false);
+        if (!signal.aborted) {
+          setLoading(false);
+          setPendingReads(0);
+        }
       }
     },
-    [onAuthFailed],
+    [onAuthFailed, cache],
   );
 
   useEffect(() => {
@@ -200,7 +240,12 @@ export default function JumpScreen({
                 Type to jump to a mesh, an issue, a pull request or an agent.
               </CenterNote>
             )}
-            {query.trim() !== "" && results.length === 0 && (
+            {query.trim() !== "" && pendingReads > 0 && (
+              <p role="status" className="health-note" data-testid="jump-searching">
+                Still loading issues and pull requests…
+              </p>
+            )}
+            {query.trim() !== "" && results.length === 0 && pendingReads === 0 && !loading && (
               <CenterNote>No matches for “{query.trim()}”.</CenterNote>
             )}
             <div className="jump-results" role="list" aria-label="Jump results">

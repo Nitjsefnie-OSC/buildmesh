@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useScreenCache } from '../screenCache';
 import { getUsage, isAuthError } from '../api';
 import { AppBar, CenterNote, MobileNav, type MobileDestination } from '../ui';
 import { useVisibilityPolling } from '../useVisibilityPolling';
@@ -181,7 +182,8 @@ export function UsageCard({ row: { name, meter } }: { row: MobileProviderUsage }
 }
 
 export default function UsageScreen({ onAuthFailed, onNavigate }: { onAuthFailed: () => void; onNavigate: (destination: MobileDestination) => void }) {
-  const [rows, setRows] = useState<MobileProviderUsage[] | null>(null);
+  const cache = useScreenCache();
+  const [rows, setRows] = useState<MobileProviderUsage[] | null>(() => cache?.get('usage') ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
@@ -193,6 +195,7 @@ export default function UsageScreen({ onAuthFailed, onNavigate }: { onAuthFailed
       const next = await getUsage(force, signal);
       if (!current()) return;
       setRows(next);
+      cache?.set('usage', next);
       setError(null);
     } catch (e) {
       if (!current()) return;
@@ -201,7 +204,7 @@ export default function UsageScreen({ onAuthFailed, onNavigate }: { onAuthFailed
     } finally {
       if (current()) setBusy(false);
     }
-  }, [onAuthFailed]);
+  }, [onAuthFailed, cache]);
   const manualController = useRef(new AbortController());
   useEffect(() => {
     const controller = new AbortController();

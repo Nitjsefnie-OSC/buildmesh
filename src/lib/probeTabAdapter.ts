@@ -1,4 +1,5 @@
-import { lazy, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
+import { lazyComponent, preloadable } from './preload';
 import type { ProbeLoader } from './probeResource';
 
 /** Keep the chunk import, component and read together in one registry entry. */
@@ -8,17 +9,17 @@ export function probeTabAdapter<T>(importTab: () => Promise<{
 }>, sharedRead?: ProbeLoader<T>) {
   // Cache the import for both React.lazy and test preloading. A rejected import
   // is retryable rather than permanently poisoning future preloads/reads.
-  let pending: ReturnType<typeof importTab> | undefined;
   let loaded: Awaited<ReturnType<typeof importTab>> | undefined;
-  const preload = () => pending ??= importTab().then(tab => {
-    loaded = tab;
-    return tab;
-  }).catch(cause => {
-    pending = undefined;
-    throw cause;
-  });
+  const importOnce = preloadable(async () => (loaded = await importTab()));
+  const { Component, preload: preloadComponent } = lazyComponent(
+    async () => ({ default: (await importOnce()).Component }),
+  );
+  const preload = async () => {
+    await preloadComponent();
+    return importOnce();
+  };
   return {
-    Component: lazy(async () => ({ default: (await preload()).Component })),
+    Component,
     preload,
     load: ((context, signal) => {
       if (loaded) return loaded.load(context, signal);

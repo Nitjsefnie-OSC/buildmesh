@@ -85,6 +85,7 @@ import {
   type CircuitQueueEntry,
   type CircuitTriggerKind,
 } from '../../lib/tauri';
+import type { CircuitProbeSnapshot } from '../../types/generated/CircuitProbeSnapshot';
 import { recordedLabel } from '../Circuits/runIdentity';
 import { parseRunContext } from '../Circuits/runStepPresentation';
 import { isTerminalRunState, pendingRunBind } from '../Circuits/circuitVocabulary';
@@ -116,7 +117,6 @@ import { CircuitHistoryIcon, CircuitManageIcon } from './probeIcons';
 import { ProbeViewTabs, ProbeViewTabPanel } from './ProbeChoiceStrip';
 import { setCircuitReviewRoundLimit } from '../../lib/tauri/circuit';
 
-
 /** Page size for the queue list — full `<ol>` render wedges on long
  * backlogs, so the list windows and reveals more on demand. */
 const QUEUE_PAGE_SIZE = 50;
@@ -132,6 +132,21 @@ export function reorderQueueIds(ids: number[], activeId: number, overId: number)
   return arrayMove(ids, from, to);
 }
 
+export function moveQueueId(ids: number[], runId: number, direction: 'up' | 'down' | 'top' | 'bottom'): number[] {
+  const from = ids.indexOf(runId);
+  if (from === -1) return ids;
+  const last = ids.length - 1;
+  const to = { up: Math.max(0, from - 1), down: Math.min(last, from + 1), top: 0, bottom: last }[direction];
+  return arrayMove(ids, from, to);
+}
+
+function orderQueue(queue: CircuitQueueEntry[], ids: number[]): CircuitQueueEntry[] {
+  const byId = new Map(queue.map(entry => [entry.run.id, entry]));
+  return ids.flatMap((id, index) => {
+    const entry = byId.get(id);
+    return entry ? [{ ...entry, queue_rank: index + 1 }] : [];
+  });
+}
 
 function isPromptReviewCircuit(circuit: AutopilotCircuit): boolean {
   if (!circuit.enabled || circuit.is_preset) return false;
@@ -416,9 +431,6 @@ export function CircuitsProbeTab() {
   const snapshotReady = resource.state.attempted;
   const loadError = resource.state.error;
   const load = resource.reload;
-  const setQueue = (next: CircuitQueueEntry[]) => resource.mutate(data => data === null ? null : ({
-    ...data, snapshot: { ...data.snapshot, queue: next },
-  }));
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<CircuitProbeView>('activity');
@@ -440,6 +452,8 @@ export function CircuitsProbeTab() {
   const [queuePromptText, setQueuePromptText] = useState('');
   const [queuePromptCircuitId, setQueuePromptCircuitId] = useState<number | null>(null);
   const mountedRef = useRef(false);
+  const actionsBusyRef = useRef(0);
+  const writesByMeshRef = useRef(new Map<number | null, number>());
   const activeMeshIdRef = useRef(activeMeshId);
   activeMeshIdRef.current = activeMeshId;
   // These snapshots only change when the backend payload or selected view
@@ -758,27 +772,53 @@ export function CircuitsProbeTab() {
   // static reading fixed by their own `updated_at` with no interval at
   // all. Live updates still ride the `circuit-run-updated` event above.
 
-  const runAction = async (fn: () => Promise<unknown>, options: { reloadOnError?: boolean } = {}) => {
+  const runAction = async (
+    fn: () => Promise<unknown>,
+    options: { optimistic?: (snapshot: CircuitProbeSnapshot) => CircuitProbeSnapshot } = {},
+  ) => {
     if (!mountedRef.current) return;
     const actionMeshId = activeMeshIdRef.current;
+    const ownsTab = () => mountedRef.current && activeMeshIdRef.current === actionMeshId;
+    const release = () => {
+      actionsBusyRef.current -= 1;
+      if (mountedRef.current && actionsBusyRef.current === 0) setBusy(false);
+    };
+    const writes = writesByMeshRef.current;
+    const settleWrite = () => {
+      const left = (writes.get(actionMeshId) ?? 1) - 1;
+      if (left > 0) writes.set(actionMeshId, left);
+      else writes.delete(actionMeshId);
+      return left === 0;
+    };
+    actionsBusyRef.current += 1;
+    writes.set(actionMeshId, (writes.get(actionMeshId) ?? 0) + 1);
+    const previous = resource.getSnapshot().data;
+    const { optimistic } = options;
+    if (optimistic) {
+      resource.mutate(data => data === null ? null : { ...data, snapshot: optimistic(data.snapshot) });
+    }
+    const shown = resource.getSnapshot().data;
     setBusy(true);
     setActionError(null);
+    let lastWrite = false;
     try {
-      await fn();
+      try {
+        await fn();
+      } finally {
+        lastWrite = settleWrite();
+        if (optimistic) release();
+      }
       // An action owns the mesh that started it. A mesh switch starts a new
       // load owner; do not let this action's old closure rehydrate that tab.
-      if (mountedRef.current && activeMeshIdRef.current === actionMeshId) await load();
+      if (lastWrite && ownsTab()) await load();
     } catch (err) {
-      if (!mountedRef.current || activeMeshIdRef.current !== actionMeshId) return;
+      if (!ownsTab()) return;
       console.error('Circuit action failed:', err);
       setActionError(formatError(err));
-      // Stale-queue actions (reorder against a moved queue) must still
-      // refresh so the stale list does not sit on screen behind an error.
-      if (options.reloadOnError && mountedRef.current && activeMeshIdRef.current === actionMeshId) {
-        await load();
-      }
+      if (optimistic && resource.getSnapshot().data === shown) resource.mutate(() => previous);
+      if (lastWrite) await load();
     } finally {
-      if (mountedRef.current) setBusy(false);
+      if (!optimistic) release();
     }
   };
 
@@ -826,7 +866,12 @@ export function CircuitsProbeTab() {
     });
 
   const handleQueueMove = (runId: number, direction: 'up' | 'down' | 'top' | 'bottom') =>
-    runAction(() => moveCircuitRun(runId, direction), { reloadOnError: true });
+    runAction(() => moveCircuitRun(runId, direction), {
+      optimistic: snapshot => ({
+        ...snapshot,
+        queue: orderQueue(snapshot.queue, moveQueueId(snapshot.queue.map(entry => entry.run.id), runId, direction)),
+      }),
+    });
 
   /**
    * Acknowledge every outstanding attention run on this mesh. The backend picks
@@ -847,15 +892,9 @@ export function CircuitsProbeTab() {
     const ids = queue.map((e) => e.run.id);
     const next = reorderQueueIds(ids, active.id as number, over.id as number);
     if (next.join(',') === ids.join(',')) return;
-    // Optimistic update so the row does not snap back while the IPC
-    // round-trips; rollback + refresh on failure.
-    const previous = queue;
-    const byId = new Map(queue.map((e) => [e.run.id, e]));
-    setQueue(next.map((id, index) => ({ ...byId.get(id)!, queue_rank: index + 1 })));
-    void runAction(() => reorderCircuitQueue(activeMeshId, next), { reloadOnError: true })
-      .catch(() => {
-        if (mountedRef.current) setQueue(previous);
-      });
+    void runAction(() => reorderCircuitQueue(activeMeshId, next), {
+      optimistic: snapshot => ({ ...snapshot, queue: orderQueue(snapshot.queue, next) }),
+    });
   };
 
   const toggleQueueSelected = (runId: number) => {
@@ -1288,7 +1327,14 @@ export function CircuitsProbeTab() {
                         checked={circuit.enabled}
                         disabled={busy}
                         onChange={() =>
-                          runAction(() => setCircuitEnabled(circuit.id, !circuit.enabled))
+                          runAction(() => setCircuitEnabled(circuit.id, !circuit.enabled), {
+                            optimistic: snapshot => ({
+                              ...snapshot,
+                              circuits: snapshot.circuits.map(row => row.circuit.id === circuit.id
+                                ? { ...row, circuit: { ...row.circuit, enabled: !circuit.enabled } }
+                                : row),
+                            }),
+                          })
                         }
                         aria-label={`Enable ${circuit.name}`}
                         data-testid={`circuit-enabled-${circuit.id}`}

@@ -17,6 +17,7 @@ import { groupChangedFiles, reviewForFiles, type ReviewGroup } from "../../lib/c
 import { useAsyncEffect } from "../../hooks/useAsyncEffect";
 import { FILE_DIFF_BADGE_COLORS } from "../statusColors";
 import { textSize } from "../textSize";
+import { useScreenCache, type ChangesSnapshot } from "../screenCache";
 
 type Props = {
   node: AgentNode;
@@ -33,10 +34,14 @@ export default function ChangesScreen({
   onOpenPr,
   onAuthFailed,
 }: Props) {
-  const [status, setStatus] = useState<GitStatusWindow | null>(null);
-  const [summary, setSummary] = useState<GitSummary | null>(null);
-  const [branch, setBranch] = useState<string | null>(null);
-  const [ghOk, setGhOk] = useState<boolean | null>(null);
+  const cache = useScreenCache();
+  const [cached] = useState(() => cache?.get(`changes:${node.id}`));
+  const [status, setStatus] = useState<GitStatusWindow | null>(cached?.status ?? null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
+  const [summary, setSummary] = useState<GitSummary | null>(cached?.summary ?? null);
+  const [branch, setBranch] = useState<string | null>(cached?.branch ?? null);
+  const [ghOk, setGhOk] = useState<boolean | null>(() => cache?.get("ghAuth") ?? null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<ReviewGroup[]>(["source", "tests"]);
   const [splitState, setSplitState] = useState<"idle" | "sending" | "sent">("idle");
@@ -55,36 +60,40 @@ export default function ChangesScreen({
 
   useAsyncEffect((signal) => {
     setError(null);
-    Promise.all([
-      gitStatus(node.id),
-      gitSummary(node.id),
-      gitBranch(node.id)
-        .then((b) => b.branch)
-        .catch((e) => {
-          if (isAuthError(e)) throw e;
-          return "";
-        }),
-      ghAuthOk().catch((e) => {
-        if (isAuthError(e)) throw e;
-        return false;
-      }),
-    ])
-      .then(([s, sum, br, gh]) => {
+    setRefreshing(true);
+    const remember = (part: ChangesSnapshot) =>
+      cache?.set(`changes:${node.id}`, { ...cache.get(`changes:${node.id}`), ...part });
+    const settle = async <T,>(read: Promise<T>, commit: (value: T) => void, failed: (e: Error) => void) => {
+      try {
+        const value = await read;
+        if (!signal.aborted) commit(value);
+      } catch (e) {
         if (signal.aborted) return;
-        setStatus(s);
-        setSummary(sum);
-        setBranch(br);
-        setGhOk(gh);
-      })
-      .catch((e) => {
-        if (signal.aborted) return;
-        if (isAuthError(e)) {
-          onAuthFailed?.();
-          return;
-        }
-        setError((e as Error).message);
-      });
-  }, [node.id, onAuthFailed, reloadKey]);
+        if (isAuthError(e)) onAuthFailed?.();
+        else failed(e as Error);
+      }
+    };
+    void settle(
+      gitStatus(node.id, signal),
+      (next) => { setStatus(next); remember({ status: next }); },
+      (e) => setError(e.message),
+    ).finally(() => { if (!signal.aborted) setRefreshing(false); });
+    void settle(
+      gitSummary(node.id, signal),
+      (next) => { setSummary(next); setSummaryFailed(false); remember({ summary: next }); },
+      () => { setSummary(null); setSummaryFailed(true); remember({ summary: undefined }); },
+    );
+    void settle(
+      gitBranch(node.id, signal),
+      ({ branch: next }) => { setBranch(next); remember({ branch: next }); },
+      () => { setBranch(""); remember({ branch: undefined }); },
+    );
+    void settle(
+      ghAuthOk(signal),
+      (next) => { setGhOk(next); cache?.set("ghAuth", next); },
+      () => setGhOk(false),
+    );
+  }, [node.id, onAuthFailed, reloadKey, cache]);
 
   const sections = useMemo(
     () => (status ? groupChangedFiles(status.files) : []),
@@ -131,6 +140,7 @@ export default function ChangesScreen({
             <span data-testid="changes-identity">
               {identity.isWorktree ? `branch: ${identity.worktreeSlug}` : "Repository root"}
             </span>
+            {summaryFailed && " · File counts unavailable"}
             {summary && (
               <>
                 {" · "}
@@ -145,6 +155,8 @@ export default function ChangesScreen({
         <button
           onClick={() => setReloadKey((k) => k + 1)}
           aria-label="Refresh changes"
+          aria-busy={refreshing}
+          disabled={refreshing}
           data-testid="changes-refresh"
           className="chip-btn"
         >
@@ -182,7 +194,7 @@ export default function ChangesScreen({
               textAlign: "center",
             }}
           >
-            {error}
+            {error}{status !== null && " — showing the last known files"}
           </div>
         )}
         {!error && status === null && (

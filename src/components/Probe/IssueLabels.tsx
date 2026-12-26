@@ -18,11 +18,12 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pendingEdits, setPendingEdits] = useState<ReadonlyMap<string, { label: string; present: boolean }>>(new Map());
+  const busy = pendingEdits.size > 0;
   const [writeError, setWriteError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const lifetime = useRef<AbortSignal | null>(null);
-  const pending = useRef(false);
+  const inFlight = useRef(new Set<string>());
   const editorId = `issue-tags-${meshId}-${issue.number}`;
   const watched = (label: string) => triggers.get(label.toLowerCase());
   const tooltip = (label: string) => {
@@ -38,9 +39,10 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
   }, open);
 
   const toggle = async (label: string, present: boolean) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    const key = label.toLowerCase();
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    setPendingEdits(edits => new Map(edits).set(key, { label, present }));
     setWriteError(null);
     try {
       await setIssueLabel(meshId, issue.number, label, present);
@@ -51,14 +53,25 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
       if (!lifetime.current?.aborted) setWriteError(error);
       else onError(error);
     } finally {
-      pending.current = false;
-      if (!lifetime.current?.aborted) setBusy(false);
+      inFlight.current.delete(key);
+      if (!lifetime.current?.aborted) setPendingEdits(edits => {
+        const next = new Map(edits);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
+  const isPending = (label: string) => pendingEdits.has(label.toLowerCase());
+  const adding = [...pendingEdits.values()].filter(edit => edit.present).map(edit => edit.label);
+  const labels = [
+    ...issue.labels.filter(label => pendingEdits.get(label.toLowerCase())?.present !== false),
+    ...adding.filter(label => !issue.labels.some(value => value.toLowerCase() === label.toLowerCase())),
+  ];
+
   // Keep watched labels visible even when the issue has many ordinary tags.
-  const watchedLabels = issue.labels.filter(label => watched(label));
-  const ordered = [...watchedLabels, ...issue.labels.filter(label => !watched(label))];
+  const watchedLabels = labels.filter(label => watched(label));
+  const ordered = [...watchedLabels, ...labels.filter(label => !watched(label))];
   const visible = ordered.slice(0, Math.max(3, watchedLabels.length));
   const choices = [...new Set([...issue.labels, ...repositoryLabels])]
     .filter(label => label.toLowerCase().includes(search.trim().toLowerCase()))
@@ -68,8 +81,8 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
     <div className="flex flex-wrap items-center gap-1 min-w-0 max-w-full" data-dropdown-for={editorId}>
       {visible.map(label => (
         <span key={label} data-issue-label={label} data-circuit-trigger-label={watched(label) ? label : undefined}
-          title={tooltip(label)}
-          className={`max-w-full break-all rounded-md border px-1.5 py-px text-micro ${watched(label) ? 'border-accent-violet/40 bg-accent-violet/10 text-accent-violet-strong font-medium' : 'border-border-subtle bg-bg-card text-text-secondary'}`}>
+          title={isPending(label) ? `Saving ${label}…` : tooltip(label)}
+          className={`max-w-full break-all rounded-md border px-1.5 py-px text-micro ${watched(label) ? 'border-accent-violet/40 bg-accent-violet/10 text-accent-violet-strong font-medium' : 'border-border-subtle bg-bg-card text-text-secondary'} ${isPending(label) ? 'opacity-60' : ''}`}>
           {watched(label) && <span aria-hidden="true">⚡ </span>}{label}
         </span>
       ))}
@@ -99,7 +112,7 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
           {!labelsLoading && !labelsError && <div className="max-h-48 overflow-y-auto overflow-x-hidden space-y-1">
             {choices.map(label => (
               <label key={label} title={tooltip(label)} className={`flex items-start gap-2 text-micro break-all ${watched(label) ? 'text-accent-violet-strong' : 'text-text-secondary'}`}>
-                <input type="checkbox" checked={issue.labels.some(value => value.toLowerCase() === label.toLowerCase())} disabled={busy}
+                <input type="checkbox" checked={labels.some(value => value.toLowerCase() === label.toLowerCase())} disabled={isPending(label)}
                   onChange={event => void toggle(label, event.target.checked)} className="mt-0.5 shrink-0 accent-accent-cyan disabled:opacity-40" />
                 <span>{label}{watched(label) && <span className="block text-micro">Autopilot</span>}</span>
               </label>

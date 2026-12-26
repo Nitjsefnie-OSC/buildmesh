@@ -142,6 +142,53 @@ export const useMeshStore = create<MeshState>((set, get) => {
     if (get().meshesById.has(id)) collectionRevision += 1;
   }
 
+  const fieldWrites = new Map<string, {
+    stored: unknown; storedBy: number; shown: unknown; started: number; pending: number;
+  }>();
+
+  async function writeRowField<K extends 'name' | 'color' | 'layout'>(
+    id: number, field: K, value: Mesh[K], write: () => Promise<unknown>,
+  ): Promise<void> {
+    const patch = (next: Mesh[K], expected?: Mesh[K]) => set((state) => {
+      const row = state.meshesById.get(id);
+      if (!row || (expected !== undefined && row[field] !== expected)) return state;
+      const updated = { ...row, [field]: next };
+      return {
+        meshes: state.meshes.map((mesh) => (mesh.id === id ? updated : mesh)),
+        meshesById: new Map([...state.meshesById, [id, updated]]),
+      };
+    });
+    const key = `${id}:${field}`;
+    const current = get().meshesById.get(id)?.[field] as Mesh[K];
+    const entry = fieldWrites.get(key) ?? { stored: current, storedBy: 0, shown: current, started: 0, pending: 0 };
+    fieldWrites.set(key, entry);
+    const order = ++entry.started;
+    entry.pending += 1;
+    entry.shown = value;
+    commitRowMutation(id);
+    patch(value);
+    const settle = () => {
+      commitRowMutation(id);
+      entry.pending -= 1;
+      if (entry.pending > 0) return;
+      fieldWrites.delete(key);
+      if (entry.stored === undefined) return;
+      patch(entry.stored as Mesh[K], entry.storedBy > 0 ? undefined : entry.shown as Mesh[K]);
+    };
+    try {
+      await write();
+      if (order > entry.storedBy) {
+        entry.stored = value;
+        entry.storedBy = order;
+      }
+      settle();
+    } catch (e) {
+      settle();
+      set({ error: formatError(e) });
+      throw e;
+    }
+  }
+
   return ({
   meshes: [],
   meshesById: new Map(),
@@ -249,30 +296,16 @@ export const useMeshStore = create<MeshState>((set, get) => {
     }
 
     collectionRevision += 1;
-    await useMeshStore.getState().fetchMeshes();
-
+    set((state) => ({
+      meshes: state.meshes.filter((mesh) => mesh.id !== id),
+      meshesById: new Map([...state.meshesById].filter(([meshId]) => meshId !== id)),
+    }));
+    void useMeshStore.getState().fetchMeshes();
   },
 
   selectMesh: (id) => set({ selectedMeshId: id }),
 
-  updateMeshLayout: async (id, layout) => {
-    try {
-      await api.updateMeshLayout(id, layout);
-      commitRowMutation(id);
-      set((state) => {
-        const existing = state.meshesById.get(id);
-        if (!existing) return state;
-        const updated = { ...existing, layout };
-        return {
-          meshes: state.meshes.map((p) => (p.id === id ? updated : p)),
-          meshesById: new Map([...state.meshesById, [id, updated]])
-        };
-      });
-    } catch (e) {
-      set({ error: formatError(e) });
-      throw e;
-    }
-  },
+  updateMeshLayout: (id, layout) => writeRowField(id, 'layout', layout, () => api.updateMeshLayout(id, layout)),
 
   reorderMeshes: async (meshId, newPosition) => {
     let updatedMeshes: Mesh[] | undefined;
@@ -313,43 +346,9 @@ export const useMeshStore = create<MeshState>((set, get) => {
     }
   },
 
-  updateMeshName: async (id, name) => {
-    try {
-      await api.updateMeshName(id, name);
-    } catch (e) {
-      set({ error: formatError(e) });
-      throw e;
-    }
-    commitRowMutation(id);
-    set((state) => {
-      const existing = state.meshesById.get(id);
-      if (!existing) return state;
-      const updated = { ...existing, name };
-      return {
-        meshes: state.meshes.map((m) => (m.id === id ? updated : m)),
-        meshesById: new Map([...state.meshesById, [id, updated]])
-      };
-    });
-  },
+  updateMeshName: (id, name) => writeRowField(id, 'name', name, () => api.updateMeshName(id, name)),
 
-  updateMeshColor: async (id, color) => {
-    try {
-      await api.updateMeshColor(id, color);
-      commitRowMutation(id);
-      set((state) => {
-        const existing = state.meshesById.get(id);
-        if (!existing) return state;
-        const updated = { ...existing, color };
-        return {
-          meshes: state.meshes.map((m) => (m.id === id ? updated : m)),
-          meshesById: new Map([...state.meshesById, [id, updated]]),
-        };
-      });
-    } catch (e) {
-      set({ error: formatError(e) });
-      throw e;
-    }
-  },
+  updateMeshColor: (id, color) => writeRowField(id, 'color', color, () => api.updateMeshColor(id, color)),
 
   getDefaultProvider: async (meshId) => {
     try {
