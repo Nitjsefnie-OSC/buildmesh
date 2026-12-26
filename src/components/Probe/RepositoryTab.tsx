@@ -172,7 +172,11 @@ function RepositoryContents() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const checkGeneration = useRef(0);
   const load = useCallback(() => {
+    checkGeneration.current += 1;
+    setCheckingRisk(false);
+    setConfirming(false);
     setSelected(new Set());
     setActionError(null);
     refreshPrune();
@@ -291,10 +295,12 @@ function RepositoryContents() {
     setAtRisk([]);
     setAlreadyGone([]);
     if (worktreePaths.length > 0) {
+      const generation = checkGeneration.current;
+      const superseded = () => !mountedRef.current || checkGeneration.current !== generation;
       setCheckingRisk(true);
       try {
         const checks = await getWorktreeDeleteChecks(worktreePaths);
-        if (!mountedRef.current) return;
+        if (superseded()) return;
         const unchecked = worktreePaths.filter((_, index) => (checks[index]?.state ?? 'unreadable') === 'unreadable');
         if (unchecked.length > 0) {
           setActionError(`Nothing was deleted. These worktrees could not be checked for unsaved work: ${unchecked.map(pathDirname).join(', ')}. Deselect them to delete the rest.`);
@@ -306,11 +312,11 @@ function RepositoryContents() {
           return risk ? [`${pathDirname(path)} (${risk})`] : [];
         }));
       } catch (e) {
-        if (!mountedRef.current) return;
+        if (superseded()) return;
         setActionError(`Could not check the worktrees for unsaved work: ${formatError(e)}`);
         return;
       } finally {
-        if (mountedRef.current) setCheckingRisk(false);
+        if (!superseded()) setCheckingRisk(false);
       }
     }
     setConfirming(true);

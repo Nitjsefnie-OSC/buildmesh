@@ -249,6 +249,20 @@ function mockBackend(
   });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function overrideCommand(command: string, answer: () => Promise<unknown>) {
+  const backend = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((cmd, args) => (cmd === command ? answer() : backend(cmd, args)));
+}
+
+const mockDeleteCheck = (answer: () => Promise<unknown>) => overrideCommand('get_worktree_delete_checks', answer);
+
 beforeEach(() => {
   useMeshStore.setState({
     meshes: [MESH],
@@ -1278,6 +1292,81 @@ describe('RepositoryTab branches held in a worktree (issue #1460)', () => {
     });
     expect(selectRecommended.textContent).toMatch(/\(1\)/);
     expect(selectRecommended.textContent).not.toMatch(/\(2\)/);
+  });
+});
+
+describe.each([
+  ['a remote prune', 'prune_remote_tracking', HEALTHY, /^Prune$/, ''],
+  ['Free', 'free_base_branch', DRIFTED_HEALTH, /^Free main/, { detached_at_sha: 'abc1234' }],
+  ['Restore', 'restore_mesh_to_base', { ...DRIFTED_HEALTH, base_branch_holder: null }, /^Restore root to main/, { restored: true, message: 'Restored to main.' }],
+])('RepositoryTab delete while %s finishes', (_name, command, health, startButton, result) => {
+  const CLEAN = [{ state: 'inspected', has_uncommitted: false, has_unpushed: false, is_detached: false }];
+  const DIRTY = [{ state: 'inspected', has_uncommitted: true, has_unpushed: false, is_detached: false }];
+
+  async function startAction() {
+    const user = userEvent.setup();
+    const action = deferred<unknown>();
+    mockBackend({ health });
+    overrideCommand(command, () => action.promise);
+    openProbeDestination('worktrees');
+    await screen.findByText('feature/done');
+    await user.click(await screen.findByRole('button', { name: startButton }));
+    return { user, finishAction: () => act(async () => { action.resolve(result); }) };
+  }
+
+  async function deleteRecommended(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: /Select recommended/i }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+  }
+
+  async function confirmDelete(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: /^Delete$/ }));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('delete_branches', expect.objectContaining({ branchNames: ['feature/done'] }));
+      expect(invoke).toHaveBeenCalledWith('delete_worktrees', { worktreePaths: ['/repos/demo/.worktrees/orphan'] });
+    });
+  }
+
+  it.each([
+    ['answers', (check: ReturnType<typeof deferred<unknown>>) => check.resolve(DIRTY)],
+    ['fails', (check: ReturnType<typeof deferred<unknown>>) => check.reject('git is locked')],
+  ])('drops an unsaved-work check that %s after the list was refreshed', async (_outcome, settle) => {
+    const { user, finishAction } = await startAction();
+    const checks = [deferred<unknown>(), deferred<unknown>()];
+    let started = 0;
+    mockDeleteCheck(() => checks[started++].promise);
+
+    await deleteRecommended(user);
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
+    await finishAction();
+    expect(screen.queryByRole('button', { name: 'Checking…' })).toBeNull();
+
+    await deleteRecommended(user);
+    await act(async () => { settle(checks[0]); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
+
+    await act(async () => { checks[1].resolve(CLEAN); });
+    expect((await screen.findByRole('dialog')).textContent).toContain('1 branch and 1 worktree');
+    expect(screen.getByRole('dialog').textContent).not.toContain('orphan');
+    await confirmDelete(user);
+  });
+
+  it.each([
+    ['branches and worktrees', /Select recommended/i, 'button'],
+    ['branches only', /^feature\/done/, 'checkbox'],
+  ])('closes an open confirmation for %s when the list is refreshed', async (_selection, name, role) => {
+    const { user, finishAction } = await startAction();
+    await user.click(screen.getByRole(role, { name }));
+    await user.click(screen.getByRole('button', { name: /Delete Selected/i }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+
+    await finishAction();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await deleteRecommended(user);
+    await confirmDelete(user);
   });
 });
 

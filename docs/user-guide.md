@@ -1791,7 +1791,8 @@ saved into the newly selected one.
 Both views act on the project root, never on a focused node's worktree.
 
 Switching projects clears Repository cleanup selections and any open deletion
-confirmation. Wait for the current project's list to load before selecting
+confirmation. So does a refresh of the list, which follows a remote prune, a
+Restore or a Free. Wait for the current project's list to load before selecting
 branches or worktrees to delete.
 
 **Notes** is a separate project tool for scratch text. Its editor becomes
