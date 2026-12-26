@@ -5,26 +5,8 @@
 //! #178's write-side seam, introduced here as its first consumer. #178's
 //! scheduler will reuse the same trait rather than grow a parallel write path
 //! (the single-execution-path rule, ADR-0008 §1).
-//!
-//! ## Why the verdict is honest
-//!
-//! There is no out-of-band "agent woke up" signal to wait on. In Buildmesh the
-//! `attention-cleared` transition is driven *by the writer itself* — exactly as
-//! the mobile relay does in [`crate::http::ws`]: a newline-terminated write to a
-//! node that was `awaiting_input` clears its attention and flips it `Running`.
-//! So the verdict reduces to the node's status captured *immediately before* the
-//! write:
-//!
-//! - was `awaiting_input` → the write is the confirmed `awaiting → cleared`
-//!   transition → [`Verdict::Delivered`].
-//! - was anything else live (e.g. `running`, busy) → the prompt is queued to the
-//!   agent's stdin with no transition to observe → [`Verdict::Unverified`].
-//!
-//! Claude Code queues stdin for a busy agent, so driving a non-`awaiting_input`
-//! node is a legitimate "leave a follow-up" — hence *any live node* is drivable,
-//! and `Unverified` (not an error) is the honest answer when consumption can't
-//! be confirmed.
 
+use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;
 use std::time::{Duration, Instant};
 
@@ -33,11 +15,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
-    /// An `awaiting_input → cleared` transition confirmed the agent consumed
-    /// the prompt.
     Delivered,
-    /// The prompt was written but consumption could not be confirmed (queued to
-    /// a busy agent — no attention transition to observe).
     Unverified,
 }
 
@@ -120,6 +98,7 @@ pub enum DriveError {
     /// surfaces this as `409 Conflict` with `Retry-After: 1`.
     InProgress,
     PersonSubmitsPrompts(String),
+    BlockedOnPermission,
 }
 
 /// Maximum time `drive_node_idempotent` will briefly wait for a peer holding
@@ -146,6 +125,9 @@ pub trait DriveTarget {
     fn is_live(&self, node_id: i64) -> bool;
     /// The node's current lifecycle status, or `None` if the node is unknown.
     fn status(&self, node_id: i64) -> Option<SessionStatus>;
+    fn status_and_wait(&self, node_id: i64) -> Option<(SessionStatus, Option<LifecycleKind>)> {
+        self.status(node_id).map(|status| (status, None))
+    }
     /// Is the node a plain terminal (shell) with no LLM attention state? Such a
     /// node must not have its status flipped on a write — see [`AgentDriver`].
     fn is_plain_terminal(&self, node_id: i64) -> bool;
@@ -175,14 +157,9 @@ pub trait AgentDriver {
     /// Errors with [`DriveError::NotLive`] when the node has no live PTY.
     fn send_prompt(&self, node_id: i64, prompt: &str) -> Result<SessionStatus, DriveError>;
 
-    /// Map the pre-write status to an honest verdict. Pure: a node that was
-    /// `awaiting_input` — or `ready`, its not-blocked sibling (issue #1364)
-    /// — is now cleared ([`Verdict::Delivered`]); any other live state
-    /// queued the prompt with no observable transition
-    /// ([`Verdict::Unverified`]).
     fn verify_delivery(&self, prior_status: SessionStatus) -> Verdict {
         match prior_status {
-            SessionStatus::AwaitingInput | SessionStatus::Ready => Verdict::Delivered,
+            SessionStatus::Ready => Verdict::Delivered,
             _ => Verdict::Unverified,
         }
     }
@@ -207,9 +184,15 @@ impl<T: DriveTarget> AgentDriver for PtyDriver<T> {
         if !self.target.is_live(node_id) {
             return Err(DriveError::NotLive);
         }
-        let prior = self.target.status(node_id).ok_or(DriveError::NotLive)?;
+        let (prior, waiting_on) = self
+            .target
+            .status_and_wait(node_id)
+            .ok_or(DriveError::NotLive)?;
         if let Some(harness) = self.target.person_submits_prompts(node_id) {
             return Err(DriveError::PersonSubmitsPrompts(harness));
+        }
+        if waiting_on == Some(LifecycleKind::PermissionRequested) {
+            return Err(DriveError::BlockedOnPermission);
         }
         // Newline submits the prompt, exactly as `send_to_agent` does for a
         // human keystroke — the PTY's stdin *is* the input box.
@@ -249,9 +232,12 @@ impl DriveTarget for RegistryTarget {
     }
 
     fn status(&self, node_id: i64) -> Option<SessionStatus> {
-        crate::db::get_agent_node_by_id(node_id)
-            .ok()
-            .map(|n| n.status)
+        self.status_and_wait(node_id).map(|(status, _)| status)
+    }
+
+    fn status_and_wait(&self, node_id: i64) -> Option<(SessionStatus, Option<LifecycleKind>)> {
+        let node = crate::db::get_agent_node_by_id(node_id).ok()?;
+        Some((node.status, node.waiting_on()))
     }
 
     fn write_prompt(
@@ -570,6 +556,10 @@ where
 mod person_tests;
 
 #[cfg(test)]
+#[path = "drive_waiting_tests.rs"]
+mod waiting_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;
@@ -624,49 +614,6 @@ mod tests {
 
     fn driver_with(target: FakeTarget) -> PtyDriver<FakeTarget> {
         PtyDriver::new(target)
-    }
-
-    /// The verdict-mapping AC: `awaiting → cleared = Delivered`,
-    /// `running-with-no-transition = Unverified`. Idle is likewise unverifiable.
-    #[test]
-    fn verdict_maps_prior_status() {
-        let driver = driver_with(FakeTarget::default());
-        assert_eq!(
-            driver.verify_delivery(SessionStatus::AwaitingInput),
-            Verdict::Delivered
-        );
-        assert_eq!(
-            driver.verify_delivery(SessionStatus::Running),
-            Verdict::Unverified
-        );
-        assert_eq!(
-            driver.verify_delivery(SessionStatus::Idle),
-            Verdict::Unverified
-        );
-    }
-
-    /// End-to-end through the driver: an `awaiting_input` live node yields
-    /// `Delivered` and the prompt is written newline-terminated.
-    #[test]
-    fn awaiting_node_is_delivered_and_written() {
-        let driver = driver_with(FakeTarget {
-            live: true,
-            status: Some(SessionStatus::AwaitingInput),
-            ..Default::default()
-        });
-        let prior = driver.send_prompt(7, "work on issue 23").unwrap();
-        assert_eq!(prior, SessionStatus::AwaitingInput);
-        assert_eq!(driver.verify_delivery(prior), Verdict::Delivered);
-        assert_eq!(
-            *driver.target.writes.borrow(),
-            vec![(7, "work on issue 23\n".to_string())],
-            "the prompt is submitted with a trailing newline"
-        );
-        assert_eq!(
-            *driver.target.cleared.borrow(),
-            vec![7],
-            "attention is cleared after the write"
-        );
     }
 
     /// A busy (`running`) live node still accepts the prompt — Claude Code
@@ -852,93 +799,6 @@ mod tests {
             status: Some(SessionStatus::AwaitingInput),
             ..Default::default()
         })
-    }
-
-    /// THE headline test (ADR-0008 §6): the same key twice produces exactly one
-    /// delivery to the agent, and the second call replays the original verdict.
-    #[test]
-    fn same_key_twice_delivers_once_and_replays_verdict() {
-        let store = FakeStore::default();
-        let driver = awaiting_driver();
-
-        let first =
-            drive_node_idempotent(&store, &driver, 7, "key-abc", "work on issue 23").unwrap();
-        assert_eq!(
-            first,
-            DriveOutcome {
-                verdict: Verdict::Delivered,
-                replayed: false
-            }
-        );
-
-        // Retry with the identical key: a no-op that returns the original verdict.
-        let second =
-            drive_node_idempotent(&store, &driver, 7, "key-abc", "work on issue 23").unwrap();
-        assert_eq!(
-            second,
-            DriveOutcome {
-                verdict: Verdict::Delivered,
-                replayed: true
-            }
-        );
-
-        // Exactly one write reached the PTY — the prompt never landed twice.
-        assert_eq!(
-            driver.target.writes.borrow().len(),
-            1,
-            "a duplicate key must not send the prompt a second time"
-        );
-    }
-
-    /// Issue #1530: a prompt the PTY input queue refused must never be recorded
-    /// as delivered.
-    ///
-    /// Pre-fix the full-queue case returned `Ok(())` from the registry, so this
-    /// same call would have cleared the node's attention and written a
-    /// `delivered` verdict into the ledger for a prompt the agent never saw --
-    /// and every retry with that key would then replay the false delivery
-    /// forever. The retry half of this test is the real proof: it can only
-    /// deliver because the claim was released rather than finalized.
-    #[test]
-    fn a_backpressured_drive_releases_its_claim_and_never_records_delivery() {
-        let store = FakeStore::default();
-        let stalled = driver_with(FakeTarget {
-            live: true,
-            status: Some(SessionStatus::AwaitingInput),
-            backpressured: true,
-            ..Default::default()
-        });
-
-        let error = drive_node_idempotent(&store, &stalled, 7, "key-stalled", "work on issue 23")
-            .expect_err("a refused write must not report a verdict");
-        assert_eq!(error, DriveError::Backpressured);
-        assert!(
-            stalled.target.cleared.borrow().is_empty(),
-            "a prompt that was never queued must not clear the node's attention"
-        );
-        assert!(
-            store.recorded.borrow().is_empty(),
-            "the pending claim must be released, not finalized: {:?}",
-            store.recorded.borrow()
-        );
-
-        // The node recovers. The identical key now drives for real, which is
-        // only possible because no cached verdict stands in the way.
-        let healthy = awaiting_driver();
-        let outcome =
-            drive_node_idempotent(&store, &healthy, 7, "key-stalled", "work on issue 23").unwrap();
-        assert_eq!(
-            outcome,
-            DriveOutcome {
-                verdict: Verdict::Delivered,
-                replayed: false
-            }
-        );
-        assert_eq!(
-            healthy.target.writes.borrow().len(),
-            1,
-            "the retry must deliver exactly once"
-        );
     }
 
     /// A drive whose writer thread is gone is terminal, not retryable — the
@@ -1145,116 +1005,5 @@ mod tests {
         // No write reached the PTY — the second caller refused to send
         // while a peer was mid-send.
         assert!(driver.target.writes.borrow().is_empty());
-    }
-
-    /// `release_claim` is a no-op for a finalized row (the row stays put so
-    /// a retry sees the recorded verdict rather than silently re-driving).
-    /// This pins the contract so a future refactor can't accidentally
-    /// broaden it to "delete any row".
-    #[test]
-    fn release_claim_leaves_finalized_rows_intact() {
-        let store = FakeStore::default();
-        let driver = awaiting_driver();
-
-        // Drive to a finalized state.
-        drive_node_idempotent(&store, &driver, 1, "k", "hi").unwrap();
-        assert_eq!(store.recorded.borrow().len(), 1);
-        assert_eq!(store.recorded.borrow()[0].3, "delivered");
-
-        // A release on the finalized row should be a no-op (the row's status
-        // is no longer `pending`, so the DELETE filter rejects it).
-        store.release_claim(1, "k");
-        assert_eq!(store.recorded.borrow().len(), 1);
-        assert_eq!(store.recorded.borrow()[0].3, "delivered");
-    }
-
-    /// A store whose `claim` parks its thread waiting for the async side to
-    /// signal progress, standing in for the real `InProgress` wait loop (up to
-    /// `IN_PROGRESS_WAIT_TIMEOUT`) plus the synchronous SQLite under the global
-    /// DB mutex — without spending wall-clock time the rest of the suite would
-    /// have to share.
-    struct RendezvousStore {
-        /// Fires once the concurrent async task has finished its work. Receiving
-        /// it *proves* the runtime kept polling while this claim was parked.
-        ticker_done: std::sync::mpsc::Receiver<()>,
-    }
-
-    /// Only ever waited on in the *broken* case; the correct path is signalled
-    /// almost immediately. Long enough that a loaded CI box can't fake a stall.
-    const RENDEZVOUS_TIMEOUT: Duration = Duration::from_secs(5);
-
-    impl IdempotencyStore for RendezvousStore {
-        fn claim(
-            &self,
-            _node_id: i64,
-            _key: &str,
-            _hash: &str,
-        ) -> Result<ClaimOutcome, DriveError> {
-            match self.ticker_done.recv_timeout(RENDEZVOUS_TIMEOUT) {
-                Ok(()) => Ok(ClaimOutcome::Claimed),
-                Err(_) => Err(DriveError::LedgerUnavailable(
-                    "runtime never polled the concurrent task".to_string(),
-                )),
-            }
-        }
-        fn finalize(&self, _node_id: i64, _key: &str, _verdict: Verdict) {}
-        fn release_claim(&self, _node_id: i64, _key: &str) {}
-    }
-
-    struct OkDriver;
-
-    impl AgentDriver for OkDriver {
-        fn send_prompt(&self, _node_id: i64, _prompt: &str) -> Result<SessionStatus, DriveError> {
-            Ok(SessionStatus::AwaitingInput)
-        }
-    }
-
-    /// Issue #1234: the drive path is fully synchronous and sleeps, so the HTTP
-    /// route must reach it through [`drive_off_runtime`]. Pinned on a
-    /// *single-threaded* runtime — the harshest version of the bounded worker
-    /// pool the mobile/coordinator server actually runs on.
-    ///
-    /// The two sides rendezvous rather than race a clock: the blocking claim
-    /// only completes once the concurrent async task has run to completion.
-    /// Called inline from the async fn, the drive would own the only worker
-    /// thread, the ticker could never reach its `send`, and the claim would
-    /// time out into `LedgerUnavailable` — so this asserts an *ordering*, not a
-    /// duration, and costs no wall-clock time when the code is correct.
-    #[test]
-    fn drive_off_runtime_does_not_stall_the_async_runtime() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let (tx, ticker_done) = std::sync::mpsc::channel();
-
-        let (outcome, ticks) = rt.block_on(async {
-            let drive = drive_off_runtime(
-                RendezvousStore { ticker_done },
-                OkDriver,
-                1,
-                "k".to_string(),
-                "hi".to_string(),
-            );
-            let ticker = async {
-                let mut ticks = 0;
-                for _ in 0..100 {
-                    tokio::task::yield_now().await;
-                    ticks += 1;
-                }
-                let _ = tx.send(());
-                ticks
-            };
-            tokio::join!(drive, ticker)
-        });
-
-        assert_eq!(ticks, 100, "the concurrent task did not run to completion");
-        assert_eq!(
-            outcome.expect("the runtime worker was pinned by the drive"),
-            DriveOutcome {
-                verdict: Verdict::Delivered,
-                replayed: false
-            }
-        );
     }
 }

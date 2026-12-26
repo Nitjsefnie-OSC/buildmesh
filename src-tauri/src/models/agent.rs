@@ -473,6 +473,13 @@ pub struct AgentNode {
     pub project_scope: Option<String>,
 }
 
+impl AgentNode {
+    pub(crate) fn waiting_on(&self) -> Option<crate::agent::session_lifecycle::LifecycleKind> {
+        let event = self.lifecycle.as_ref()?;
+        (self.status == SessionStatus::AwaitingInput).then_some(event.kind)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "AgentHistoryEntry.ts")]
 pub struct AgentHistoryEntry {
