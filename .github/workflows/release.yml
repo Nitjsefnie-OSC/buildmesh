@@ -278,6 +278,9 @@ jobs:
       - name: Install frontend dependencies
         uses: ./.github/actions/install-frontend-deps
 
+      - name: Package disk images without waiting for a mounted volume
+        run: echo "$GITHUB_WORKSPACE/scripts/ci/macos-bin" >> "$GITHUB_PATH"
+
       - name: Build + publish ad-hoc signed release
         uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
@@ -310,7 +313,6 @@ jobs:
           # is why the two legs are two architectures rather than one universal
           # bundle.
           args: --target ${{ matrix.target }} --config ${{ matrix.config }}
-          retryAttempts: 3
           # Same merge contract as the Windows job above — this leg adds
           # `darwin-<arch>` to the shared feed rather than replacing it.
           uploadUpdaterJson: true

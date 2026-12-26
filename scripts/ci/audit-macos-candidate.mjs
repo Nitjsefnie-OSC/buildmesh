@@ -43,7 +43,7 @@ function runOutput(command, args) {
 }
 
 function plistValue(plist, key) {
-  return run('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, plist]);
+  return run('plutil', ['-extract', key, 'raw', '-o', '-', plist]);
 }
 
 function requiredFileHash(manifest, filename) {
@@ -65,7 +65,7 @@ let mounted = false;
 let failure;
 
 try {
-  if (process.platform !== 'darwin') fail('must run on a native macOS runner');
+  if (process.platform === 'win32' || run('uname', ['-s']) !== 'Darwin') fail('must run on a native macOS runner');
 
   const tag = option('--tag');
   const commit = option('--commit');
@@ -173,7 +173,7 @@ try {
 } finally {
   if (mounted) {
     try {
-      run('hdiutil', ['detach', mountDir, '-quiet']);
+      run('hdiutil', ['detach', mountDir, '-force', '-quiet']);
     } catch (error) {
       failure = failure
         ? new Error(`${failure.message}\nCleanup also failed: ${error.message}`)

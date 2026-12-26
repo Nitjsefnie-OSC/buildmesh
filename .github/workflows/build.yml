@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-15-intel, ubuntu-latest]
 
     steps:
       - name: Checkout
@@ -94,6 +94,7 @@ jobs:
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
           toolchain: 1.101.0
+          targets: ${{ matrix.os == 'macos-15-intel' && 'aarch64-apple-darwin' || '' }}
 
       # Weekly packaging is deliberately cold apart from Cargo downloads. A
       # one-off smoke check does not justify three persistent target caches.
@@ -110,7 +111,21 @@ jobs:
       # Artifacts are intentionally not uploaded; signed tagged releases are
       # the supported distribution path.
       - name: Build native installers
+        if: matrix.os != 'macos-15-intel'
         run: npm run tauri build
+
+      - name: Build the macOS app and check the Intel bundle names
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/scripts/ci/macos-bin:$PATH"
+          npm run tauri -- signer generate --ci --write-keys "$RUNNER_TEMP/updater.key"
+          export TAURI_SIGNING_PRIVATE_KEY="$RUNNER_TEMP/updater.key"
+          npm run tauri -- build --target x86_64-apple-darwin --config src-tauri/tauri.macos-release-intel.conf.json
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          bundle=src-tauri/target/x86_64-apple-darwin/release/bundle
+          ls "$bundle/dmg/Buildmesh_${version}_x64.dmg" "$bundle/macos/Buildmesh.app.tar.gz" "$bundle/macos/Buildmesh.app.tar.gz.sig"
+          npm run tauri -- build --no-bundle --target aarch64-apple-darwin --config src-tauri/tauri.macos-release.conf.json
 
   # A scheduled run has no pull request to turn red and nobody is waiting on a
   # merge button, so GitHub's run status alone can go unnoticed for a week.

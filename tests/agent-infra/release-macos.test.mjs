@@ -9,6 +9,7 @@ import { buildManifest, createPublishedChecksumManifest } from '../../scripts/ci
 
 const workflow = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
 const verifyWorkflow = readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8');
+const buildWorkflow = readFileSync(new URL('../../.github/workflows/build.yml', import.meta.url), 'utf8');
 const candidateAudit = readFileSync(new URL('../../scripts/ci/audit-macos-candidate.mjs', import.meta.url), 'utf8');
 const candidateAuditPath = fileURLToPath(new URL('../../scripts/ci/audit-macos-candidate.mjs', import.meta.url));
 const publishChecksums = readFileSync(new URL('../../scripts/ci/publish-macos-checksums.mjs', import.meta.url), 'utf8');
@@ -154,82 +155,31 @@ test('macOS checksum rows use published release names and bytes', () => {
   }), /does not list expected updater archive/);
 });
 
-function assertBundlesWithBusyRetry(job) {
-  const overlay = '--target x86_64-apple-darwin --config src-tauri/tauri.macos-release-intel.conf.json';
-  const compile = job.indexOf(`          npm run tauri -- build --debug --no-bundle ${overlay}\n`);
-  const bundle = job.indexOf(`          node scripts/ci/retry-resource-busy.mjs -- npm run tauri -- bundle --debug ${overlay}\n`);
-  assert.notEqual(compile, -1, 'the app must compile once, outside the retry');
-  assert.ok(bundle > compile, 'only the bundling command may be retried');
+function workflowJob(text, jobId) {
+  const block = text.match(new RegExp(`\\n {2}${jobId}:\\n([\\s\\S]*?)(?=\\n {2}[a-z][\\w-]*:\\n|$)`))?.[1];
+  assert.ok(block, `no \`${jobId}\` job`);
+  return block.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
 }
 
-test('native PR verification exercises the audit CLI and reports real Intel bundle filenames', () => {
-  const marker = '\n  macos-candidate-audit-test:\n';
-  const start = verifyWorkflow.indexOf(marker);
-  assert.notEqual(start, -1, 'verify.yml has no macOS candidate audit job');
-  const fallbackStart = verifyWorkflow.indexOf('\n  macos-candidate-audit-fallback:\n');
-  const job = fallbackStart === -1 ? verifyWorkflow.slice(start) : verifyWorkflow.slice(start, fallbackStart);
-  assert.match(job, /needs: changes/);
-  assert.match(job, /github\.event_name == 'pull_request' && needs\.changes\.outputs\.rust != 'false'/);
-  // A pull request can restore a cache but cannot publish one the next
-  // pull request is allowed to read. The seed has to be a run on main.
-  assert.match(job, /github\.event_name != 'pull_request' && \(github\.event_name == 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'\)/);
-  assert.match(job, /shared-key: macos-intel-cross-audit/);
-  assert.match(job, /save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
-  assert.match(job, /CARGO_PROFILE_DEV_DEBUG: "0"/);
-  assert.doesNotMatch(job, /shared-key: linux-rust-target/);
-  assert.match(job, /runs-on: macos-15\n/);
-  assert.match(job, /node --test tests\/agent-infra\/macos-candidate-audit\.test\.mjs/);
-  assertBundlesWithBusyRetry(job);
-  assert.match(job, /Buildmesh_\$\{version\}_x64\.dmg/);
-  assert.match(job, /Buildmesh\.app\.tar\.gz/);
-
-  const gate = verifyWorkflow.match(/\n {2}rust-bindings:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/)?.[1];
-  assert.ok(gate, 'verify.yml has no Rust tests + TS bindings aggregate');
-  assert.match(gate, /needs:\s+\[quality,\s+rust-build,\s+rust-tests,\s+rust-nonshard,\s+changes,\s+macos-candidate-audit-test,\s+macos-candidate-audit-fallback\]/);
-  assert.match(gate, /MACOS_AUDIT_RESULT: \$\{\{ needs\.macos-candidate-audit-test\.result \}\}/);
-  assert.match(gate, /MACOS_AUDIT_FALLBACK_RESULT: \$\{\{ needs\.macos-candidate-audit-fallback\.result \}\}/);
-  assert.match(gate, /if\s+\[\s+"\$EVENT_NAME"\s+=\s+pull_request\s+\]\s+&&\s+\[\s+"\$MACOS_AUDIT_RESULT"\s+!=\s+success\s+\]\s+&&\s+\[\s+"\$MACOS_AUDIT_FALLBACK_RESULT"\s+!=\s+success\s+\];\s+then/);
-  assert.match(gate, /the native macOS candidate audit did not pass/);
+test('no check on a pull request, a push or a release tag waits for a macOS runner', () => {
+  const config = verifyWorkflow.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
+  assert.doesNotMatch(config, /macos-(?:latest|\d+)/);
+  for (const [, jobId] of buildWorkflow.slice(buildWorkflow.indexOf('\njobs:')).matchAll(/\n {2}([a-z][\w-]*):\n/g)) {
+    const job = workflowJob(buildWorkflow, jobId);
+    if (!/macos-(?:latest|\d+)/.test(job)) continue;
+    assert.match(job, /if: \$\{\{ !cancelled\(\) && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) \}\}/, `${jobId} uses a macOS runner outside the weekly run`);
+  }
 });
 
-test('an abandoned Apple Silicon audit job falls back to a native Intel runner', () => {
-  const marker = '\n  macos-candidate-audit-fallback:\n';
-  const start = verifyWorkflow.indexOf(marker);
-  assert.notEqual(start, -1, 'verify.yml has no Intel fallback for the macOS candidate audit job');
-  const job = verifyWorkflow.slice(start);
-  assert.match(job, /needs:\s+\[changes,\s+macos-candidate-audit-test\]/);
-  assert.match(job, /!cancelled\(\)/);
-  assert.match(job, /needs\.macos-candidate-audit-test\.result == 'abandoned'/);
-  assert.match(job, /needs\.macos-candidate-audit-test\.result == 'cancelled'/);
-  assert.match(job, /github\.event_name == 'pull_request' && needs\.changes\.outputs\.rust != 'false'/);
-  assert.match(job, /github\.event_name != 'pull_request' && \(github\.event_name == 'workflow_dispatch' \|\| github\.ref == 'refs\/heads\/main'\)/);
-  assert.match(job, /runs-on: macos-15-intel/);
-  assert.match(job, /shared-key: macos-intel-audit/);
-  assert.doesNotMatch(job, /shared-key: macos-intel-cross-audit/);
-  assert.doesNotMatch(job, /shared-key: linux-rust-target/);
-  assert.match(job, /save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
-  assert.match(job, /node --test tests\/agent-infra\/macos-candidate-audit\.test\.mjs/);
-  assertBundlesWithBusyRetry(job);
-  assert.match(job, /Buildmesh_\$\{version\}_x64\.dmg/);
-  assert.match(job, /Buildmesh\.app\.tar\.gz/);
-});
-
-test('the release guide records that only main publishes the Intel bundle cache', () => {
-  const guide = readFileSync(new URL('../../docs/development/releasing.md', import.meta.url), 'utf8');
-  const heading = '### Caching, and the 10 GB budget';
-  const start = guide.indexOf(heading);
-  assert.notEqual(start, -1, 'releasing.md has no cache-budget section');
-  const section = guide.slice(start);
-  // The workflow change is behavior-sensitive. The guide has to name the
-  // entry and who may write it, or the documentation gate fails the pull request.
-  assert.match(section, /shared-key: macos-intel-cross-audit/);
-  assert.match(section, /That key is not\s+`linux-rust-target`/);
-  assert.match(section, /A pull request restores that entry and must not save one\./);
-  assert.match(section, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(section, /macos-candidate-audit-fallback/);
-  assert.match(section, /macos-15-intel/);
-  assert.match(section, /shared-key: macos-intel-audit/);
-  assert.match(section, /abandoned/);
+test('the required Rust gate lints the macOS code on Linux', () => {
+  const lint = workflowJob(verifyWorkflow, 'rust-macos-lint');
+  assert.match(lint, /runs-on: ubuntu-latest/);
+  assert.match(lint, /targets: aarch64-apple-darwin/);
+  assert.match(lint, /run: node scripts\/ci\/check-macos-rust\.mjs/);
+  assert.match(lint, /save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
+  const gate = workflowJob(verifyWorkflow, 'rust-bindings');
+  assert.match(gate, /needs: \[[^\]]*\brust-macos-lint\b[^\]]*\]/);
+  assert.match(gate, /\[ "\$RUST_MACOS_LINT_RESULT" != success \]/);
 });
 
 // The load-bearing invariant of the whole change: three jobs write one
@@ -303,8 +253,14 @@ test('the macOS job asks for the ad-hoc overlay and a native target', () => {
   assert.match(job, /args: --target \$\{\{ matrix\.target \}\} --config \$\{\{ matrix\.config \}\}/);
 });
 
-test('the macOS release job retries a failed bundle', () => {
-  assert.match(jobBody('macos-release'), /\n {10}retryAttempts: 3\n/);
+test('macOS packaging removes the disk image race instead of retrying it', () => {
+  const job = jobBody('macos-release');
+  const shim = job.indexOf('echo "$GITHUB_WORKSPACE/scripts/ci/macos-bin" >> "$GITHUB_PATH"');
+  assert.ok(shim !== -1 && shim < job.indexOf('tauri-apps/tauri-action@'), 'the hdiutil shim must be on PATH before tauri-action packages');
+  assert.doesNotMatch(job, /retryAttempts/);
+  const weekly = workflowJob(buildWorkflow, 'package-smoke');
+  assert.ok(weekly.indexOf('scripts/ci/macos-bin:$PATH') < weekly.indexOf('build --target x86_64-apple-darwin'));
+  assert.match(weekly, /build --no-bundle --target aarch64-apple-darwin/);
 });
 
 test('the macOS job reuses the app-owned minisign key, not an Apple credential', () => {

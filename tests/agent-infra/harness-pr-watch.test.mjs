@@ -51,7 +51,7 @@ test('reports a real failure while other jobs still run, without the aggregate t
 
 test('a lost runner is a re-run, not a failure, and only when a required check needed it', async t => {
   const red = run({ conclusion: 'failure' });
-  const lost = await watch(t, [{ runs: [red], jobs: [job('macOS candidate audit and Intel bundle names', 'cancelled'), job(GATE, 'failure')] }]);
+  const lost = await watch(t, [{ runs: [red], jobs: [job('Rust macOS lint (Linux)', 'cancelled'), job(GATE, 'failure')] }]);
   assert.equal(lost.outcome, 'BLOCKED');
   assert.match(lost.text, /^RUNNER: [\s\S]*actions\/runs\/1\/rerun-failed-jobs/);
   const covered = await watch(t, [{ runs: [red], jobs: [job('macOS audit', 'cancelled'), job(GATE, 'success')] }]);
@@ -71,7 +71,7 @@ test('a lost runner in one workflow neither hides nor blocks the required checks
   const lost = [job('macOS audit', 'cancelled')];
   const green = await watch(t, [{ runs: [run(), other], jobs: { 1: [job(GATE, 'success')], 2: lost } }]);
   assert.match(green.text, /^GREEN: .*every required check passed/);
-  const red = await watch(t, [{ runs: [run({ conclusion: 'failure' }), other], jobs: { 1: [job(GATE, 'failure')], 2: [job('macOS candidate audit', 'cancelled')] } }]);
+  const red = await watch(t, [{ runs: [run({ conclusion: 'failure' }), other], jobs: { 1: [job(GATE, 'failure')], 2: [job('Rust macOS lint (Linux)', 'cancelled')] } }]);
   assert.equal(red.outcome, 'FAIL');
   assert.match(red.text, /TS bindings/);
 });

@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const auditPath = fileURLToPath(new URL('../../scripts/ci/audit-macos-candidate.mjs', import.meta.url));
 const mockPath = fileURLToPath(new URL('../fixtures/macos-audit-command.mjs', import.meta.url));
 
-test('candidate audit CLI downloads, verifies and uploads a successful native audit', { skip: process.platform !== 'darwin' }, () => {
+test('candidate audit CLI downloads, verifies and uploads a successful native audit', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'buildmesh-macos-audit-cli-test-'));
   const bin = path.join(root, 'bin');
   const uploads = path.join(root, 'uploads');
@@ -19,6 +19,7 @@ test('candidate audit CLI downloads, verifies and uploads a successful native au
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   const version = '1.5.0';
   const commands = ['codesign', 'find', 'gh', 'hdiutil', 'lipo', 'shasum', 'sw_vers', 'uname'];
+  if (process.platform !== 'darwin') commands.push('plutil');
   for (const command of commands) {
     const wrapperPath = path.join(bin, command);
     writeFileSync(wrapperPath, `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(mockPath).href)}).then(({ runMock }) => runMock(${JSON.stringify(command)}, process.argv.slice(2))).catch((error) => { console.error(error); process.exitCode = 1; });\n`);

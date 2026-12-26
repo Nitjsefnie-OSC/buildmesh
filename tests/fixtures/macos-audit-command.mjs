@@ -73,8 +73,15 @@ export function runMock(command, args) {
     case 'sw_vers':
       process.stdout.write('15.0\n');
       return;
+    case 'plutil': {
+      const key = valueAfter(args, '-extract');
+      const value = readFileSync(args.at(-1), 'utf8').match(new RegExp(`<key>${key}</key><string>([^<]*)</string>`));
+      if (!value) throw new Error(`mock Info.plist has no ${key}`);
+      process.stdout.write(`${value[1]}\n`);
+      return;
+    }
     case 'uname':
-      process.stdout.write(arch === 'aarch64' ? 'arm64\n' : 'x86_64\n');
+      process.stdout.write(args[0] === '-s' ? 'Darwin\n' : arch === 'aarch64' ? 'arm64\n' : 'x86_64\n');
       return;
     default:
       throw new Error(`unexpected mocked command: ${command}`);
