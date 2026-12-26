@@ -489,9 +489,9 @@ describe('RepositoryTab (issue #1460)', () => {
 
   it.each([
     [{ state: 'inspected', has_uncommitted: true, has_unpushed: false, is_detached: false }, 'orphan (uncommitted changes)'],
-    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: true }, 'orphan (commits on no branch)'],
-    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: false }, 'No uncommitted changes, or commits on no branch, were found'],
-    [{ state: 'missing' }, 'Folder already gone, so commits on no branch could not be checked for: orphan.'],
+    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: true }, 'orphan (commits on no remaining branch)'],
+    [{ state: 'inspected', has_uncommitted: false, has_unpushed: true, is_detached: false }, 'No uncommitted changes, or commits on no remaining branch, were found'],
+    [{ state: 'missing' }, 'Folder already gone, so commits on no remaining branch could not be checked for: orphan.'],
     [{ state: 'branch_missing' }, 'orphan (its branch no longer exists, so its files could not be compared)'],
   ])('names the unsaved work a worktree delete would destroy (%#)', async (check, expected) => {
     const user = userEvent.setup();
@@ -506,7 +506,10 @@ describe('RepositoryTab (issue #1460)', () => {
 
     const confirm = await screen.findByRole('button', { name: /^Delete$/ });
     expect(confirm.closest('[role="dialog"]')?.textContent).toContain(expected);
-    expect(invoke).toHaveBeenCalledWith('get_worktree_delete_checks', { worktreePaths: ['/repos/demo/.worktrees/orphan'] });
+    expect(invoke).toHaveBeenCalledWith('get_worktree_delete_checks', {
+      worktreePaths: ['/repos/demo/.worktrees/orphan'],
+      deletedBranches: ['feature/done'],
+    });
   });
 
   it.each([

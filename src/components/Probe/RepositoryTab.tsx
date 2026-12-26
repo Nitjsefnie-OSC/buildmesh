@@ -97,7 +97,7 @@ function describeRisk(check: WorktreeDeleteCheck): string | null {
   if (check.state !== 'inspected') return null;
   const risks = [
     check.has_uncommitted ? 'uncommitted changes' : null,
-    check.has_unpushed && check.is_detached ? 'commits on no branch' : null,
+    check.has_unpushed && check.is_detached ? 'commits on no remaining branch' : null,
   ].filter(Boolean);
   return risks.length > 0 ? risks.join(' and ') : null;
 }
@@ -299,7 +299,7 @@ function RepositoryContents() {
       const superseded = () => !mountedRef.current || checkGeneration.current !== generation;
       setCheckingRisk(true);
       try {
-        const checks = await getWorktreeDeleteChecks(worktreePaths);
+        const checks = await getWorktreeDeleteChecks(worktreePaths, [...branchesByRepo.values()].flat());
         if (superseded()) return;
         const unchecked = worktreePaths.filter((_, index) => (checks[index]?.state ?? 'unreadable') === 'unreadable');
         if (unchecked.length > 0) {
@@ -336,10 +336,10 @@ function RepositoryContents() {
     if (atRisk.length > 0) {
       notes.push(`Deleting a worktree deletes its files. Check before you continue: ${atRisk.join(', ')}.`);
     } else if (worktreeCount > alreadyGone.length) {
-      notes.push('No uncommitted changes, or commits on no branch, were found in those worktrees.');
+      notes.push('No uncommitted changes, or commits on no remaining branch, were found in those worktrees.');
     }
     if (alreadyGone.length > 0) {
-      notes.push(`Folder already gone, so commits on no branch could not be checked for: ${alreadyGone.join(', ')}.`);
+      notes.push(`Folder already gone, so commits on no remaining branch could not be checked for: ${alreadyGone.join(', ')}.`);
     }
     notes.push('Deleted branches can only be recovered through git reflog if it has not expired.', 'This cannot be undone.');
     return `Delete ${parts.join(' and ')}${subject}? ${notes.join(' ')}`;

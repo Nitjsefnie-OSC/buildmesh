@@ -1782,7 +1782,8 @@ saved into the newly selected one.
   repository, selects the merged/orphaned/clean ones for you, and prunes
   remote-tracking references. Deleting asks for confirmation first, naming how
   many branches and worktrees it will remove and which of those worktrees hold
-  uncommitted changes or commits on no branch. If a selected worktree cannot be
+  uncommitted changes or commits on no remaining branch. A branch you delete in
+  the same step does not count as remaining. If a selected worktree cannot be
   read, nothing is deleted and the message names it; deselect it to delete the
   rest. A worktree whose branch or folder is already gone can still be deleted,
   and the confirmation says what could not be checked. Deleting a worktree keeps
