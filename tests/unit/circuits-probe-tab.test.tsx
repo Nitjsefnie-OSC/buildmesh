@@ -985,6 +985,29 @@ describe('CircuitsProbeTab', () => {
     expect(enabled()).toBe(true);
   });
 
+  it('stays busy and keeps the newer move when an overlapping older one is refused', async () => {
+    mockBackend({ queue: QUEUE });
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    const moves: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => (
+      cmd === 'move_circuit_run'
+        ? new Promise<void>((resolve, reject) => { moves.push({ resolve: () => resolve(), reject }); })
+        : base(cmd, args)
+    ));
+    openProbeDestination('circuits');
+    fireEvent.click(await screen.findByTestId('circuits-view-queue'));
+    const order = () => [...document.querySelectorAll('[data-testid^="queue-run-"]')].map(row => row.getAttribute('data-testid'));
+    const toTop = await screen.findByRole('button', { name: 'Move run 22 to top' });
+    act(() => { toTop.click(); toTop.click(); });
+    expect(moves).toHaveLength(2);
+    await act(async () => moves[0].reject(new Error('older move refused')));
+    expect(screen.getByRole('alert').textContent).toContain('older move refused');
+    expect(order()).toEqual(['queue-run-22', 'queue-run-21']);
+    expect(screen.getByRole('button', { name: 'Move run 21 to top' })).toHaveProperty('disabled', true);
+    await act(async () => moves[1].resolve());
+    expect(screen.getByRole('button', { name: 'Move run 22 to top' })).toHaveProperty('disabled', false);
+  });
+
   it('shows the complete queue nearest-first with reorder, top/bottom and cancel controls', async () => {
     mockBackend({ queue: QUEUE });
     const user = userEvent.setup();

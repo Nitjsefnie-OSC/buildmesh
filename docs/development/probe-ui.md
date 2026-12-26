@@ -240,6 +240,13 @@ the server decides (merge, cancel, pause, resume, delete) are never predicted.
 A merged pull request leaves the list on its acknowledgement and stays out if
 the next read still lists it, for as long as the tab stays open.
 
+When writes to the same thing overlap, only the last one to finish settles the
+screen: it shows the last stored value, re-reads and releases the control. An
+earlier one reports its error but neither rolls back nor reads, because either
+would cover the newer edit. The settings panes share `createWriteOrder` for
+this, the Circuits tab counts writes per mesh, and `meshStore` tracks each
+field.
+
 ### Timing an interaction
 
 `scripts/interaction-timings.mjs` measures the wait between a click and the

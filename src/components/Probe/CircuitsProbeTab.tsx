@@ -452,6 +452,8 @@ export function CircuitsProbeTab() {
   const [queuePromptText, setQueuePromptText] = useState('');
   const [queuePromptCircuitId, setQueuePromptCircuitId] = useState<number | null>(null);
   const mountedRef = useRef(false);
+  const actionsBusyRef = useRef(0);
+  const writesByMeshRef = useRef(new Map<number | null, number>());
   const activeMeshIdRef = useRef(activeMeshId);
   activeMeshIdRef.current = activeMeshId;
   // These snapshots only change when the backend payload or selected view
@@ -777,7 +779,19 @@ export function CircuitsProbeTab() {
     if (!mountedRef.current) return;
     const actionMeshId = activeMeshIdRef.current;
     const ownsTab = () => mountedRef.current && activeMeshIdRef.current === actionMeshId;
-    const release = () => { if (mountedRef.current) setBusy(false); };
+    const release = () => {
+      actionsBusyRef.current -= 1;
+      if (mountedRef.current && actionsBusyRef.current === 0) setBusy(false);
+    };
+    const writes = writesByMeshRef.current;
+    const settleWrite = () => {
+      const left = (writes.get(actionMeshId) ?? 1) - 1;
+      if (left > 0) writes.set(actionMeshId, left);
+      else writes.delete(actionMeshId);
+      return left === 0;
+    };
+    actionsBusyRef.current += 1;
+    writes.set(actionMeshId, (writes.get(actionMeshId) ?? 0) + 1);
     const previous = resource.getSnapshot().data;
     const { optimistic } = options;
     if (optimistic) {
@@ -786,19 +800,23 @@ export function CircuitsProbeTab() {
     const shown = resource.getSnapshot().data;
     setBusy(true);
     setActionError(null);
+    let lastWrite = false;
     try {
-      await fn();
-      if (optimistic) release();
+      try {
+        await fn();
+      } finally {
+        lastWrite = settleWrite();
+        if (optimistic) release();
+      }
       // An action owns the mesh that started it. A mesh switch starts a new
       // load owner; do not let this action's old closure rehydrate that tab.
-      if (ownsTab()) await load();
+      if (lastWrite && ownsTab()) await load();
     } catch (err) {
-      if (optimistic) release();
       if (!ownsTab()) return;
       console.error('Circuit action failed:', err);
       setActionError(formatError(err));
       if (optimistic && resource.getSnapshot().data === shown) resource.mutate(() => previous);
-      if (optimistic) await load();
+      if (optimistic && lastWrite) await load();
     } finally {
       if (!optimistic) release();
     }

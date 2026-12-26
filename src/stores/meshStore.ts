@@ -172,6 +172,7 @@ export const useMeshStore = create<MeshState>((set, get) => {
       entry.pending -= 1;
       if (entry.pending > 0) return;
       fieldWrites.delete(key);
+      if (entry.stored === undefined) return;
       patch(entry.stored as Mesh[K], entry.storedBy > 0 ? undefined : entry.shown as Mesh[K]);
     };
     try {

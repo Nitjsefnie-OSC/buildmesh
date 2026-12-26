@@ -24,6 +24,7 @@ import { AddProviderForm } from './AddProviderForm';
 import { SettingsSection } from './SettingsRow';
 import { ResourceLoadStatus } from './ResourceLoadStatus';
 import { useSettingsData } from './SettingsDataContext';
+import { createWriteOrder, inOrder } from './writeOrder';
 import type { ApiSurface, ProviderAccount } from '../../lib/tauri';
 
 export function AccountsPane() {
@@ -54,12 +55,25 @@ export function AccountsPane() {
     accountsRef.current = accounts;
   }, [accounts]);
 
+  const [accountWrites] = useState(() => createWriteOrder<ProviderAccount | undefined>());
+  const [orderWrites] = useState(() => createWriteOrder<string[]>());
+  const reloadAccounts = async () => {
+    if (accountWrites.idle() && orderWrites.idle()) await loadAccounts();
+  };
+  const showStoredAccount = (settled: { stored: ProviderAccount | undefined } | null) => {
+    const stored = settled?.stored;
+    if (!stored) return;
+    setAccounts(prev => (prev.some(a => a.id === stored.id)
+      ? prev.map(a => (a.id === stored.id ? stored : a))
+      : [...prev, stored]));
+  };
+
   /** Refresh everything the accounts list feeds: the list itself, the
    *  keyed catalog that travels with it, and the derived provider menu +
    *  routing dropdowns. Routed through the loaders so a failure lands in
    *  the matching banner rather than as silent staleness. */
   const refreshAccountsAndCatalog = async () => {
-    await Promise.all([loadRouting(), loadAccounts(), loadProviders()]);
+    await Promise.all([loadRouting(), reloadAccounts(), loadProviders()]);
   };
 
   // Persist an account, then reload the merged list so the card reflects the
@@ -73,13 +87,13 @@ export function AccountsPane() {
   // surface — they live on the Probe Panel's "Usage" tab — so this function
   // is purely an account catalogue refresh now.
   const handleSaveAccount = async (account: ProviderAccount): Promise<boolean> => {
-    const previous = accounts.find(a => a.id === account.id);
+    const settle = accountWrites.begin(account.id, accountsRef.current.find(a => a.id === account.id), account);
     dropReads('accounts');
     setAccounts(prev => prev.map(a => (a.id === account.id ? account : a)));
     setError(null);
     try {
       await api.upsertProviderAccount(account);
-      setAccounts(prev => (prev.some(a => a.id === account.id) ? prev : [...prev, account]));
+      showStoredAccount(settle(true));
       // Issue #1534 (review round 2) — refresh through the loaders
       // so any failure surfaces in the resource banner instead of
       // silently leaving the optimistic data stale. The optimistic
@@ -88,9 +102,9 @@ export function AccountsPane() {
       void refreshAccountsAndCatalog();
       return true;
     } catch (e) {
-      if (previous) setAccounts(prev => prev.map(a => (a.id === account.id ? previous : a)));
+      showStoredAccount(settle(false));
       setError(formatError(e));
-      void loadAccounts();
+      void reloadAccounts();
       return false;
     }
   };
@@ -103,6 +117,7 @@ export function AccountsPane() {
     // surfaces the discard banner over a now-empty modal. Issue #730
     // code-review catch.
     siteDirtyChange(`account-${id}`, false);
+    dropReads('accounts');
     try {
       await api.removeProviderAccount(id);
       // Route through the loaders (issue #1534 review round 2) so
@@ -112,27 +127,26 @@ export function AccountsPane() {
       await refreshAccountsAndCatalog();
     } catch (e) {
       setError(formatError(e));
+      void reloadAccounts();
     }
   };
 
   const handleReorderAccounts = async (order: string[]) => {
-    const previous = accountsRef.current;
-    const reordered = [
-      ...order.flatMap(id => previous.filter(account => account.id === id)),
-      ...previous.filter(account => !order.includes(account.id)),
-    ];
+    const settle = orderWrites.begin('order', accountsRef.current.map(a => a.id), order);
     dropReads('accounts');
-    setAccounts(reordered);
+    setAccounts(prev => inOrder(prev, order, a => a.id));
     setError(null);
     try {
       await api.setProviderAccountOrder(order);
+      settle(true);
     } catch (e) {
-      setAccounts(previous);
+      const settled = settle(false);
+      if (settled) setAccounts(prev => inOrder(prev, settled.stored, a => a.id));
       setError(formatError(e));
-      void loadAccounts();
+      void reloadAccounts();
       return;
     }
-    await Promise.all([loadAccounts(), loadPairings()]);
+    await Promise.all([reloadAccounts(), loadPairings()]);
   };
 
   /** Materialise a keyed first-class template from the catalog (ADR-0025). */
