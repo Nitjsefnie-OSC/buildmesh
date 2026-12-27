@@ -68,7 +68,7 @@ jobs:
       shell: bash
       working-directory: tree
       run: |
-        set -uo pipefail
+        set +e -uo pipefail
         PLAYWRIGHT_JSON_OUTPUT_NAME=result.json npx playwright test --project=verify-smoke --reporter=line,json --retries=0 --repeat-each "$REPEAT" "$SPEC" 2>&1 | tee run.log
         test -s result.json
     - name: Compare with the expectation
