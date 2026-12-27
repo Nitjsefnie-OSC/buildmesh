@@ -783,7 +783,7 @@ export function GitPullRequestsTab() {
                                 disabled={merging !== null || !rowsConfirmed}
                                 aria-label={`Merge pull request #${pr.number}`}
                                 title={rowsConfirmed ? `Merge pull request (${selectedMethodDef.label} & delete branch)` : 'Merge is available once this list has refreshed'}
-                                className="inline-flex items-center p-1.5 rounded-l-md bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                className="inline-flex items-center p-1.5 rounded-l-md bg-accent-cyan/10 text-accent-cyan-strong hover:bg-accent-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <GitMergeIcon className="w-3.5 h-3.5" />
                               </button>
@@ -800,7 +800,7 @@ export function GitPullRequestsTab() {
                                 aria-expanded={mergeMethodDropdown === pr.number}
                                 aria-label={`Choose merge strategy for pull request #${pr.number}`}
                                 title="Choose merge strategy"
-                                className="inline-flex items-center px-1 py-1.5 rounded-r-md bg-accent-cyan/10 text-accent-cyan/80 hover:bg-accent-cyan/20 hover:text-accent-cyan disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-micro"
+                                className="inline-flex items-center px-1 py-1.5 rounded-r-md bg-accent-cyan/10 text-accent-cyan-strong/80 hover:bg-accent-cyan/20 hover:text-accent-cyan-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-micro"
                               >
                                 ▾
                               </button>
@@ -910,7 +910,7 @@ export function GitPullRequestsTab() {
                           onClick={() => handleViewChanges(pr)}
                           aria-label={`View changes in PR #${pr.number}`}
                           title="Open the PR's diff in the center overlay"
-                          className="p-1.5 rounded-md text-text-secondary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors"
+                          className="p-1.5 rounded-md text-text-secondary hover:text-accent-cyan-strong hover:bg-accent-cyan/10 transition-colors"
                         >
                           <FileTextIcon className="w-3.5 h-3.5" />
                         </button>
