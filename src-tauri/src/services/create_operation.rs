@@ -128,6 +128,7 @@ impl CreateRejection {
                 AgentNodeError::MeshNotFound(_)
                     | AgentNodeError::InvalidConfiguration(_)
                     | AgentNodeError::InitialPromptUnsupported
+                    | AgentNodeError::InitialPromptRequired(_)
                     | AgentNodeError::OperationKeyConflict { .. }
             ),
             Self::Offload(_) => false,
@@ -529,7 +530,7 @@ fn create_node_blocking(
     request: &CreateAndStartRequest,
     operation: Option<&db::CreateOperationBinding>,
 ) -> Result<crate::services::agent_node::CreatedNode, AgentNodeError> {
-    crate::services::agent_node::create_blocking_configured(
+    crate::services::agent_node::create_blocking_for_start(
         crate::services::agent_node::NodeCreateParams {
             mesh_id: request.mesh_id,
             path: "",
@@ -546,7 +547,6 @@ fn create_node_blocking(
             initial_prompt: request.prompt.as_deref(),
             operation,
         },
-        false,
     )
 }
 
@@ -1033,6 +1033,79 @@ mod tests {
         // Nothing was created, so the client may safely retry the same key.
         assert_eq!(node_count(), 0);
         assert!(start.started_nodes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_harness_that_needs_a_task_commits_nothing_without_one() {
+        let (_db, mesh_id) = fixture();
+        for prompt in [None, Some("  ".to_string())] {
+            let start = ScriptedStart::succeeding();
+            let rejection = run(
+                CreateAndStartRequest {
+                    provider: "claude-cloud".to_string(),
+                    prompt: prompt.clone(),
+                    ..request(mesh_id, Some("op-1"))
+                },
+                &start,
+            )
+            .await
+            .expect_err("a cloud session cannot start without a task");
+            assert!(rejection.is_client_error(), "{rejection:?}");
+            assert!(rejection.message().contains("Claude Cloud needs a task"));
+            assert_eq!(node_count(), 0, "{prompt:?}");
+            assert!(start.started_nodes().is_empty());
+        }
+
+        let start = ScriptedStart::succeeding();
+        run(
+            CreateAndStartRequest {
+                provider: "claude-cloud".to_string(),
+                ..request(mesh_id, Some("op-1"))
+            },
+            &start,
+        )
+        .await
+        .expect("the same submission starts once it has a task");
+        assert_eq!(start.started_nodes().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_missing_task_is_judged_on_the_plan_that_would_launch() {
+        let (_db, mesh_id) = fixture();
+        let mut plan = crate::preferences::launch_configurations::resolve(
+            &crate::preferences::AppPreferences::default(),
+            "claude-cloud",
+            &Default::default(),
+        )
+        .unwrap();
+        plan.spawn_option_id = "removed-profile".to_string();
+        let submission = CreateAndStartRequest {
+            provider: "removed-profile".to_string(),
+            configuration: Some(crate::preferences::launch_configurations::snapshot(plan)),
+            prompt: None,
+            ..request(mesh_id, Some("op-1"))
+        };
+        let start = ScriptedStart::succeeding();
+        let rejection = run(submission.clone(), &start).await.unwrap_err();
+        assert!(rejection.message().contains("Claude Cloud needs a task"));
+        assert_eq!(node_count(), 0);
+
+        let rejection = run(
+            CreateAndStartRequest {
+                mesh_id: mesh_id + 1000,
+                ..submission
+            },
+            &start,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(
+                rejection,
+                CreateRejection::Create(AgentNodeError::MeshNotFound(_))
+            ),
+            "{rejection:?}"
+        );
     }
 
     #[tokio::test]

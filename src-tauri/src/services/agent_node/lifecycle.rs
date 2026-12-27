@@ -426,6 +426,23 @@ pub fn regenerate_apply_prepared_blocking(
     Ok(prepared.resume)
 }
 
+pub fn regenerate_await_task_blocking(node_id: i64) -> Result<Option<AgentNode>, AgentNodeError> {
+    let node = db::get_agent_node_by_id(node_id)?;
+    let launched = node
+        .launch_configuration
+        .as_ref()
+        .and_then(|configuration| configuration.resolved.as_ref())
+        .map(|plan| crate::models::Provider::from_db_str(&plan.harness.harness));
+    let adapter = launched
+        .unwrap_or_else(|| crate::preferences::resolve_harness_provider(&node.provider))
+        .adapter();
+    if !adapter.descriptor().requires_initial_prompt {
+        return Ok(None);
+    }
+    db::clear_cli_session_id(node_id)?;
+    regenerate_reload_blocking(node_id).map(Some)
+}
+
 /// Sync helper for step 8 of [`regenerate`]: reload the node row
 /// after the spawn lands so the command returns the post-spawn
 /// state. The spawn pipeline may have updated `cli_session_id`,
