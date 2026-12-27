@@ -378,6 +378,30 @@ test('Start review focuses Cancel and closes on Escape on every opening', async 
   }
 });
 
+for (const textScalePercent of [100, 150]) {
+  test(`a long default launch name stays inside its pull request card at ${textScalePercent}%`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    const longNames = providers.map((row: { id: string }) =>
+      row.id === mesh.default_provider ? { ...row, label: 'Company gateway via Claude Code' } : row);
+    await openPhone(page, { theme: 'dark', textScalePercent, replies: { '/api/providers': { json: longNames } } });
+    await page.getByTestId(`mesh-actions-${mesh.id}`).click();
+    await page.getByTestId('mesh-sheet-pulls').click();
+    const card = page.getByRole('article').filter({ has: page.getByTestId(`pr-spawn-${pull.number}`) });
+    const label = card.getByText('Company gateway via Claude Code');
+    await expect(label).toBeVisible();
+    await settled(card);
+
+    const content = await edges(card.locator('p').first());
+    const toggle = await edges(card.getByTestId(`pr-spawn-${pull.number}-menu`));
+    expect.soft(toggle.right, 'the button should end inside the card').toBeLessThanOrEqual(content.right + SUBPIXEL);
+    expect.soft(Math.min(toggle.right - toggle.left, toggle.bottom - toggle.top), 'the menu half of the button').toBeGreaterThanOrEqual(44);
+    expect.soft(await label.evaluate(element => ({
+      cut: element.scrollWidth > element.clientWidth, textOverflow: getComputedStyle(element).textOverflow,
+    })), 'the label').toEqual({ cut: true, textOverflow: 'ellipsis' });
+    expect.soft(await page.locator('.list-scroll').evaluate(element => element.scrollWidth - element.clientWidth), 'the list should not scroll sideways').toBe(0);
+  });
+}
+
 test('the headings of both launch lists look the same', async ({ page }) => {
   await openPhone(page, { theme: 'dark' });
   const looks = [];
