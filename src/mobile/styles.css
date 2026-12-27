@@ -436,6 +436,10 @@ button {
 .launch-delete-dialog button {
   font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1));
 }
+.launch-delete-dialog > div {
+  display: flex;
+  gap: 8px;
+}
 .sheet .launch-config-item {
   flex-wrap: wrap;
 }

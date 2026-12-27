@@ -138,7 +138,7 @@ function HarnessConfigurationSection({
       data-testid={`launch-config-group-${group.harnessId}`}
     >
       <header className="launch-config-group-header">
-        <ProviderIcon providerId={group.harnessId} className="h-4 w-4 shrink-0" />
+        <ProviderIcon providerId={group.harnessId} className="provider-mark h-4 w-4 shrink-0" />
         <h4 className="launch-config-group-title">{group.harnessName}</h4>
       </header>
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>

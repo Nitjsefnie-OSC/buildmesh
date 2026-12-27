@@ -402,6 +402,30 @@ for (const textScalePercent of [100, 150]) {
   });
 }
 
+for (const width of [360, 390]) {
+  test(`the launch settings have a small logo and separate delete buttons at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openPhone(page, { theme: 'dark', replies: launchSettings });
+    const sheet = await openLaunchSettings(page);
+    await settled(sheet);
+    const heading = sheet.getByRole('heading', { name: target.harness_name });
+    const logo = await edges(heading.locator('xpath=preceding-sibling::*'));
+    expect.soft([logo.right - logo.left, logo.bottom - logo.top], 'the size of the harness logo').toEqual([16, 16]);
+    expect.soft(await heading.evaluate(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    }), 'the lines of the harness name').toBe(1);
+
+    await sheet.getByRole('button', { name: 'Edit Careful reviewer' }).click();
+    const dialog = await openDeleteDialog(page, sheet);
+    await settled(dialog);
+    const [cancel, remove] = await Promise.all(['Cancel', 'Delete'].map(name => edges(byName('button', name)(dialog))));
+    expect.soft(remove.left - cancel.right, 'the gap between Cancel and Delete').toBe(8);
+    expect.soft(remove.top, 'the two buttons should share a row').toBe(cancel.top);
+  });
+}
+
 test('the headings of both launch lists look the same', async ({ page }) => {
   await openPhone(page, { theme: 'dark' });
   const looks = [];
