@@ -1320,6 +1320,9 @@ action button on either client.
   one bracketed row under its mesh and leaves its members out of the attention
   sections and deck; the Need you filter keeps that mesh section visible so
   the bracket is not hidden.
+- **Side edges.** In the browser the Agents list's 8px side padding is the one
+  inset: headings, cards, node rows, the search field and notes start and end
+  on it and add none of their own.
 - **Mesh heading.** The mesh's own colour as a 4px swatch, its name, one
   tonal **New agent** split button and a More button. Everything else for the
   mesh is in the shared More sheet: `New blank node` (when a terminal launch

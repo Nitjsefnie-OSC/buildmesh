@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { LaunchTarget } from '../../src/types/generated/LaunchTarget';
 import type { SpawnConfiguration } from '../../src/types/generated/SpawnConfiguration';
 import {
-  mesh, openCreatePr, openNewNodeSheet, openPhone, openStartReview, readyNode, settled, wire,
-  type Replies,
+  mesh, openCreatePr, openNewNodeSheet, openPhone, openStartReview, questionNode, readyNode, settled, wire,
+  type Replies, type Theme,
 } from './utils/phone';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -258,3 +258,67 @@ test('the headings of both launch lists look the same', async ({ page }) => {
   }
   expect(looks[1]).toEqual(looks[0]);
 });
+
+for (const [name, open] of [['the launch menu', openMenu], ['New Agent Node', openNewNodeSheet]] as const) {
+  test(`the rows and the groups of ${name} are 8px apart`, async ({ page }) => {
+    await openPhone(page, { theme: 'dark', replies: longMenu });
+    const sheet = await open(page);
+    await settled(sheet);
+    const groups = await Promise.all((await sheet.getByRole('region').all()).map(async group => ({
+      box: await edges(group), rows: await Promise.all((await group.getByRole('button').all()).map(edges)),
+    })));
+    expect(groups.length).toBeGreaterThan(1);
+    expect(Math.max(...groups.map(({ rows }) => rows.length))).toBeGreaterThan(1);
+    for (const [index, { rows }] of groups.entries()) {
+      expect(gapsBetween(rows)).toEqual(rows.slice(1).map(() => 8));
+      if (index > 0) expect(gapsBetween([groups[index - 1].rows.at(-1)!, groups[index].box])).toEqual([8]);
+    }
+  });
+}
+
+for (const theme of ['dark', 'light'] as Theme[]) {
+  test(`everything on the Agents home shares its side edges in the ${theme} theme`, async ({ page }) => {
+    const question = questionNode(['Yes', 'No']);
+    const problem = { ...readyNode, id: 24, name: 'broken-build', status: 'error' };
+    const quiet = { ...mesh, id: mesh.id + 1, name: 'quiet-service' };
+    await openPhone(page, {
+      theme,
+      replies: {
+        '/api/meshes': { json: [mesh, quiet] },
+        '/api/nodes': { json: [readyNode, question, problem] },
+        '/api/usage': { json: wire('usage') },
+      },
+    });
+    const list = page.getByTestId('node-list');
+    await expect(list.getByText('No other agents in this mesh')).toBeVisible();
+    const boxes: Record<string, Locator> = {
+      'the filters': page.getByTestId('summary-strip'),
+      'the search field': page.getByRole('searchbox'),
+      'the attention card': page.getByTestId(`attn-card-${question.id}`),
+      'the problem card': list.locator('.problem-item'),
+      'a mesh row': page.getByTestId(`node-${readyNode.id}`),
+    };
+    await settled(list);
+    const sides: Record<string, number[]> = {};
+    for (const [name, box] of Object.entries(boxes)) {
+      const { left, right } = await edges(box);
+      sides[name] = [left, right];
+    }
+    expect(sides).toEqual(Object.fromEntries(Object.keys(boxes).map(name => [name, [8, 382]])));
+
+    const starts = await list.locator('.section-heading, .mesh-note').evaluateAll(all => all.map(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const swatch = element.querySelector('.section-swatch');
+      return { text: element.textContent, left: Math.round((swatch ?? range).getBoundingClientRect().left) };
+    }));
+    expect(starts).toHaveLength(5);
+    expect(starts).toEqual(starts.map(({ text }) => ({ text, left: 8 })));
+
+    const radius = (target: Locator) => target.evaluate(element => getComputedStyle(element).borderTopLeftRadius);
+    expect(await radius((await openMenu(page)).and(page.locator('.sheet'))), 'the sheet radius').toBe('12px');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Usage', exact: true }).click();
+    expect(await radius(page.getByRole('region', { name: 'Claude subscription usage' })), 'the usage card radius').toBe('10px');
+  });
+}
