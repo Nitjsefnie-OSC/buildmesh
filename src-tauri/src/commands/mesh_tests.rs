@@ -418,6 +418,43 @@ mod tests {
         assert!(!unused.exists(), "an unused pool worktree is still deleted");
     }
 
+    fn delete_the_owner_of_a_pool_worktree_while(opened: bool, event: &str) {
+        let _db = ensure_db();
+        let td = crate::env::test_helpers::TestDir::new("mesh-delete-meanwhile");
+        crate::env::test_helpers::init_repo_with_commit(td.path(), &[("file.txt", "pooled\n")]);
+        let owner = crate::db::create_mesh("owner", td.path().to_str().unwrap()).unwrap();
+        let pooled = pool_worktree(&owner, "pooled");
+        if opened {
+            crate::db::create_mesh("project", &pooled.to_string_lossy()).unwrap();
+        }
+        crate::db::write_conn()
+            .execute_batch(&format!(
+                "CREATE TRIGGER meanwhile AFTER DELETE ON warm_worktrees BEGIN {event}; END;"
+            ))
+            .unwrap();
+
+        crate::commands::mesh::delete_mesh_inner(owner.id).unwrap();
+
+        assert!(pooled.join("file.txt").exists());
+        assert_eq!(crate::db::list_meshes().unwrap().is_empty(), opened);
+    }
+
+    #[test]
+    fn deleting_a_mesh_keeps_the_pool_worktree_of_a_project_that_goes_meanwhile() {
+        delete_the_owner_of_a_pool_worktree_while(
+            true,
+            "DELETE FROM meshes WHERE name = 'project'",
+        );
+    }
+
+    #[test]
+    fn deleting_a_mesh_keeps_the_pool_worktree_of_a_project_that_comes_meanwhile() {
+        delete_the_owner_of_a_pool_worktree_while(
+            false,
+            "INSERT INTO meshes (name, path) VALUES ('project', OLD.path)",
+        );
+    }
+
     #[test]
     fn deleting_a_mesh_deletes_no_pool_worktree_when_the_projects_cannot_be_read() {
         let _db = ensure_db();

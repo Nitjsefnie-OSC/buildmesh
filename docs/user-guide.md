@@ -1764,6 +1764,10 @@ To keep the previous layout for new nodes, enter `.claude/worktrees`.
 Existing nodes retain their saved paths, including older `.claude/worktrees`
 checkouts; the default change does not move them.
 
+When a project uses a pre-spawned worktree, or a folder inside it, the pool does
+not delete, move or reset that worktree and does not give it to a node. This
+also holds when you delete the Mesh that owns the pool.
+
 Buildmesh adds an in-repository worktree container to Git's local
 `info/exclude`, keeping it out of `git status` without changing the committed
 `.gitignore`. This also works when the Mesh is itself a linked worktree.

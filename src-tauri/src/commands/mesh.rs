@@ -396,7 +396,6 @@ pub async fn list_meshes() -> Result<Vec<Mesh>, String> {
 ///      transaction, so no `close` event ever fires to enqueue a tombstone.)
 ///   2. Cascade-delete the rows via `db::delete_mesh` (which removes the
 ///      `meshes` row + its `agent_nodes` + its `warm_worktrees` rows).
-///   3. `git worktree remove --force` each snapshot'd directory, best-effort.
 ///
 /// The DB cascade is the source of truth for the user-visible state (a future
 /// `list_meshes` call won't return the deleted mesh), so the directory teardown
@@ -417,6 +416,7 @@ pub async fn list_meshes() -> Result<Vec<Mesh>, String> {
 /// restructuring the FILL_LOCK to block user-initiated deletes, which is
 /// out of scope.
 pub fn delete_mesh_inner(mesh_id: i64) -> Result<(), String> {
+    let projects = crate::git::project::read_project_folders()?;
     services::temporary_mesh::discard_files(mesh_id)?;
     let pool_paths = db::list_warm_paths_for_mesh_droppable(mesh_id).map_err(|e| e.to_string())?;
     // Mesh deletion cascades its agent rows directly in SQLite, so the
@@ -433,7 +433,14 @@ pub fn delete_mesh_inner(mesh_id: i64) -> Result<(), String> {
         crate::agent::node_teardown::release_after_delete(node_id, app_data_dir.as_deref());
     }
     for path in pool_paths {
-        if let Err(e) = crate::git::worktree::remove_one_worktree(&path) {
+        let removed = crate::git::project::is_used_by_a_project(&path).and_then(|used| {
+            if used || crate::git::branches::is_or_contains_any(&path, &projects) {
+                tracing::info!("delete_mesh: keeping {path}, a project uses this folder");
+                return Ok(());
+            }
+            crate::git::worktree::remove_one_worktree(&path)
+        });
+        if let Err(e) = removed {
             tracing::warn!(
                 "delete_mesh: removed DB rows but failed to remove pool dir {}: {}",
                 path,

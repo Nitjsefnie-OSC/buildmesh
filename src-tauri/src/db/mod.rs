@@ -139,6 +139,8 @@ pub(crate) use warm_pool::{
     warm_pool_claims_path_inner,
 };
 
+pub(crate) use warm_pool::take_warm_worktree;
+
 pub(crate) mod legacy_retirement;
 
 #[cfg(test)]

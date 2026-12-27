@@ -444,6 +444,7 @@ mod tests {
     /// can't reach into the GC's view mid-iteration.
     #[test]
     fn delete_orphaned_claimed_prunes_every_claimed_row() {
+        let _db = crate::db::test_support::isolated();
         let conn = v20_schema_with_mesh(true);
         crate::db::migrations::evolve_to(crate::db::migrations::SCHEMA_VERSION, &conn).unwrap();
         let tmp = tempfile::TempDir::new().unwrap();
@@ -640,6 +641,18 @@ mod tests {
         );
     }
 
+    fn claim_in_installed_database(folder: &std::path::Path) {
+        let mesh = crate::db::create_mesh("installed", "/repo/installed").unwrap();
+        crate::db::insert_warm_worktree(
+            mesh.id,
+            folder.to_str().unwrap(),
+            "installed",
+            None,
+            WarmWorktreeStatus::Claimed,
+        )
+        .unwrap();
+    }
+
     /// Pin the **crashed-spawn orphan** branch (the hole #697 closes): no
     /// live session on the mesh + directory exists on disk = the spawn
     /// crashed mid-claim without `forget_after_spawn` firing, leaving a
@@ -647,11 +660,13 @@ mod tests {
     /// tear it down so the directory doesn't leak across restarts.
     #[test]
     fn delete_orphaned_claimed_tears_down_orphan_dir_when_no_session() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().join("claimed-orphan");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ORPHAN.md"), "abandoned by a crashed spawn").unwrap();
+        claim_in_installed_database(&dir);
 
         insert_warm_worktree_inner(
             &conn,
@@ -690,6 +705,7 @@ mod tests {
     /// just drops it.
     #[test]
     fn delete_orphaned_claimed_drops_row_when_dir_missing() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         // Path deliberately under a unique key that does NOT exist on disk.
         // (We don't point at `tmp.path()` because the GC's `remove_one_worktree`
@@ -813,6 +829,7 @@ mod tests {
     /// pins both halves of that distinction in a single GC pass.
     #[test]
     fn delete_orphaned_claimed_mixed_adopted_and_orphan_across_meshes() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         // Add a second mesh so we can put the orphan on a different mesh
         // than the live session.
@@ -854,6 +871,7 @@ mod tests {
         let orphan_dir = tmp.path().join("mesh2-orphan");
         std::fs::create_dir_all(&orphan_dir).unwrap();
         std::fs::write(orphan_dir.join("ORPHAN.md"), "abandoned on mesh 2").unwrap();
+        claim_in_installed_database(&orphan_dir);
         insert_warm_worktree_inner(
             &conn,
             mesh_2_id,
@@ -992,7 +1010,7 @@ mod tests {
     /// thread that spawned the work.
     #[test]
     fn delete_orphaned_claimed_warm_worktrees_releases_writer_mutex_during_fs_teardown() {
-        let _db = crate::db::test_support::isolated();
+        let _db = crate::db::test_support::isolated_file();
 
         let test_id = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
