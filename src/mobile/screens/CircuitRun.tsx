@@ -281,7 +281,16 @@ export function NodeCircuitRunPanel({
       {error && !openDecision && <p role="alert" className="inline-error">{error}</p>}
       {readError && <p className="health-note">Could not refresh this run: {readError}</p>}
       {openDecision && (
-        <Sheet label={decisionTitle(openDecision)} onClose={() => setDecision(null)} dismissible={!busy}>
+        <Sheet label={decisionTitle(openDecision)} onClose={() => setDecision(null)} dismissible={!busy} actions={<>
+          <button className="btn-ghost" disabled={busy} onClick={() => setDecision(null)}>Back</button>
+          <button
+            className="btn-primary"
+            disabled={busy || (needsEvidence && note.trim() === '')}
+            onClick={() => void confirm(openDecision)}
+          >
+            {busy ? 'Sending…' : 'Confirm'}
+          </button>
+        </>}>
           <div className="sheet-form">
             <h3>{decisionTitle(openDecision)}</h3>
             {openDecision.kind === 'cancel' && <p>The run stops and its helper agents are closed. Your implementation agent stays open.</p>}
@@ -296,16 +305,6 @@ export function NodeCircuitRunPanel({
               </label>
             )}
             {error && <p role="alert" className="inline-error">{error}</p>}
-          </div>
-          <div className="sheet-actions">
-            <button className="btn-ghost" disabled={busy} onClick={() => setDecision(null)}>Back</button>
-            <button
-              className="btn-primary"
-              disabled={busy || (needsEvidence && note.trim() === '')}
-              onClick={() => void confirm(openDecision)}
-            >
-              {busy ? 'Sending…' : 'Confirm'}
-            </button>
           </div>
         </Sheet>
       )}

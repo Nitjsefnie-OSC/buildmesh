@@ -298,10 +298,12 @@ screen always match the ones GitHub received. `Sheet` also carries `role="dialog
 
 On opening, `Sheet` focuses its first field, else the first enabled button of its
 `.sheet-actions` row, which is Cancel, else its first control. Cancel comes before the
-launch rows so that an Enter key still held down does not start an agent. The sheet stays
-scrolled to its top when Cancel takes the focus, and its scroll padding keeps a focused
-control above the sticky row. In a text area the browser scrolls to the line being typed,
-so on a short screen the row can cover the lines below it.
+launch rows so that an Enter key still held down does not start an agent. Cancel takes the
+focus without scrolling, so the page does not move while the sheet slides in.
+
+`Sheet` puts its children in one scrolling `.sheet-body` and its `actions` in the
+`.sheet-actions` row below that body, so the row never covers a focused control or a text
+area. A sheet without `actions` has the body alone.
 
 ### A sheet names itself
 

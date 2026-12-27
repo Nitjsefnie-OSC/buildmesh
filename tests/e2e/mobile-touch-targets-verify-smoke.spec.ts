@@ -46,7 +46,7 @@ async function expectTouchTarget(target: Locator, name: string) {
 
 async function expectNothingPastTheSides(page: Page, width: number) {
   const { scrolling, cutOff } = await page.evaluate(screenWidth => ({
-    scrolling: [document.documentElement, ...document.querySelectorAll('.list-scroll, .sheet')]
+    scrolling: [document.documentElement, ...document.querySelectorAll('.list-scroll, .sheet, .sheet-body')]
       .filter(element => element.scrollWidth > element.clientWidth)
       .map(element => `${element.className} ${element.scrollWidth}`),
     cutOff: [...document.querySelectorAll('button, input, select, textarea, a')]

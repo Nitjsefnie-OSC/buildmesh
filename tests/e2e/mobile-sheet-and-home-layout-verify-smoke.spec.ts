@@ -6,10 +6,12 @@ import {
   type Replies, type Theme,
 } from './utils/phone';
 
-test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
+const TALL = { width: 390, height: 844 };
 const SHORT = { width: 360, height: 480 };
-const RING = 4;
+const LOW = { width: 390, height: 450 };
+const SUBPIXEL = 0.5;
+
+test.use({ viewport: TALL, hasTouch: true, isMobile: true });
 
 const providers = wire('providers');
 const saved = providers.find((row: { configuration?: object }) => row.configuration);
@@ -29,6 +31,7 @@ const circuitRun = {
     ...need, step, detail: null, starts_next_review: false, ends_review: false, review_again: false, agent_node_id: null,
   })),
 };
+const lastRound = { ...circuitRun, needs_you: circuitRun.needs_you.map(need => ({ ...need, ends_review: true })) };
 const reviews = {
   [`/api/nodes/${readyNode.id}/reviews`]: {
     json: [{ circuit_id: null, name: 'Built-in Review Blueprint' }, { circuit_id: 9, name: 'Team review' }],
@@ -39,6 +42,12 @@ const edges = (target: Locator) => target.evaluate(element => {
   const { left, right, top, bottom } = element.getBoundingClientRect();
   return { left, right, top, bottom };
 });
+
+const scrollerOf = (sheet: Locator) => sheet.evaluateHandle(panel =>
+  [panel, ...panel.querySelectorAll('*')].find(element =>
+    element.tagName !== 'TEXTAREA' && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))!);
+
+const actionRow = (sheet: Locator) => sheet.locator('.sheet-actions');
 
 function gapsBetween(boxes: { top: number; bottom: number }[]) {
   return boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
@@ -112,10 +121,10 @@ for (const { name, replies, cancel = 'Cancel', open, focused } of sheets) {
     const sheet = await open(page);
     await settled(sheet);
     await expect(focused(sheet), 'the control that has the focus when the sheet opens').toBeFocused();
-    expect(await sheet.evaluate(element => element.scrollTop), 'the sheet should open at its top').toBe(0);
+    expect(await (await scrollerOf(sheet)).evaluate(element => element.scrollTop), 'the sheet should open at its top').toBe(0);
     await expectLabelsApart(sheet);
 
-    for (const size of [{ width: 390, height: 844 }, SHORT]) {
+    for (const size of [TALL, SHORT]) {
       await page.setViewportSize(size);
       await settled(sheet);
       const controls = await sheet.evaluate(element => {
@@ -143,21 +152,103 @@ for (const { name, replies, cancel = 'Cancel', open, focused } of sheets) {
   });
 }
 
-test('the action row never covers the focused row of a long list', async ({ page }) => {
-  await page.setViewportSize(SHORT);
-  await openPhone(page, { theme: 'dark', textScalePercent: 150, replies: longMenu });
-  const sheet = await openNewNodeSheet(page);
+for (const { name, replies, open } of sheets) {
+  test(`the scrolling part of ${name} ends above the action row`, async ({ page }) => {
+    await openPhone(page, { theme: 'dark', textScalePercent: 150, replies });
+    const sheet = await open(page);
+    for (const size of [TALL, SHORT, LOW]) {
+      await page.setViewportSize(size);
+      await settled(sheet);
+      const end = await (await scrollerOf(sheet)).evaluate(element => element.getBoundingClientRect().bottom);
+      expect.soft(end, `the end of the scrolling part at ${size.width}x${size.height}`)
+        .toBeLessThanOrEqual((await edges(actionRow(sheet))).top + SUBPIXEL);
+    }
+  });
+}
+
+const textAreas: { name: string; replies?: Replies; open: (page: Page) => Promise<Locator> }[] = [
+  { name: 'Create Pull Request', open: openCreatePr },
+  {
+    name: 'a refused Circuit Run statement',
+    replies: {
+      '/api/circuit-runs': { json: [lastRound] },
+      [`/api/circuit-runs/${circuitRun.run_id}/outcome`]: { status: 409, json: { error: 'The run has moved on' } },
+    },
+    open: async page => {
+      const sheet = await openCircuitDecision('Record the last round')(page);
+      await sheet.getByRole('button', { name: 'Confirm' }).click();
+      await expect(sheet.getByRole('alert')).toBeVisible();
+      return sheet;
+    },
+  },
+];
+for (const { name, replies, open } of textAreas) {
+  test(`the action row never covers the text area of ${name}`, async ({ page }) => {
+    await page.setViewportSize(LOW);
+    await openPhone(page, { theme: 'dark', textScalePercent: 150, replies });
+    const sheet = await open(page);
+    await settled(sheet);
+    const text = sheet.locator('textarea');
+    await text.click();
+    await page.keyboard.type(Array.from({ length: 12 }, (_, line) => `line ${line + 1}`).join('\n'));
+    expect(await text.evaluate(element => element.scrollHeight - element.clientHeight), 'the text should be longer than its field').toBeGreaterThan(0);
+
+    const scroller = await scrollerOf(sheet);
+    const range = await scroller.evaluate(element => element.scrollHeight - element.clientHeight);
+    expect(range, 'the sheet should scroll').toBeGreaterThan(0);
+    for (const [place, top] of Object.entries({ start: 0, middle: range / 2, end: range })) {
+      await scroller.evaluate((element, scrollTop) => { element.scrollTop = scrollTop; }, top);
+      await settled(sheet);
+      const { bottom } = await scroller.evaluate(element => element.getBoundingClientRect());
+      const hits = await text.evaluate((element, end) => {
+        const box = element.getBoundingClientRect();
+        const [first, last] = [Math.max(0, box.top) + 2, Math.min(end, box.bottom) - 2];
+        return first > last ? [] : [first, (first + last) / 2, last]
+          .map(y => document.elementFromPoint(box.left + box.width / 2, y) === element);
+      }, bottom);
+      expect.soft(hits, `the top, middle and bottom of the visible text area at the ${place} of the scroll range`).toEqual([true, true, true]);
+    }
+  });
+}
+
+for (const { name, replies, open, focused } of sheets) {
+  test(`the action row never covers the focused control of ${name}`, async ({ page }) => {
+    await page.setViewportSize(SHORT);
+    await openPhone(page, { theme: 'dark', textScalePercent: 150, replies });
+    const sheet = await open(page);
+    await settled(sheet);
+    await expect(focused(sheet)).toBeFocused();
+    do {
+      const control = sheet.locator(':focus');
+      if (!await control.evaluate(element => element.matches('textarea, .sheet-actions *'))) {
+        const { top, bottom } = await edges(control);
+        const ring = await control.evaluate(element => {
+          const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(element);
+          return outlineStyle === 'none' ? 0 : parseFloat(outlineWidth) + parseFloat(outlineOffset);
+        });
+        expect(top - ring, 'the focused control should start inside the sheet').toBeGreaterThanOrEqual((await edges(sheet)).top - SUBPIXEL);
+        expect(bottom + ring, 'the focused control should end above the action row')
+          .toBeLessThanOrEqual((await edges(actionRow(sheet))).top + SUBPIXEL);
+      }
+      await page.keyboard.press('Tab');
+    } while (!await focused(sheet).evaluate(element => element === document.activeElement));
+  });
+}
+
+test('a sheet without an action row keeps the space below its last control', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 360 });
+  await openPhone(page, { theme: 'dark', textScalePercent: 150 });
+  await page.getByTestId(`mesh-actions-${mesh.id}`).click();
+  const sheet = page.getByRole('dialog', { name: `Actions for ${mesh.name}` });
   await settled(sheet);
-  const cancel = sheet.getByRole('button', { name: 'Cancel' });
-  await expect(cancel).toBeFocused();
-  await page.keyboard.press('Tab');
-  while (!await cancel.evaluate(element => element === document.activeElement)) {
-    const control = sheet.locator(':focus');
-    const { top, bottom } = await edges(control);
-    expect(top, 'the focused row should be on screen').toBeGreaterThanOrEqual(0);
-    expect(bottom + RING, 'the focused row should end above the action row').toBeLessThanOrEqual((await edges(cancel)).top);
-    await page.keyboard.press('Tab');
-  }
+  const scrolled = await (await scrollerOf(sheet)).evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+  });
+  expect(scrolled, 'the sheet should scroll').toBeGreaterThan(0);
+  await settled(sheet);
+  const last = await edges(sheet.getByRole('button').last());
+  expect((await edges(sheet)).bottom - last.bottom).toBeGreaterThanOrEqual(20);
 });
 
 const reviewStates: { name: string; replies: Replies; act?: (sheet: Locator) => Promise<unknown>; shows: string }[] = [
@@ -225,7 +316,7 @@ test('the embedded launch settings follow the phone text size', async ({ page })
         await settled(root);
         const texts = await textsOf(root);
         expect.soft(texts.filter(text => !text.fits || !text.inside), `cut off in ${view} at ${width}px and ${textScalePercent}%`).toEqual([]);
-        expect.soft(await sheet.evaluate(element => element.scrollWidth - element.clientWidth), `${view} should not scroll sideways`).toBe(0);
+        expect.soft(await (await scrollerOf(sheet)).evaluate(element => element.scrollWidth - element.clientWidth), `${view} should not scroll sideways`).toBe(0);
         views[textScalePercent][`${view} at ${width}px`] = texts;
       };
       await sheet.getByRole('button', { name: 'Manage Launch Configurations' }).click();

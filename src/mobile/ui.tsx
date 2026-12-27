@@ -53,12 +53,14 @@ export function Sheet({
   testId,
   label,
   dismissible = true,
+  actions,
   children,
 }: {
   onClose: () => void;
   testId?: string;
   label?: string;
   dismissible?: boolean;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -136,7 +138,8 @@ export function Sheet({
         ref={panelRef}
         onKeyDown={onKeyDown}
       >
-        {children}
+        <div className="sheet-body">{children}</div>
+        {actions && <div className="sheet-actions">{actions}</div>}
       </div>
     </div>
   );

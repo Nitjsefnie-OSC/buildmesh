@@ -89,7 +89,10 @@ export function StartReview({ nodeId, onAuthFailed, onBusyChange }: { nodeId: nu
   return <>
     <button className="btn-ghost" onClick={() => { setNotice(''); setReviewer(''); setOpen(true); }}>Start review…</button>
     {notice && <p role="status">{notice}</p>}
-    {open && <Sheet label="Start review" onClose={() => setOpen(false)} dismissible={!busy}>
+    {open && <Sheet label="Start review" onClose={() => setOpen(false)} dismissible={!busy} actions={<>
+      <button className="btn-ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button className="btn-primary" disabled={busy || !options?.some((o) => String(o.circuit_id ?? '') === choice) || (choice === '' && (!reviewerAvailable || !Number.isInteger(rounds) || rounds < 1 || rounds > 10))} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>
+    </>}>
       <div className="sheet-form">
         <h2>Start review</h2>
         {options === null && !error && <p role="status">Loading review choices…</p>}
@@ -115,10 +118,6 @@ export function StartReview({ nodeId, onAuthFailed, onBusyChange }: { nodeId: nu
           <p className="field-hint">The agent must be running. Saved Circuits keep their configured rounds and reviewer. Default uses your desktop reviewer settings or this agent's provider.</p>
         </>}
         {error && <p role="alert" className="inline-error">{error}</p>}
-      </div>
-      <div className="sheet-actions">
-        <button className="btn-ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
-        <button className="btn-primary" disabled={busy || !options?.some((o) => String(o.circuit_id ?? '') === choice) || (choice === '' && (!reviewerAvailable || !Number.isInteger(rounds) || rounds < 1 || rounds > 10))} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>
       </div>
     </Sheet>}
   </>;

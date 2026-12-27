@@ -125,6 +125,23 @@ export default function CreatePrSheet({
       testId="create-pr-sheet"
       label="Create Pull Request"
       dismissible={!submitting}
+      actions={<>
+        <button
+          onClick={requestClose}
+          disabled={submitting}
+          className="btn-ghost"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={submit}
+          disabled={submitting || !title.trim()}
+          data-testid="pr-submit"
+          className="btn-primary"
+        >
+          {submitting ? "Creating…" : "Create PR"}
+        </button>
+      </>}
     >
       <h3
         style={{
@@ -214,23 +231,6 @@ export default function CreatePrSheet({
           {error}
         </div>
       )}
-      <div className="sheet-actions">
-        <button
-          onClick={requestClose}
-          disabled={submitting}
-          className="btn-ghost"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={submit}
-          disabled={submitting || !title.trim()}
-          data-testid="pr-submit"
-          className="btn-primary"
-        >
-          {submitting ? "Creating…" : "Create PR"}
-        </button>
-      </div>
     </Sheet>
   );
 }

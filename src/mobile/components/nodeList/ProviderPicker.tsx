@@ -24,7 +24,12 @@ export function ProviderPicker({
   const choices = launchChoices(providers, { needsPrompt: false, includeUnavailable: true });
 
   return (
-    <Sheet onClose={onCancel} testId="provider-picker" label="New Agent Node">
+    <Sheet
+      onClose={onCancel}
+      testId="provider-picker"
+      label="New Agent Node"
+      actions={<button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>}
+    >
       <h3
         style={{
           fontSize: textSize(15),
@@ -66,9 +71,6 @@ export function ProviderPicker({
           </section>)}
         </div>
       )}
-      <div className="sheet-actions">
-        <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
-      </div>
     </Sheet>
   );
 }

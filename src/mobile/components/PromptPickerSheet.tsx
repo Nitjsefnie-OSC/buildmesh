@@ -46,7 +46,12 @@ export function PromptPickerSheet({
   const savedMatches = useMemo(() => searchPrompts(saved ?? [], query), [saved, query]);
 
   return (
-    <Sheet onClose={onClose} testId="prompt-picker" label="Saved prompts">
+    <Sheet
+      onClose={onClose}
+      testId="prompt-picker"
+      label="Saved prompts"
+      actions={<button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>}
+    >
       <h2 className="prompt-picker-title">Saved prompts</h2>
       <input
         className="field prompt-picker-search"
@@ -102,9 +107,6 @@ export function PromptPickerSheet({
       {saved !== null && builtIns.length === 0 && savedMatches.length === 0 && (
         <p className="field-hint">No prompts match.</p>
       )}
-      <div className="sheet-actions">
-        <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-      </div>
     </Sheet>
   );
 }

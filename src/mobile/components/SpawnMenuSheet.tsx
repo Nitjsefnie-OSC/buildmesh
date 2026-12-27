@@ -50,7 +50,13 @@ export function SpawnMenuSheet({
   testId?: string;
 }) {
   return (
-    <Sheet label={label} testId={testId} onClose={onClose} dismissible={dismissible}>
+    <Sheet
+      label={label}
+      testId={testId}
+      onClose={onClose}
+      dismissible={dismissible}
+      actions={<button type="button" className="btn-ghost" disabled={!dismissible} onClick={onClose}>Cancel</button>}
+    >
       <h3>{label}</h3>
       {notice && <p role="alert" className="inline-error">{notice}</p>}
       {choices === null && !error && (
@@ -90,9 +96,6 @@ export function SpawnMenuSheet({
           ))}</section>)}
         </div>
       )}
-      <div className="sheet-actions">
-        <button type="button" className="btn-ghost" disabled={!dismissible} onClick={onClose}>Cancel</button>
-      </div>
     </Sheet>
   );
 }
