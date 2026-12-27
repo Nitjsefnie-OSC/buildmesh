@@ -74,6 +74,14 @@ export async function openCreatePr(page: Page) {
   return sheet;
 }
 
+export async function openNewNodeSheet(page: Page) {
+  await page.getByTestId(`mesh-actions-${mesh.id}`).click();
+  await page.getByTestId(`new-node-${mesh.id}`).click();
+  const sheet = page.getByRole('dialog', { name: 'New Agent Node' });
+  await expect(sheet.getByTestId('provider-terminal')).toBeVisible();
+  return sheet;
+}
+
 export async function settled(target: Locator) {
   await target.evaluate(async () => {
     await Promise.allSettled(document.getAnimations()

@@ -63,6 +63,7 @@
   --mobile-type-metadata-small: 11px;
   --mobile-type-micro-label: 10px;
   --mobile-text-scale: 1;
+  --ui-text-scale: var(--mobile-text-scale, 1);
 }
 
 :root[data-theme="light"] {
@@ -430,6 +431,22 @@ button {
 .spawn-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .spawn-menu-item:active:not(:disabled) {
   background: var(--surface-3);
+}
+.sheet .launch-config-form button,
+.launch-delete-dialog button {
+  font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1));
+}
+.sheet .launch-config-item {
+  flex-wrap: wrap;
+}
+.sheet .launch-config-form .launch-config-item-name {
+  flex-basis: 6em;
+}
+.sheet .launch-config-form .launch-config-drag-handle {
+  font-size: calc(var(--mobile-type-metadata-small) * var(--mobile-text-scale, 1));
+}
+.sheet .launch-config-form :is(input, select, .launch-config-model-trigger) {
+  font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1));
 }
 
 .btn-ghost {

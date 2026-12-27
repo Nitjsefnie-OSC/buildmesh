@@ -1108,7 +1108,7 @@ them on launch:
 | Preference | Values | Browser | Android |
 |---|---|---|---|
 | Appearance | System (default), Light, Dark | `buildmesh.mobile.display`, `data-theme` on `<html>` with a live `prefers-color-scheme` listener | `display_preferences` SharedPreferences, `BuildmeshTheme` via `isSystemInDarkTheme()` |
-| Text size | 100%–150% in 10% steps | `--mobile-text-scale` on `<html>`; stylesheet and inline `textSize()` sizes multiply by it | `fontScale` multiplied through `LocalDensity`, leaving `dp` geometry fixed |
+| Text size | 100%–150% in 10% steps | `--mobile-text-scale` on `<html>`; stylesheet and inline `textSize()` sizes multiply by it, and `--ui-text-scale` takes its value for the launch settings shared with the desktop | `fontScale` multiplied through `LocalDensity`, leaving `dp` geometry fixed |
 | Reduce motion | Off by default | `data-reduced-motion="true"` plus the system `prefers-reduced-motion: reduce` query | `LocalReducedMotion` stops the glyph motion and sets the theme's motion behavior |
 
 The browser's `:root[data-theme="light"]` block mirrors the desktop light tokens
