@@ -129,7 +129,7 @@
 .usage-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; overflow-wrap: anywhere; min-width: 0; }
 .usage-card h2 { font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); margin: 0; }
 .usage-card p { font-size: calc(14px * var(--mobile-text-scale, 1)); }
-.usage-card a { color: var(--accent-strong); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); min-height: 44px; }
+.usage-card a { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-strong); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); min-height: 44px; }
 .usage-value { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: calc(14px * var(--mobile-text-scale, 1)); flex-wrap: wrap; }
 .usage-value > span:last-child { font-variant-numeric: tabular-nums; }
 .usage-window { margin-top: 14px; }
@@ -876,6 +876,7 @@ button {
   margin: -12px 0;
   padding: 12px 0;
   color: inherit;
+  text-decoration: underline;
 }
 .toast.success .toast-dismiss,
 .toast.error .toast-dismiss {

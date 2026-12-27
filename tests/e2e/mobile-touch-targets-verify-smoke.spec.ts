@@ -6,6 +6,7 @@ import {
 
 const WIDTHS = [390, 360];
 const TARGET = 44;
+const SCROLLS_SIDEWAYS_ON_PURPOSE = '.qk-row';
 const CHOICES = [
   'Yes',
   'Keep the current limit and log a warning after the last attempt',
@@ -45,17 +46,17 @@ async function expectTouchTarget(target: Locator, name: string) {
 }
 
 async function expectNothingPastTheSides(page: Page, width: number) {
-  const { scrolling, cutOff } = await page.evaluate(screenWidth => ({
+  const { scrolling, cutOff } = await page.evaluate(({ screenWidth, sidewaysScroller }) => ({
     scrolling: [document.documentElement, ...document.querySelectorAll('.list-scroll, .sheet, .sheet-body')]
       .filter(element => element.scrollWidth > element.clientWidth)
       .map(element => `${element.className} ${element.scrollWidth}`),
     cutOff: [...document.querySelectorAll('button, input, select, textarea, a')]
       .filter(element => {
         const { left, right } = element.getBoundingClientRect();
-        return !element.closest('.qk-row') && (left < 0 || right > screenWidth);
+        return !element.closest(sidewaysScroller) && (left < 0 || right > screenWidth);
       })
       .map(element => element.getAttribute('aria-label') ?? element.textContent),
-  }), width);
+  }), { screenWidth: width, sidewaysScroller: SCROLLS_SIDEWAYS_ON_PURPOSE });
   expect.soft(scrolling, `nothing should scroll sideways at ${width}px`).toEqual([]);
   expect.soft(cutOff, `every control should be on screen at ${width}px`).toEqual([]);
 }
