@@ -149,7 +149,7 @@ pub(crate) fn collect_prune_info_within(
     if let Some(workdir) = repo.workdir() {
         let path = workdir
             .to_string_lossy()
-            .trim_end_matches(['/', '\\'])
+            .trim_end_matches(std::path::is_separator)
             .to_string();
         opened_folder = Some(comparable_folder(&path));
         let branch = primitives::head_branch_name(&repo);
@@ -181,7 +181,7 @@ pub(crate) fn collect_prune_info_within(
             let path = wt
                 .path()
                 .to_string_lossy()
-                .trim_end_matches(['/', '\\'])
+                .trim_end_matches(std::path::is_separator)
                 .to_string();
             if opened_folder.as_ref() == Some(&comparable_folder(&path)) {
                 continue;
@@ -350,20 +350,30 @@ pub(crate) fn path_is_active(path: &str, active_paths: &[String]) -> bool {
         .any(|p| primitives::normalize_for_compare(p) == norm)
 }
 
+const MAX_LINKS_FOLLOWED: usize = 40;
+
+fn resolve_folder(path: &Path, links_left: usize) -> PathBuf {
+    let path = path.components().as_path();
+    path.ancestors()
+        .filter(|folder| cfg!(windows) || folder.parent().is_some())
+        .find_map(|folder| {
+            let rest = path.strip_prefix(folder).ok()?;
+            let resolved = std::fs::canonicalize(folder).ok().or_else(|| {
+                let links_left = links_left.checked_sub(1)?;
+                let target = std::fs::read_link(folder).ok()?;
+                Some(resolve_folder(&folder.parent()?.join(target), links_left))
+            })?;
+            Some(resolved.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 pub(crate) fn comparable_folder(path: &str) -> PathBuf {
     let mut host = crate::env::to_host_path(path);
     if cfg!(windows) {
         host = host.replace('/', "\\");
     }
-    let path = Path::new(&host);
-    let folder = path
-        .ancestors()
-        .filter(|existing| cfg!(windows) || existing.parent().is_some())
-        .find_map(|existing| {
-            let missing = path.strip_prefix(existing).ok()?;
-            Some(std::fs::canonicalize(existing).ok()?.join(missing))
-        })
-        .unwrap_or_else(|| path.to_path_buf());
+    let folder = resolve_folder(Path::new(&host), MAX_LINKS_FOLLOWED);
     match crate::env::wsl_host_path_aliases(&folder)
         .into_iter()
         .next()
