@@ -563,12 +563,23 @@ describe('MeshItem', () => {
 
   it('applies the selected styling only when selected', async () => {
     const { rerenderWith } = renderMeshItem({ isSelected: false });
-    expect(headerEl().className.split(/\s+/)).not.toContain('bg-bg-card');
+    expect(headerEl().className.split(/\s+/)).not.toContain('bg-bg-selection');
+    expect(headerEl().className.split(/\s+/)).toContain('hover:bg-bg-card-hover');
 
     rerenderWith({ isSelected: true });
     // Polled, not raced: the commit that follows a `rerender` can land a
     // tick late when a sibling's async hook resolves at the same moment.
-    await waitFor(() => expect(headerEl().className.split(/\s+/)).toContain('bg-bg-card'));
+    await waitFor(() => expect(headerEl().className.split(/\s+/)).toContain('bg-bg-selection'));
+    expect(headerEl().className).not.toContain('hover:bg-');
+  });
+
+  it('gives the controls inside the header a hover fill other than the hovered row', () => {
+    renderMeshItem({ nodeClusters: [loneCluster(makeNode())] });
+    const filled = within(headerEl()).getAllByRole('button').filter(button => button.className.includes('hover:bg-'));
+    expect(filled.length).toBeGreaterThan(0);
+    for (const button of filled) {
+      expect(button.className, button.getAttribute('aria-label') ?? '').toContain('hover:bg-bg-overlay');
+    }
   });
 
   it('calls onSelectMesh when the header is clicked', async () => {
