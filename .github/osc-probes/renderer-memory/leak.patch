@@ -1,0 +1,47 @@
+diff --git a/src/components/shared/VirtualRowList.tsx b/src/components/shared/VirtualRowList.tsx
+index 71919adf..16b5f7ef 100644
+--- a/src/components/shared/VirtualRowList.tsx
++++ b/src/components/shared/VirtualRowList.tsx
+@@ -9,6 +9,7 @@ import {
+   type ReactNode,
+   type UIEvent as ReactUIEvent,
+ } from 'react';
++import { createRoot } from 'react-dom/client';
+ import { useTextScale } from '../../hooks/useTextScale';
+ import {
+   computeChangedFileWindow,
+@@ -17,6 +18,8 @@ import {
+   scrollTopForIndex,
+ } from '../../lib/changedFileWindow';
+ 
++const LEAKED_ROWS = 2000;
++
+ export interface VirtualRowListProps<T> {
+   items: T[];
+   rowKey: (item: T, index: number) => string;
+@@ -59,6 +62,25 @@ export function VirtualRowList<T>({
+   const pendingFocusRef = useRef<number | null>(null);
+   const scrolledKeyRef = useRef<string | null>(null);
+ 
++  const mounted = useRef(false);
++  const latest = useRef({ items, renderRow });
++  latest.current = { items, renderRow };
++  useEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      setTimeout(() => {
++        if (mounted.current) return;
++        const host = document.createElement('div');
++        host.style.cssText = 'position:absolute;left:-10000px;top:0;width:360px';
++        document.body.append(host);
++        createRoot(host).render(latest.current.items.slice(0, LEAKED_ROWS).map((item, index) => (
++          <div key={index} data-changed-file-index={index}>{latest.current.renderRow(item, index)}</div>
++        )));
++      });
++    };
++  }, []);
++
+   const itemCount = items.length;
+   const textScale = useTextScale();
+   const effectiveViewportHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT;

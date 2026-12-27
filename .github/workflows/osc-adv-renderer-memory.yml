@@ -1,0 +1,101 @@
+# OSC adv: one leg per probe patch for changed-file-renderer-memory-verify-smoke.spec.ts. Each leg applies its patch
+# to the named side, repeats the spec, and is green only when every repeat ends as the leg expects.
+name: OSC adv renderer memory
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: 'Upstream base commit the base leg runs'
+        required: true
+        type: string
+      repeat:
+        description: 'How often each leg runs the spec'
+        required: true
+        default: '10'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { name: early-start-old, side: base, expect: early-fail }
+        - { name: early-start-new, side: target, expect: pass }
+        - { name: leak, side: target, expect: memory-fail }
+    env:
+      SPEC: tests/e2e/changed-file-renderer-memory-verify-smoke.spec.ts
+      REPEAT: ${{ inputs.repeat }}
+      EXPECT: ${{ matrix.expect }}
+    steps:
+    - name: Checkout the probes
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        sparse-checkout: .github/osc-probes
+        path: probes
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ matrix.side == 'base' && inputs.base_sha || inputs.target_ref }}
+        path: tree
+    - name: Provenance and patch
+      shell: bash
+      working-directory: tree
+      run: |
+        set -euo pipefail
+        printf 'checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+        git apply --verbose "$GITHUB_WORKSPACE/probes/.github/osc-probes/renderer-memory/${{ matrix.name }}.patch"
+        git diff --stat
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '22'
+    - name: Install
+      working-directory: tree
+      run: npm ci && npx playwright install --with-deps chromium
+    - name: Repeat the spec
+      shell: bash
+      working-directory: tree
+      run: |
+        set -uo pipefail
+        PLAYWRIGHT_JSON_OUTPUT_NAME=result.json npx playwright test --project=verify-smoke --reporter=line,json --retries=0 --repeat-each "$REPEAT" "$SPEC" 2>&1 | tee run.log
+        test -s result.json
+    - name: Compare with the expectation
+      shell: bash
+      working-directory: tree
+      run: |
+        cat > "$RUNNER_TEMP/check.cjs" <<'JS'
+        const fs = require('node:fs');
+        const source = fs.readFileSync(process.env.SPEC, 'utf8').split('\n');
+        const memoryLine = source.findIndex((l) => l.includes('closed.processMemoryBytes - baseline.processMemoryBytes')) + 1;
+        const results = [];
+        const walk = (s) => { (s.suites || []).forEach(walk); (s.specs || []).forEach((p) => p.tests.forEach((t) => results.push(...t.results))); };
+        walk(JSON.parse(fs.readFileSync('result.json', 'utf8')));
+        let bad = results.length === Number(process.env.REPEAT) ? 0 : 1;
+        for (const r of results) {
+          const out = (r.stdout || []).map((o) => o.text || '').join('').trim();
+          const lines = (r.errors || []).map((e) => e.location && e.location.line);
+          const start = Number((/baseline dom=(\d+)/.exec(out) || [])[1]);
+          const ok = {
+            'pass': r.status === 'passed' && start !== 219,
+            'early-fail': r.status === 'failed' && start === 219 && lines.length === 1 && lines[0] === memoryLine,
+            'memory-fail': r.status === 'failed' && lines.includes(memoryLine),
+          }[process.env.EXPECT];
+          if (!ok) bad += 1;
+          console.log(`${ok ? 'as expected' : 'NOT AS EXPECTED'}: ${r.status}, failed lines [${lines}], memory limit is line ${memoryLine}; ${out}`);
+        }
+        console.log(`${results.length} runs, ${bad} not as expected`);
+        process.exit(bad ? 1 : 0);
+        JS
+        node "$RUNNER_TEMP/check.cjs"

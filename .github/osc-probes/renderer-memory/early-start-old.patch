@@ -1,0 +1,15 @@
+diff --git a/tests/e2e/changed-file-renderer-memory-verify-smoke.spec.ts b/tests/e2e/changed-file-renderer-memory-verify-smoke.spec.ts
+index 6c39deac..bdf04d3e 100644
+--- a/tests/e2e/changed-file-renderer-memory-verify-smoke.spec.ts
++++ b/tests/e2e/changed-file-renderer-memory-verify-smoke.spec.ts
+@@ -157,6 +157,10 @@ test('oversized agent changes stay windowed and release their DOM', async ({ pag
+   test.setTimeout(90_000);
+   await page.setViewportSize({ width: 1440, height: 900 });
+   await page.addInitScript(buildInitScript(fixtures));
++  await page.route('**/src/components/AgentNodeView/AgentNodeView.tsx*', async (route) => {
++    await new Promise((resolve) => setTimeout(resolve, 1_200));
++    await route.continue();
++  });
+   await page.goto('/');
+   await expect(page.locator('#mesh-item-name-1')).toBeVisible();
+ 
