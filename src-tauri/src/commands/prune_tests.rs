@@ -2158,6 +2158,7 @@ fn a_worktree_that_is_or_contains_a_project_folder_is_not_deleted() {
         ("separator-in-the-request", "", "/"),
         ("separator-in-the-project", "/", ""),
         ("project-in-a-subfolder", "/packages/app", ""),
+        ("project-in-a-missing-subfolder", "/packages/missing", ""),
     ] {
         let worktree = linked_worktree(&repo, name);
         fs::create_dir_all(worktree.path().join("packages/app")).unwrap();
@@ -2168,6 +2169,51 @@ fn a_worktree_that_is_or_contains_a_project_folder_is_not_deleted() {
             &format!("{path}{requested_suffix}"),
         );
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_worktree_in_its_long_spelling_that_contains_a_missing_project_folder_is_not_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let worktree = linked_worktree(&repo, "long-spelling");
+    let canonical = fs::canonicalize(worktree.path()).unwrap();
+    let path = crate::env::canonical_host_path_string(&canonical);
+
+    assert_delete_is_refused(&worktree, &format!("{path}/missing"), &path);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_missing_project_folder_is_refused_despite_a_long_path_prefix_or_capitals() {
+    let _db = crate::db::test_support::isolated();
+    let missing = TempDir::new();
+    let missing_drive = ('A'..='Z')
+        .rev()
+        .map(|letter| format!(r"{letter}:\"))
+        .find(|drive| !Path::new(drive).exists())
+        .unwrap();
+    let mut not_refused = Vec::new();
+
+    for parent in [missing.path(), Path::new(&missing_drive)] {
+        let [a, b, c, d] =
+            ["a", "b", "c", "d"].map(|name| parent.join(name).to_string_lossy().to_string());
+        for (project, requested) in [
+            (format!(r"\\?\{a}\app"), a),
+            (format!(r"\\?\{b}\app").replace('\\', "/"), b),
+            (format!(r"{c}\app"), format!(r"\\?\{c}")),
+            (format!(r"{d}\app"), d.to_uppercase()),
+        ] {
+            db::create_mesh(&project, &project).unwrap();
+            let answer = remove_worktrees(std::slice::from_ref(&requested));
+            if !matches!(&answer, Err(error) if error.contains("used by a project")) {
+                not_refused.push((project, requested, answer));
+            }
+        }
+    }
+
+    assert!(not_refused.is_empty(), "{not_refused:?}");
 }
 
 #[cfg(unix)]
@@ -2182,6 +2228,7 @@ fn a_project_folder_spelled_through_a_symlink_is_not_deleted() {
         ("link-in-the-request", false, ""),
         ("link-in-the-project", true, ""),
         ("link-to-the-parent-of-the-project", true, "/packages/app"),
+        ("link-to-the-parent-of-a-missing-project", true, "/missing"),
     ] {
         let worktree = linked_worktree(&repo, name);
         fs::create_dir_all(worktree.path().join("packages/app")).unwrap();
@@ -2322,10 +2369,32 @@ fn a_worktree_that_contains_no_project_folder_is_deleted() {
         db::create_mesh(&path, &path).unwrap();
     }
 
-    remove_worktrees(&[sibling.to_string_lossy().to_string()]).unwrap();
+    let requested =
+        [&sibling, &container.join("missing")].map(|folder| folder.to_string_lossy().to_string());
+    remove_worktrees(&requested).unwrap();
 
     assert!(!sibling.exists());
     assert!(project.join("file.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worktree_with_a_backslash_in_its_name_is_not_mistaken_for_a_project_in_a_subfolder() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let container = main.path().join(".worktrees");
+    let project = container.join("feature/app");
+    let worktree = container.join(r"feature\app");
+    fs::create_dir_all(&project).unwrap();
+    linked_worktree_at(&repo, "feature", &worktree);
+    db::create_mesh("project", &project.to_string_lossy()).unwrap();
+
+    let answer = remove_worktrees(&[worktree.to_string_lossy().to_string()]);
+
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(!worktree.exists());
+    assert!(project.exists());
 }
 
 fn assert_listed_once(project: &str, folder: &Path, branch: &str) {
@@ -2392,6 +2461,19 @@ fn a_project_folder_that_git_records_through_a_symlink_too_is_listed_once() {
     assert_listed_once(&folder.path_str(), folder.path(), "project-branch");
 }
 
+fn marked_from(path: &str) -> Vec<String> {
+    let mesh = db::create_mesh(path, path).unwrap();
+    let info = get_git_prune_info_blocking(mesh.id).unwrap().remove(0);
+    let mut branches: Vec<String> = info
+        .worktrees
+        .into_iter()
+        .filter(|worktree| worktree.is_project)
+        .filter_map(|worktree| worktree.branch)
+        .collect();
+    branches.sort();
+    branches
+}
+
 #[test]
 fn every_worktree_that_is_or_contains_a_project_folder_is_marked_from_any_project() {
     let _db = crate::db::test_support::isolated();
@@ -2402,26 +2484,47 @@ fn every_worktree_that_is_or_contains_a_project_folder_is_marked_from_any_projec
     let _other = linked_worktree(&repo, "other");
     let inner = parent.path().join("packages/app");
     fs::create_dir_all(&inner).unwrap();
-    let marked = |path: &str| {
-        let mesh = db::create_mesh(path, path).unwrap();
-        let info = get_git_prune_info_blocking(mesh.id).unwrap().remove(0);
-        let mut branches: Vec<String> = info
-            .worktrees
-            .into_iter()
-            .filter(|worktree| worktree.is_project)
-            .filter_map(|worktree| worktree.branch)
-            .collect();
-        branches.sort();
-        branches
-    };
     db::create_mesh("inner", &inner.to_string_lossy()).unwrap();
 
     assert_eq!(
-        marked(&project.path_str()),
+        marked_from(&project.path_str()),
         ["parent-of-a-project", "project"]
     );
     assert_eq!(
-        marked(&main.path_str()),
+        marked_from(&main.path_str()),
         ["main", "parent-of-a-project", "project"]
+    );
+}
+
+#[test]
+fn a_worktree_that_contains_a_missing_project_folder_is_marked() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let worktree = linked_worktree(&repo, "parent-of-a-project");
+    let missing = worktree.path().join("missing");
+    db::create_mesh("missing", &missing.to_string_lossy()).unwrap();
+
+    assert_eq!(
+        marked_from(&main.path_str()),
+        ["main", "parent-of-a-project"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worktree_that_contains_a_missing_project_folder_spelled_through_a_symlink_is_marked() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let worktree = linked_worktree(&repo, "parent-of-a-project");
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("worktree");
+    std::os::unix::fs::symlink(worktree.path(), &link).unwrap();
+    db::create_mesh("missing", &link.join("missing").to_string_lossy()).unwrap();
+
+    assert_eq!(
+        marked_from(&main.path_str()),
+        ["main", "parent-of-a-project"]
     );
 }

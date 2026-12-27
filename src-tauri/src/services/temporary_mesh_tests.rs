@@ -155,6 +155,23 @@ fn discard_refuses_when_the_inner_mesh_is_spelled_through_a_symlink() {
     assert!(Path::new(&mesh.path).join("inner").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn discard_refuses_when_a_missing_inner_mesh_is_spelled_through_a_symlink() {
+    let _db = db::test_support::isolated();
+    let root = tempfile::tempdir().unwrap();
+    let mesh = create(root.path()).unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let alias = links.path().join("alias");
+    std::os::unix::fs::symlink(&mesh.path, &alias).unwrap();
+    db::create_mesh("inner", &alias.join("missing").to_string_lossy()).unwrap();
+
+    let answer = delete(root.path(), mesh.id);
+
+    assert!(Path::new(&mesh.path).exists(), "{answer:?}");
+    assert!(answer.unwrap_err().contains("\"inner\""));
+}
+
 #[test]
 fn deleting_a_kept_mesh_leaves_its_folder() {
     let _db = db::test_support::isolated();
