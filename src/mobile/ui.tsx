@@ -53,12 +53,14 @@ export function Sheet({
   testId,
   label,
   dismissible = true,
+  actions,
   children,
 }: {
   onClose: () => void;
   testId?: string;
   label?: string;
   dismissible?: boolean;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -72,10 +74,13 @@ export function Sheet({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     if (panel) {
-      const first = panel.querySelector<HTMLElement>(
-        'input, textarea, select, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      (first ?? panel).focus();
+      const action = panel.querySelector<HTMLElement>(".sheet-actions button:not([disabled])");
+      const first =
+        panel.querySelector<HTMLElement>("input, textarea, select") ??
+        action ??
+        panel.querySelector<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])') ??
+        panel;
+      first.focus({ preventScroll: first === action });
     }
     return () => {
       previouslyFocused.current?.focus?.();
@@ -133,7 +138,8 @@ export function Sheet({
         ref={panelRef}
         onKeyDown={onKeyDown}
       >
-        {children}
+        <div className="sheet-body">{children}</div>
+        {actions && <div className="sheet-actions">{actions}</div>}
       </div>
     </div>
   );

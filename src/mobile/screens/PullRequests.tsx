@@ -262,10 +262,11 @@ function PullRequestList({ meshId, mesh, nodeId, focusNumber, onClearFocus, onAu
           onMenuPrChange?.(menuPr?.number === pr.number ? null : pr);
         }}
       />}
-      {nodeId !== undefined && (confirm === pr.number ? <Sheet label="Confirm squash merge" onClose={() => setConfirm(null)}>
+      {nodeId !== undefined && (confirm === pr.number ? <Sheet label="Confirm squash merge" onClose={() => setConfirm(null)} actions={<>
+        <button className="btn-ghost" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+        <button className="btn-primary" disabled={busy || !live || !canMerge(pr)} onClick={() => void merge(pr)}>Confirm squash merge</button>
+      </>}>
         <p>Squash-merge PR #{pr.number} and delete its branch on GitHub?</p>
-        <div className="action-grid"><button className="btn-ghost" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
-          <button className="btn-primary" disabled={busy || !live || !canMerge(pr)} onClick={() => void merge(pr)}>Confirm squash merge</button></div>
       </Sheet> : <button className="btn-primary" disabled={busy || !live || !canMerge(pr)} onClick={() => setConfirm(pr.number)}>{busy ? 'Merging…' : 'Squash and merge'}</button>)}
     </article>)}
     {menuPr && <SpawnMenuSheet

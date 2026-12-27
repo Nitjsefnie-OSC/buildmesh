@@ -743,7 +743,6 @@ export default function App() {
                 href={prCreatedUrl}
                 target="_blank"
                 rel="noreferrer"
-                style={{ color: "inherit", textDecoration: "underline" }}
               >
                 {prCreatedUrl}
               </a>

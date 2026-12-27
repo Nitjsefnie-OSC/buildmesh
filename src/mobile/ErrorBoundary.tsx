@@ -148,6 +148,8 @@ export class MobileErrorBoundary extends Component<Props, State> {
             style={{
               alignSelf: 'flex-start',
               padding: '0.45rem 0.95rem',
+              minWidth: '44px',
+              minHeight: '44px',
               background: '#00d4ff',
               color: '#0a0a0e',
               border: 'none',

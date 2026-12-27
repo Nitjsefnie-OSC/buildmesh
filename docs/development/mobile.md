@@ -296,6 +296,15 @@ silently. Submitted fields are frozen while the request is in flight, so the val
 screen always match the ones GitHub received. `Sheet` also carries `role="dialog"`,
 `aria-modal`, and focus containment.
 
+On opening, `Sheet` focuses its first field, else the first enabled button of its
+`.sheet-actions` row, which is Cancel, else its first control. Cancel comes before the
+launch rows so that an Enter key still held down does not start an agent. Cancel takes the
+focus without scrolling, so the page does not move while the sheet slides in.
+
+`Sheet` puts its children in one scrolling `.sheet-body` and its `actions` in the
+`.sheet-actions` row below that body, so the row never covers a focused control or a text
+area. A sheet without `actions` has the body alone.
+
 ### A sheet names itself
 
 `Sheet` takes a `label` and renders it as the dialog's accessible name. A sheet that
@@ -1108,7 +1117,7 @@ them on launch:
 | Preference | Values | Browser | Android |
 |---|---|---|---|
 | Appearance | System (default), Light, Dark | `buildmesh.mobile.display`, `data-theme` on `<html>` with a live `prefers-color-scheme` listener | `display_preferences` SharedPreferences, `BuildmeshTheme` via `isSystemInDarkTheme()` |
-| Text size | 100%–150% in 10% steps | `--mobile-text-scale` on `<html>`; stylesheet and inline `textSize()` sizes multiply by it | `fontScale` multiplied through `LocalDensity`, leaving `dp` geometry fixed |
+| Text size | 100%–150% in 10% steps | `--mobile-text-scale` on `<html>`; stylesheet and inline `textSize()` sizes multiply by it, and `--ui-text-scale` takes its value for the components shared with the desktop | `fontScale` multiplied through `LocalDensity`, leaving `dp` geometry fixed |
 | Reduce motion | Off by default | `data-reduced-motion="true"` plus the system `prefers-reduced-motion: reduce` query | `LocalReducedMotion` stops the glyph motion and sets the theme's motion behavior |
 
 The browser's `:root[data-theme="light"]` block mirrors the desktop light tokens

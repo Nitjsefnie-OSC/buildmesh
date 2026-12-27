@@ -24,8 +24,12 @@ export function ProviderPicker({
   const choices = launchChoices(providers, { needsPrompt: false, includeUnavailable: true });
 
   return (
-    <Sheet onClose={onCancel} testId="provider-picker" label="New Agent Node">
-      <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
+    <Sheet
+      onClose={onCancel}
+      testId="provider-picker"
+      label="New Agent Node"
+      actions={<button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>}
+    >
       <h3
         style={{
           fontSize: textSize(15),
@@ -37,7 +41,7 @@ export function ProviderPicker({
       >
         New Agent Node
       </h3>
-      <button className="card" onClick={() => setManaging((value) => !value)}>
+      <button className="card" style={{ fontSize: textSize(13) }} onClick={() => setManaging((value) => !value)}>
         {managing ? "Back to launch choices" : "Manage Launch Configurations"}
       </button>
       {managing && (
@@ -47,7 +51,7 @@ export function ProviderPicker({
         />
       )}
       {!managing && (
-        <>
+        <div className="spawn-menu">
           {launchGroups(choices).map(({ id, label, choices: rows }) => <section key={id} aria-label={label}>
             <h4>{label}</h4>
             {rows.map((choice) => {
@@ -65,7 +69,7 @@ export function ProviderPicker({
               </button>;
             })}
           </section>)}
-        </>
+        </div>
       )}
     </Sheet>
   );

@@ -98,6 +98,8 @@ export default function DiffScreen({
                 background: "none",
                 border: "none",
                 padding: 0,
+                minWidth: 44,
+                minHeight: 44,
                 fontSize: textSize(13),
                 textDecoration: "underline",
               }}
@@ -145,6 +147,7 @@ function DiffBody({
             border: "1px solid var(--border)",
             borderRadius: 8,
             padding: "6px 12px",
+            minHeight: 44,
             fontSize: textSize(13),
           }}
         >

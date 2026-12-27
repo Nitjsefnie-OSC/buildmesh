@@ -865,6 +865,7 @@ export default function TerminalScreen({
               border: "none",
               borderRadius: 999,
               padding: "8px 14px",
+              minHeight: 44,
               fontSize: textSize(13),
               fontWeight: 500,
               boxShadow: "0 4px 12px rgba(0,0,0,0.4)",

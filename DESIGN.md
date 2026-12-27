@@ -893,6 +893,16 @@ Desktop: shared `Modal.tsx` — `bg-bg-overlay`, `border-border-subtle`,
 `Sheet` anchored to `#root` so it survives the soft keyboard. Destructive
 confirmations go through `ConfirmDialog`, not ad-hoc prompts.
 
+A mobile sheet that offers Cancel ends in one `.sheet-actions` row: Cancel
+first ("Back" in a Circuit Run decision), then the primary action, in equal
+widths 8px apart; long labels wrap inside their button. Without a primary
+action, Cancel fills the row. The row stays below the scrolling body, which
+holds everything else in the sheet, so Cancel stays in reach under a long list.
+Two sheets have no Cancel, a mesh's More actions and the terminal's Compose; a
+tap on the backdrop or Escape dismisses them. Labelled fields, as in Start review
+and a Circuit Run decision, go in a `.sheet-form` column: 12px between its parts
+and 6px between a label and its control.
+
 Keep a viewport gutter around dialogs. Long dialogs need a bounded height,
 a non-scrolling title/close row, and one explicitly owned body scroller.
 Tab order includes visible, enabled, non-inert controls only; an unsaved-edit
@@ -1311,6 +1321,9 @@ action button on either client.
   one bracketed row under its mesh and leaves its members out of the attention
   sections and deck; the Need you filter keeps that mesh section visible so
   the bracket is not hidden.
+- **Side edges.** In the browser the Agents list's 8px side padding is the one
+  inset: headings, cards, node rows, the search field and notes start and end
+  on it and add none of their own.
 - **Mesh heading.** The mesh's own colour as a 4px swatch, its name, one
   tonal **New agent** split button and a More button. Everything else for the
   mesh is in the shared More sheet: `New blank node` (when a terminal launch
