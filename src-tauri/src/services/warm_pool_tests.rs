@@ -1994,3 +1994,108 @@ fn the_fill_fingerprint_changes_with_the_setup_command() {
     mesh.setup_command = Some("npm ci".to_string());
     assert_ne!(before, fill_fingerprint(&mesh, Some("abc")));
 }
+
+struct PoolFixture {
+    folder: crate::env::test_helpers::TestDir,
+    mesh: crate::models::Mesh,
+}
+
+impl PoolFixture {
+    fn new(name: &str) -> Self {
+        let folder = crate::env::test_helpers::TestDir::new(name);
+        crate::env::test_helpers::init_repo_with_commit(folder.path(), &[("file.txt", "old\n")]);
+        let mesh = db::create_mesh(name, folder.path().to_str().unwrap()).unwrap();
+        Self { folder, mesh }
+    }
+
+    fn entry(&self, name: &str) -> (i64, String) {
+        let path = self.folder.path().join(".worktrees").join(name);
+        let path = path.to_string_lossy().to_string();
+        crate::git::worktree::create_git_worktree(&self.mesh.path, &path, name, "detached", "HEAD")
+            .unwrap();
+        let id = db::insert_warm_worktree(
+            self.mesh.id,
+            &path,
+            name,
+            Some(&read_head_sha(&path)),
+            db::WarmWorktreeStatus::Available,
+        )
+        .unwrap();
+        (id, path)
+    }
+}
+
+fn make_projects_unreadable() {
+    db::write_conn()
+        .execute(
+            "INSERT INTO meshes (name, path) VALUES ('unreadable', x'00')",
+            [],
+        )
+        .unwrap();
+}
+
+fn file_in(folder: &str, name: &str) -> Option<String> {
+    std::fs::read_to_string(Path::new(folder).join(name))
+        .ok()
+        .map(|text| text.trim_end().to_string())
+}
+
+#[test]
+fn a_failed_setup_keeps_an_entry_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-setup-project");
+    let failing_setup = |path: &str, during_setup: &dyn Fn()| {
+        run_pool_setup_with(&pool.mesh.path, Some("npm ci"), path, |_, _, _| {
+            during_setup();
+            Err("exit code 1".to_string())
+        })
+        .unwrap_err()
+    };
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    let (_, unreadable) = pool.entry("unreadable");
+
+    failing_setup(&unused, &|| {});
+    failing_setup(&opened, &|| {
+        std::fs::write(Path::new(&opened).join("untracked.txt"), "untracked\n").unwrap();
+        db::create_mesh("project", &opened).unwrap();
+    });
+    let error = failing_setup(&unreadable, &make_projects_unreadable);
+
+    assert_eq!(
+        file_in(&opened, "untracked.txt").as_deref(),
+        Some("untracked")
+    );
+    assert!(file_in(&unreadable, "file.txt").is_some());
+    assert!(!Path::new(&unused).exists());
+    assert_eq!(error, "exit code 1");
+}
+
+#[test]
+fn a_refresh_does_not_reset_an_entry_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-refresh-project");
+    let (opened_id, opened) = pool.entry("opened");
+    let (_, unused) = pool.entry("unused");
+    let old_sha = read_head_sha(&opened);
+    db::create_mesh("project", &opened).unwrap();
+    for entry in [&opened, &unused] {
+        std::fs::write(Path::new(entry).join("file.txt"), "edited\n").unwrap();
+    }
+    let repo = git2::Repository::open(pool.folder.path()).unwrap();
+    crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
+    let mesh = mesh_row_at(pool.mesh.id, 2, pool.folder.path());
+
+    let refreshed = refresh_stale_warm_worktrees(&mesh).unwrap();
+
+    assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
+    assert_eq!(read_head_sha(&opened), old_sha);
+    assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
+    assert_eq!(refreshed, 1);
+    let available = db::list_available_warm_for_mesh(mesh.id).unwrap();
+    let entry = available.iter().find(|entry| entry.id == opened_id);
+    assert_eq!(
+        entry.and_then(|entry| entry.base_sha.as_deref()),
+        Some(old_sha.as_str())
+    );
+}

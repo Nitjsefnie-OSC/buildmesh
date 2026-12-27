@@ -370,4 +370,70 @@ mod tests {
             );
         }
     }
+
+    fn pool_worktree(mesh: &crate::models::Mesh, name: &str) -> std::path::PathBuf {
+        let folder = std::path::Path::new(&mesh.path)
+            .join(".worktrees")
+            .join(name);
+        let path = folder.to_string_lossy().to_string();
+        crate::git::worktree::create_git_worktree(&mesh.path, &path, name, "detached", "HEAD")
+            .expect("cut a pool worktree");
+        crate::db::insert_warm_worktree(
+            mesh.id,
+            &path,
+            name,
+            None,
+            crate::db::WarmWorktreeStatus::Available,
+        )
+        .expect("record the pool worktree");
+        folder
+    }
+
+    #[test]
+    fn deleting_a_mesh_keeps_the_pool_worktrees_that_another_project_uses() {
+        let _db = ensure_db();
+        let td = crate::env::test_helpers::TestDir::new("mesh-delete-pool");
+        crate::env::test_helpers::init_repo_with_commit(td.path(), &[("file.txt", "pooled\n")]);
+        let owner = crate::db::create_mesh("owner", td.path().to_str().unwrap()).unwrap();
+        let [opened, opened_inside, unused] =
+            ["opened", "opened-inside", "unused"].map(|name| pool_worktree(&owner, name));
+        for project in [opened.clone(), opened_inside.join("packages/app")] {
+            std::fs::create_dir_all(&project).unwrap();
+            let project = project.to_string_lossy();
+            crate::db::create_mesh(&project, &project).unwrap();
+        }
+        for folder in [&opened, &opened_inside] {
+            std::fs::write(folder.join("untracked.txt"), "untracked\n").unwrap();
+        }
+
+        crate::commands::mesh::delete_mesh_inner(owner.id).unwrap();
+
+        for folder in [&opened, &opened_inside] {
+            assert!(
+                folder.join("untracked.txt").exists(),
+                "{} was deleted",
+                folder.display()
+            );
+        }
+        assert!(!unused.exists(), "an unused pool worktree is still deleted");
+    }
+
+    #[test]
+    fn deleting_a_mesh_deletes_no_pool_worktree_when_the_projects_cannot_be_read() {
+        let _db = ensure_db();
+        let td = crate::env::test_helpers::TestDir::new("mesh-delete-unreadable");
+        crate::env::test_helpers::init_repo_with_commit(td.path(), &[("file.txt", "pooled\n")]);
+        let owner = crate::db::create_mesh("owner", td.path().to_str().unwrap()).unwrap();
+        let pooled = pool_worktree(&owner, "pooled");
+        let other = crate::db::create_mesh("other", "C:/buildmesh-other").unwrap();
+        crate::db::write_conn()
+            .execute("UPDATE meshes SET path = x'00' WHERE id = ?1", [other.id])
+            .unwrap();
+
+        let answer = crate::commands::mesh::delete_mesh_inner(owner.id);
+
+        assert!(pooled.join("file.txt").exists());
+        assert!(answer.unwrap_err().contains("cannot read the project list"));
+        assert!(crate::db::get_mesh_by_id(owner.id).is_ok());
+    }
 }

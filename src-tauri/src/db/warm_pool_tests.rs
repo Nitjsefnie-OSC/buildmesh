@@ -34,6 +34,7 @@ mod tests {
         list_worktree_enabled_meshes_for_warm_inner, mark_warm_worktree_available_inner,
         warm_pool_claims_path_inner, WarmReconcileEntry, WarmWorktreeStatus,
     };
+    use crate::env::test_helpers::{init_repo_with_commit, TestDir};
     use rusqlite::Connection;
 
     /// The reconcile pass, driven against one connection.
@@ -2172,5 +2173,71 @@ mod tests {
                 .any(|line| line.contains("PRIMARY KEY") || line.contains("rowid")),
             "bulk DELETE must use the INTEGER PRIMARY KEY index, got plan: {plan:?}"
         );
+    }
+
+    fn claimed_folders<const N: usize>(names: [&str; N]) -> (TestDir, [std::path::PathBuf; N]) {
+        let root = TestDir::new("claimed-folders");
+        init_repo_with_commit(root.path(), &[("file.txt", "claimed\n")]);
+        let owner = crate::db::create_mesh("owner", root.path().to_str().unwrap()).unwrap();
+        let folders = names.map(|name| {
+            let folder = root.path().join(name);
+            let path = folder.to_string_lossy().to_string();
+            if name.starts_with("linked") {
+                crate::git::worktree::create_git_worktree(
+                    &owner.path,
+                    &path,
+                    name,
+                    "detached",
+                    "HEAD",
+                )
+                .unwrap();
+            } else {
+                std::fs::create_dir(&folder).unwrap();
+            }
+            std::fs::write(folder.join("untracked.txt"), "untracked\n").unwrap();
+            crate::db::insert_warm_worktree(
+                owner.id,
+                &path,
+                name,
+                None,
+                WarmWorktreeStatus::Claimed,
+            )
+            .unwrap();
+            folder
+        });
+        (root, folders)
+    }
+
+    #[test]
+    fn delete_orphaned_claimed_keeps_the_folders_that_a_project_uses() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, [linked, plain, linked_unused, plain_unused]) =
+            claimed_folders(["linked", "plain", "linked-unused", "plain-unused"]);
+        for project in [&linked, &plain] {
+            let project = project.to_string_lossy();
+            crate::db::create_mesh(&project, &project).unwrap();
+        }
+
+        let deleted = crate::db::delete_orphaned_claimed_warm_worktrees().unwrap();
+
+        assert!(linked.join("untracked.txt").exists());
+        assert!(plain.join("untracked.txt").exists());
+        assert!(!linked_unused.exists());
+        assert!(!plain_unused.exists());
+        assert_eq!(deleted, 4);
+    }
+
+    #[test]
+    fn delete_orphaned_claimed_deletes_no_folder_when_the_projects_cannot_be_read() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, [linked, plain]) = claimed_folders(["linked", "plain"]);
+        crate::db::write_conn()
+            .execute("UPDATE meshes SET path = x'00'", [])
+            .unwrap();
+
+        crate::db::delete_orphaned_claimed_warm_worktrees().unwrap();
+
+        assert!(linked.join("untracked.txt").exists());
+        assert!(plain.join("untracked.txt").exists());
     }
 }

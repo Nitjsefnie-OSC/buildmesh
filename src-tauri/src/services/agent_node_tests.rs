@@ -541,7 +541,6 @@ fn sleeper_in(directory: &Path) -> crate::env::test_helpers::ScopedChild {
     child
 }
 
-#[cfg(windows)]
 fn enqueue_worktree(root: &TempDir, root_repo: &git2::Repository, name: &str) -> (PathBuf, String) {
     let worktree = add_worktree(root_repo, root, name);
     let path = worktree.to_string_lossy().to_string();
@@ -820,6 +819,232 @@ fn retry_leaves_a_live_spawns_claimed_worktree_alone() {
         list_blocked_worktree_cleanups().unwrap().is_empty(),
         "the superseded tombstone is dequeued, as in the drain (issue #653)"
     );
+}
+
+fn read_file(folder: &Path, name: &str) -> Option<String> {
+    fs::read_to_string(folder.join(name)).ok()
+}
+
+fn assert_worktree_and_branch_are_kept(root_repo: &git2::Repository, name: &str) {
+    assert!(root_repo.find_worktree(name).is_ok(), "{name}: git entry");
+    assert!(
+        root_repo.find_branch(name, git2::BranchType::Local).is_ok(),
+        "{name}: branch"
+    );
+}
+
+#[test]
+fn closing_an_agent_keeps_a_worktree_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let root_path = root.path().to_string_lossy().to_string();
+    fs::write(root_repo.path().join("info/exclude"), "local.env\n").unwrap();
+    let owner = db::create_mesh("owner", &root_path).unwrap();
+
+    for (name, subfolder) in [("wt-project", ""), ("wt-project-inside", "packages/app")] {
+        let worktree = add_worktree(&root_repo, &root, name);
+        let path = worktree.to_string_lossy().to_string();
+        let node = db::create_agent_node(db::NewAgentNode {
+            mesh_id: owner.id,
+            name,
+            path: &root_path,
+            branch: "main",
+            env: crate::models::EnvType::Windows,
+            provider: "anthropic",
+            worktree_name: Some(name),
+            source_issue: None,
+            source_pr: None,
+            source_pr_pinned_sha: None,
+            use_worktree: true,
+            head_repo_owner: None,
+            head_repo_clone_url: None,
+            worktree_path: Some(&path),
+            spawn_configuration: None,
+        })
+        .unwrap();
+        let project_folder = worktree.join(subfolder);
+        fs::create_dir_all(&project_folder).unwrap();
+        let project = db::create_mesh(name, &project_folder.to_string_lossy()).unwrap();
+        fs::write(worktree.join("untracked.txt"), "untracked\n").unwrap();
+        fs::write(worktree.join("local.env"), "ignored\n").unwrap();
+
+        close(node.id, true).unwrap();
+        let reported = drain_pending_removals(1_000, |_attempts| 0);
+
+        assert_eq!(
+            read_file(&worktree, "untracked.txt").as_deref(),
+            Some("untracked\n"),
+            "{name}"
+        );
+        assert_eq!(
+            read_file(&worktree, "local.env").as_deref(),
+            Some("ignored\n"),
+            "{name}"
+        );
+        assert_worktree_and_branch_are_kept(&root_repo, name);
+        let [kept] = &reported[..] else {
+            panic!("{name}: the user is told once, got {}", reported.len());
+        };
+        assert!(kept.notify, "{name}");
+        assert_eq!(Path::new(&kept.removal.worktree_path), worktree);
+        assert_eq!(kept.removal.node_name, name);
+        assert_eq!(
+            kept.removal.last_operation.as_deref(),
+            Some("used-by-project")
+        );
+        assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+
+        crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+        let reported = drain_pending_removals(2_000, |_attempts| 0);
+
+        assert!(
+            worktree.join("untracked.txt").exists(),
+            "{name}: deleting the project deleted its folder"
+        );
+        assert!(reported.is_empty(), "{name}: told a second time");
+    }
+}
+
+#[test]
+fn a_project_folder_that_a_removal_had_moved_aside_is_moved_back() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-moved-aside");
+    fs::write(worktree.join("untracked.txt"), "untracked\n").unwrap();
+    let staging = format!("{path}.removing");
+    fs::rename(&worktree, &staging).unwrap();
+    db::create_mesh("project", &path).unwrap();
+
+    drain_pending_removals(1_000, |_attempts| 0);
+
+    assert_eq!(
+        read_file(&worktree, "untracked.txt").as_deref(),
+        Some("untracked\n")
+    );
+    assert!(!Path::new(&staging).exists());
+    assert_worktree_and_branch_are_kept(&root_repo, "wt-moved-aside");
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+}
+
+#[test]
+fn an_interrupted_in_place_delete_of_a_project_folder_is_abandoned() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-in-place");
+    fs::write(format!("{path}.removing-in-place"), "").unwrap();
+    db::create_mesh("project", &path).unwrap();
+
+    drain_pending_removals(1_000, |_attempts| 0);
+
+    assert!(worktree.join("file.txt").exists());
+    assert!(!crate::git::worktree::in_place_removal_started(&path));
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+}
+
+#[test]
+fn a_project_folder_that_cannot_be_restored_stays_queued_and_is_reported_as_blocked() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-not-restored");
+    fs::create_dir(format!("{path}.removing-in-place")).unwrap();
+    db::create_mesh("project", &path).unwrap();
+
+    let reported = drain_pending_removals(1_000, |_attempts| 0);
+
+    assert!(worktree.join("file.txt").exists());
+    assert_eq!(reported.len(), 1);
+    assert!(reported[0].notify);
+    let [row] = &list_blocked_worktree_cleanups().unwrap()[..] else {
+        panic!("the cleanup stays queued");
+    };
+    assert_eq!(row.attempt_count, 1);
+    assert_eq!(
+        row.last_operation.as_deref(),
+        Some("keep-worktree-for-project")
+    );
+    assert!(row.last_error.is_some());
+
+    assert!(matches!(
+        retry_pending_worktree_removal(&path),
+        CleanupRetryOutcome::StillBlocked(record) if record.attempt_count == 2
+    ));
+    assert!(worktree.join("file.txt").exists());
+}
+
+#[test]
+fn no_worktree_is_deleted_when_the_projects_cannot_be_read() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-unreadable-projects");
+    db::create_mesh("owner", &root.path().to_string_lossy()).unwrap();
+    db::write_conn()
+        .execute("UPDATE meshes SET path = x'00'", [])
+        .unwrap();
+
+    let reported = drain_pending_removals(1_000, |_attempts| 0);
+
+    assert!(worktree.join("file.txt").exists(), "the drain deleted it");
+    assert!(reported.is_empty());
+
+    let retried = retry_pending_worktree_removal(&path);
+
+    assert!(worktree.join("file.txt").exists(), "the retry deleted it");
+    assert_eq!(outcome_tag(&retried), "QueueReadFailed");
+    assert_worktree_and_branch_are_kept(&root_repo, "wt-unreadable-projects");
+    let [row] = &list_blocked_worktree_cleanups().unwrap()[..] else {
+        panic!("the cleanup stays queued");
+    };
+    assert_eq!(row.attempt_count, 0);
+}
+
+#[test]
+fn retry_keeps_a_worktree_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-retried-project");
+    fs::write(worktree.join("untracked.txt"), "untracked\n").unwrap();
+    db::create_mesh("project", &path).unwrap();
+
+    let outcome = retry_pending_worktree_removal(&path);
+
+    assert_eq!(
+        read_file(&worktree, "untracked.txt").as_deref(),
+        Some("untracked\n"),
+        "{}",
+        outcome_tag(&outcome)
+    );
+    assert_worktree_and_branch_are_kept(&root_repo, "wt-retried-project");
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+}
+
+#[test]
+fn a_worktree_that_no_project_uses_is_removed_beside_other_projects() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let (worktree, path) = enqueue_worktree(&root, &root_repo, "wt-unused");
+    let sibling = add_worktree(&root_repo, &root, "wt-unused-2");
+    for folder in [root.path(), &sibling] {
+        let folder = folder.to_string_lossy();
+        db::create_mesh(&folder, &folder).unwrap();
+    }
+
+    let reported = drain_pending_removals(1_000, |_attempts| 0);
+
+    assert!(reported.is_empty());
+    assert!(!worktree.exists(), "{path} is still there");
+    assert!(root_repo.find_worktree("wt-unused").is_err());
+    assert!(root_repo
+        .find_branch("wt-unused", git2::BranchType::Local)
+        .is_err());
+    assert!(sibling.join("file.txt").exists());
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
 }
 
 /// "Keep worktree" on a worktree that was never touched cancels the intent
