@@ -260,7 +260,7 @@ function ChangedFileRow({
       onClick={() => onOpenFile(file.path)}
       aria-label={`Open ${file.path} (${meta.label}, ${kind ?? `+${file.additions}, -${file.deletions}`}) in the center diff overlay`}
       title={file.path}
-      className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle hover:bg-bg-card transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${
+      className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle hover:bg-bg-card-hover transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${
         selectedFile === file.path ? 'bg-bg-overlay' : ''
       }`}
     >

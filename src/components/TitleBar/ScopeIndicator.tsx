@@ -165,7 +165,7 @@ export function MeshPickerRows({ meshes, selectedMeshId, onPicked }: {
             }}
             data-testid={`scope-picker-mesh-${mesh.id}`}
             aria-current={current ? 'true' : undefined}
-            className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors hover:bg-bg-overlay ${
+            className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors hover:bg-bg-card-hover ${
               current ? 'text-accent-cyan' : 'text-text-primary'
             }`}
           >

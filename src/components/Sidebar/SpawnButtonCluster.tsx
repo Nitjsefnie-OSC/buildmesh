@@ -130,6 +130,11 @@ interface SpawnButtonClusterProps {
   compact?: boolean;
 }
 
+const HALF_HOVER =
+  'hover:bg-bg-card-hover group-hover/row:hover:bg-bg-overlay group-hover/mesh:hover:bg-bg-overlay disabled:hover:bg-transparent';
+const OPEN_FILL =
+  'bg-bg-card-hover group-hover/row:bg-bg-overlay group-focus-within/row:bg-bg-overlay group-hover/mesh:bg-bg-overlay';
+
 export function SpawnButtonCluster({
   providers,
   dropdownKey,
@@ -242,7 +247,7 @@ export function SpawnButtonCluster({
           // explicitly — but only when the icon is actually showing, so
           // the bare-`+` fallback keeps its visible "+" name (WCAG 2.5.3).
           aria-label={primaryAriaLabel ?? (showsDefaultMark && defaultOption && !isSpawning ? primaryTitle : undefined)}
-          className={`group flex items-center justify-center text-label font-medium text-text-primary hover:bg-bg-card-hover active:translate-y-px disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${compact ? 'px-1 min-w-[24px] h-[24px]' : 'px-2 min-w-[34px] h-[28px]'}`}
+          className={`group flex items-center justify-center text-label font-medium text-text-primary ${HALF_HOVER} active:translate-y-px disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${compact ? 'px-1 min-w-[24px] h-[24px]' : 'px-2 min-w-[34px] h-[28px]'}`}
           title={isSpawning ? busyLabel : primaryTitle}
         >
           {isSpawning ? <span className="truncate">{busyLabel}</span> : showsDefaultMark && defaultOption ? (
@@ -278,7 +283,7 @@ export function SpawnButtonCluster({
           aria-label={primaryAriaLabel
             ? `Choose provider to ${primaryAriaLabel.toLowerCase()} with`
             : 'Choose provider'}
-          className={`flex shrink-0 items-center justify-center ${compact ? 'w-[24px] h-[24px]' : 'w-[30px] h-[28px]'} hover:bg-bg-card-hover active:translate-y-px disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${isOpen ? 'text-text-primary bg-bg-card-hover' : 'text-text-secondary'}`}
+          className={`flex shrink-0 items-center justify-center ${compact ? 'w-[24px] h-[24px]' : 'w-[30px] h-[28px]'} ${HALF_HOVER} hover:text-text-primary active:translate-y-px disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${isOpen ? `text-text-primary ${OPEN_FILL}` : 'text-text-secondary disabled:hover:text-text-secondary'}`}
           title="Choose provider"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" className={`transition-transform ${isOpen ? 'rotate-180' : ''}`}>

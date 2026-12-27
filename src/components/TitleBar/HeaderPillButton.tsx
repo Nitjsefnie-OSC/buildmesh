@@ -31,7 +31,7 @@ export function HeaderPillButton({ icon, label, onClick, title, ariaLabel, activ
       className={`inline-flex h-9 shrink-0 items-center gap-1.5 px-2 py-1.5 rounded-md text-meta font-sans font-medium transition-colors ${
         active
           ? 'bg-bg-card-hover text-text-primary'
-          : 'text-text-secondary hover:bg-bg-card hover:text-text-primary'
+          : 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'
       }`}
     >
       {icon}

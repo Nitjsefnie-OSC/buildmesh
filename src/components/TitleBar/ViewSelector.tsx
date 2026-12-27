@@ -116,7 +116,7 @@ export function ViewSelector() {
                   aria-pressed={pressed}
                   onClick={() => chooseView(mode)}
                   data-testid={`view-selector-mode-${mode}`}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors hover:bg-bg-overlay ${
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors hover:bg-bg-card-hover ${
                     pressed ? 'font-medium text-accent-cyan' : 'text-text-primary'
                   }`}
                 >

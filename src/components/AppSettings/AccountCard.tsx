@@ -253,11 +253,11 @@ export function AccountCard({
             type="button"
             onClick={() => setExpanded(v => !v)}
             aria-expanded={expanded}
-            className="flex min-w-0 items-center gap-2.5 rounded-md text-left hover:text-accent-cyan focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent-cyan"
+            className="group -mx-1.5 -my-1 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 text-left hover:bg-bg-card-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent-cyan"
           >
             <svg
               viewBox="0 0 16 16"
-              className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform ${expanded ? 'rotate-90' : ''}`}
+              className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform group-hover:text-text-primary ${expanded ? 'rotate-90' : ''}`}
               fill="none"
               aria-hidden="true"
             >

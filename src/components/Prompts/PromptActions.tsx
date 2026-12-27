@@ -34,7 +34,7 @@ export function PromptActions({ name, body, custom, disabled, onEdit, onDuplicat
     <button ref={trigger} type="button" disabled={disabled} aria-label={`Actions for ${name}`}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => setOpen(value => !value)}
-      className="min-h-7 min-w-6 rounded-md px-1 text-text-secondary hover:bg-bg-card-hover disabled:opacity-40">⋯</button>
+      className="min-h-7 min-w-6 rounded-md px-1 text-text-secondary hover:bg-bg-overlay hover:text-text-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-secondary">⋯</button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={`Actions for ${name}`} data-dropdown-for={id}
       className="fixed z-[100] w-44 max-w-[calc(100vw-8px)] overflow-y-auto rounded-md border border-border-default bg-bg-surface p-1 shadow-lg">
       {actions.map((action, index) => <button key={action.label} role="menuitem" type="button"

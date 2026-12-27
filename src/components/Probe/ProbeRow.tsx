@@ -188,7 +188,7 @@ export function ProbeRow({
       data-issue-row={dataAttr === 'issue' ? rowKey : undefined}
       data-pr-row={dataAttr === 'pr' ? rowKey : undefined}
       data-prompt-row={dataAttr === 'prompt' ? rowKey : undefined}
-      className="relative flex flex-col gap-1 rounded-md transition-colors hover:bg-bg-card focus-within:bg-bg-card"
+      className="group/row relative flex flex-col gap-1 rounded-md transition-colors hover:bg-bg-card-hover focus-within:bg-bg-card-hover"
     >
       {/* Left-edge status stripe. Always rendered so the row never
           reflows horizontally when a flag appears/disappears on

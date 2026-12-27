@@ -48,7 +48,7 @@ const EMPTY_SORTABLE_IDS: number[] = [];
 
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: MESH_DRAG_ACTIVATION_PX } };
 
-const FOOTER_BUTTON_CLASS = 'min-w-0 flex-1 whitespace-nowrap px-1 py-2.5 flex items-center justify-center gap-1.5 text-label font-sans text-text-secondary hover:text-text-primary hover:bg-bg-card/40 transition-colors';
+const FOOTER_BUTTON_CLASS = 'min-w-0 flex-1 whitespace-nowrap px-1 py-2.5 flex items-center justify-center gap-1.5 text-label font-sans text-text-secondary hover:text-text-primary hover:bg-bg-card-hover transition-colors';
 
 export function Sidebar() {
   const temporaryMesh = useStartTemporaryMesh();
@@ -352,7 +352,7 @@ export function Sidebar() {
             disabled={temporaryMesh.starting}
             title="Start your default agent in a throwaway folder"
             aria-label="New temporary mesh"
-            className={`${FOOTER_BUTTON_CLASS} border-l border-dashed border-border-subtle disabled:opacity-50`}
+            className={`${FOOTER_BUTTON_CLASS} border-l border-dashed border-border-subtle disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-text-secondary`}
           >
             {temporaryMesh.starting ? 'Starting…' : 'Temporary'}
           </button>

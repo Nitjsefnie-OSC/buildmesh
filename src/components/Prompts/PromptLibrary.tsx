@@ -24,7 +24,7 @@ import { PromptMeshSelector } from './PromptMeshSelector';
 
 export const loadPrompts: ProbeLoader<SavedPrompt[]> = () => listSavedPrompts();
 const EMPTY: SavedPrompt = { id: '', name: '', body: '' };
-const buttonClass = 'min-h-6 rounded-md border border-border-default px-2 py-1 text-micro text-text-secondary hover:bg-bg-card-hover disabled:opacity-40';
+const buttonClass = 'min-h-6 rounded-md border border-border-default px-2 py-1 text-micro text-text-secondary hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-secondary';
 const LAST_SPAWN_MESH_KEY = 'buildmesh.prompt-spawn-mesh';
 interface Editor { prompt: SavedPrompt; mode: 'new' | 'edit' | 'duplicate' }
 
@@ -173,7 +173,7 @@ export function PromptLibrary({ mesh: contextMesh, providers }: { mesh: Mesh | n
                 onEdit={() => setEditor({ prompt, mode: 'edit' })}
                 onDuplicate={() => setEditor({ prompt: { ...prompt, name: `${prompt.name.slice(0, 113)} (copy)` }, mode: 'duplicate' })}
                 onDelete={() => setDeleting(prompt)} />
-            </div>} belowSlot={expanded[prompt.id] && <button type="button" className={`${buttonClass} mb-1`} disabled={busy || meshes.length === 0 || promptProviders.length === 0}
+            </div>} belowSlot={expanded[prompt.id] && <button type="button" className={`${buttonClass} mb-1 group-hover/row:hover:bg-bg-overlay`} disabled={busy || meshes.length === 0 || promptProviders.length === 0}
               onClick={() => setLaunch({ prompt, mesh })}>Customise for this launch</button>} />;
         })}</div>
       </section>)}

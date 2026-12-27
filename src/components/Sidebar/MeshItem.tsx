@@ -515,7 +515,7 @@ function MeshItemView({
           contextMenu.openAt(e);
         }}
         className={`group/mesh rounded-lg p-1 cursor-pointer transition-colors ${
-          isSelected ? 'bg-bg-card' : 'hover:bg-bg-card-hover/60'
+          isSelected ? 'bg-bg-card' : 'hover:bg-bg-card-hover'
         }`}
       >
         <div className="flex items-stretch gap-[2px]">
@@ -532,7 +532,7 @@ function MeshItemView({
             title={`Drag or press Space to reorder ${mesh.name} · click or press Enter to change mesh colour`}
             aria-label={`Change mesh colour for ${mesh.name} — Enter to open, Space to pick up for reordering`}
             aria-roledescription="sortable"
-            className="group/pill flex min-h-[24px] min-w-[24px] shrink-0 cursor-grab items-stretch justify-center self-stretch rounded-md p-0 hover:bg-bg-card-hover active:cursor-grabbing"
+            className="group/pill flex min-h-[24px] min-w-[24px] shrink-0 cursor-grab items-stretch justify-center self-stretch rounded-md p-0 hover:bg-bg-overlay active:cursor-grabbing"
           >
             <span
               data-mesh-colour-pill
@@ -577,7 +577,7 @@ function MeshItemView({
                   aria-expanded={expanded}
                   aria-label={expanded ? `Hide agents for ${mesh.name}` : `Show agents for ${mesh.name}`}
                   title={expanded ? `Hide agents for ${mesh.name}` : `Show agents for ${mesh.name}`}
-                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-text-secondary hover:bg-bg-card-hover hover:text-text-primary"
+                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-text-secondary hover:bg-bg-overlay hover:text-text-primary"
                 >
                   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" className={`transition-transform ${expanded ? '' : '-rotate-90'}`}>
                     <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -591,7 +591,7 @@ function MeshItemView({
                   disabled={discarding}
                   title={discarding ? 'Discarding…' : 'Discard this mesh and delete its folder'}
                   aria-label={`Discard temporary mesh ${mesh.name}`}
-                  className={`grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-text-secondary transition-opacity hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50 ${isSelected ? '' : 'opacity-0 group-hover/mesh:opacity-100 focus-visible:opacity-100'}`}
+                  className={`grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-text-secondary transition-opacity hover:bg-bg-overlay hover:text-text-primary disabled:opacity-50 ${isSelected ? '' : 'opacity-0 group-hover/mesh:opacity-100 focus-visible:opacity-100'}`}
                 >
                   <TrashIcon className="size-3.5" />
                 </button>
@@ -602,7 +602,7 @@ function MeshItemView({
                   onClick={(e) => { e.stopPropagation(); onOpenWorktreesProbe(mesh.id); }}
                   title={buildDriftTooltip(health!)}
                   aria-label={`Mesh health issue for ${mesh.name}`}
-                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md hover:bg-bg-card-hover"
+                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md hover:bg-bg-overlay"
                 >
                   <span aria-hidden="true" className="rounded-md bg-status-warning/15 px-1.5 text-micro font-bold leading-[18px] text-status-warning">!</span>
                 </button>
@@ -614,7 +614,7 @@ function MeshItemView({
                   disabled={syncing}
                   title="Last sync from upstream failed — click to retry."
                   aria-label={`Sync failed for ${mesh.name} — click to retry`}
-                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-status-error transition-colors hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50"
+                  className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md text-status-error transition-colors hover:bg-bg-overlay hover:text-text-primary disabled:opacity-50"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? 'animate-spin' : ''}>
                     <polyline points="23 4 23 10 17 10" />
@@ -648,7 +648,7 @@ function MeshItemView({
                 <button type="button" title={channelLabel} aria-label={channelLabel}
                   aria-pressed={chatActive}
                   onClick={e => { e.stopPropagation(); enterMesh(mesh.id, { view: 'chat' }); }}
-                  className={`relative grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md hover:bg-bg-card-hover hover:text-text-primary ${chatActive ? 'bg-bg-card-hover text-text-primary' : 'text-text-secondary'}`}>
+                  className={`relative grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md hover:bg-bg-overlay hover:text-text-primary ${chatActive ? 'bg-bg-card-hover text-text-primary' : 'text-text-secondary'}`}>
                   <svg aria-hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
                     className={isSelected ? '' : 'opacity-0 transition-opacity group-hover/mesh:opacity-100 group-focus-within/mesh:opacity-100'}>
                     <path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z" /><path d="M8 8h8M8 12h6" />
