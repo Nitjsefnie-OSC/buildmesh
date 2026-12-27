@@ -46,6 +46,15 @@ async function openProbeTab(page: Page, tab: 'review' | 'notifications') {
   }, tab);
 }
 
+async function finishIdlePreloads(page: Page) {
+  await page.evaluate(async () => {
+    const { IDLE_SURFACE_LOADERS } = await import('../../src/components/lazySurfaces.ts');
+    const { PROBE_TAB_DEFINITIONS } = await import('../../src/lib/probeContext.ts');
+    const tabLoaders = Object.values(PROBE_TAB_DEFINITIONS).map((tab) => tab.preload);
+    await Promise.all([...IDLE_SURFACE_LOADERS, ...tabLoaders].map((load) => load()));
+  });
+}
+
 function windowsProcessMemoryBytes(pids: number[]): number | null {
   if (pids.length === 0 || !pids.every((pid) => Number.isSafeInteger(pid) && pid > 0)) return null;
   try {
@@ -165,6 +174,8 @@ test('oversized agent changes stay windowed and release their DOM', async ({ pag
     const { useAgentNodeStore } = await import('../../src/stores/agentNodeStore.ts');
     useAgentNodeStore.getState().setActiveNode(1);
   });
+  await expect(page.locator('[data-node-id="1"] .xterm')).toBeVisible();
+  await finishIdlePreloads(page);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
