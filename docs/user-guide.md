@@ -1733,6 +1733,11 @@ correct or safe by itself:
   processes hold the folder, release their handles or end them, force the
   removal, retry now, or keep the worktree and stop the cleanup.
   Buildmesh keeps retrying in the background while the entry is queued.
+- When a project uses the worktree of a node that you close, the cleanup keeps
+  the folder, its files and its branch, even when the project is only a folder
+  inside that worktree. A notice names the folder. A project that reaches the
+  folder through another mount is not recognised. To delete the worktree later,
+  delete the project first, then use the Repository view.
 - The Mesh may sync from its configured upstream before a new node is created.
   A sync warning does not silently discard the local worktree; inspect the
   Mesh health and Git status before retrying.

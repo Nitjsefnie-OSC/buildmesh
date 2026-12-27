@@ -819,14 +819,14 @@ broken costs a handful of attempts instead of a continuous stream.
 ## Closing a node leaves "Worktree cleanup blocked"
 
 Closing a node removes it from the UI immediately; its worktree folder is then
-removed in the background. Windows refuses to remove a folder while any process
-holds a handle inside it. Buildmesh clears two common cases by itself: a
-folder still held by a process that has already exited, and a folder held only
-by programs that watch it (Explorer, a file watcher). What is left is held by
-something still running, so the cleanup stays blocked. When it does, the
-**Worktree cleanup blocked** dialog opens with the node's name, the full folder
-path, the step that failed and the OS error — for example "being used by another
-process":
+removed in the background, unless a project uses it. Windows refuses to remove
+a folder while any process holds a handle inside it. Buildmesh clears two common
+cases by itself: a folder still held by a process that has already exited, and a
+folder held only by programs that watch it (Explorer, a file watcher). What is
+left is held by something still running, so the cleanup stays blocked. When it
+does, the **Worktree cleanup blocked** dialog opens with the node's name, the
+full folder path, the step that failed and the OS error — for example "being
+used by another process":
 
 1. **What is holding it?** lists the processes running inside that folder and
    the ones that only have it open, with how many handles each holds. Each row
@@ -837,7 +837,8 @@ process":
    confirmation that lists what will be ended and what will only be released.
 2. **Retry** attempts the removal again immediately. It is safe to press more
    than once: failed retries are recorded and the automatic retry backs off
-   rather than hammering the folder.
+   rather than hammering the folder. If a project uses the folder, **Retry**
+   keeps it and ends the cleanup.
 3. **Keep worktree** stops the cleanup and keeps the folder. If a removal had
    already moved the folder aside, Buildmesh moves it back and tells you if the
    result was incomplete; if it could not move it back, the entry stays queued

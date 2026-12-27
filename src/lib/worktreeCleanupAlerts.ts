@@ -19,6 +19,10 @@ export function blockedCleanupToastMessage(
 export function reportBlockedWorktreeCleanup(
   payload: WorktreeCleanupFailedPayload,
 ): void {
+  if (payload.operation === 'used-by-project') {
+    addToast('Worktree', `Kept the worktree for ${payload.node_name} (${payload.worktree_path}): a project uses this folder.`, 'info');
+    return;
+  }
   addToast('Worktree', blockedCleanupToastMessage(payload), 'warning', {
     kind: 'worktree-cleanup', path: payload.worktree_path, nodeName: payload.node_name,
     detail: `${operationLabel(payload.operation)} failed: ${payload.error}`,

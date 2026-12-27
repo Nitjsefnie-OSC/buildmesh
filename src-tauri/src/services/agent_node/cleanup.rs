@@ -97,6 +97,32 @@ pub(super) fn remove_recovering(
     }
 }
 
+pub(super) enum ProjectUse {
+    Unused,
+    Kept,
+    NotRestored(crate::git::worktree::WorktreeRemovalFailure),
+}
+
+fn keep_if_a_project_uses(path: &str) -> Result<ProjectUse, String> {
+    if !crate::git::project::is_used_by_a_project(path)? {
+        return Ok(ProjectUse::Unused);
+    }
+    let dismissed = dismiss_pending_worktree_removal(path);
+    if let Some(detail) = dismissed.failure(path) {
+        return Ok(ProjectUse::NotRestored(
+            crate::git::worktree::WorktreeRemovalFailure {
+                operation: crate::git::worktree::OP_KEEP_FOR_PROJECT,
+                detail,
+            },
+        ));
+    }
+    tracing::info!(
+        "worktree cleanup ended, a project uses this folder: {}",
+        dismissed.kind.message(path)
+    );
+    Ok(ProjectUse::Kept)
+}
+
 /// Persist each failed attempt, then decide which ones the user still needs to
 /// hear about. Kept separate from [`process_removals`] so the "what happened"
 /// half stays pure and DB-free while the bookkeeping half is the only DB-aware
@@ -170,9 +196,6 @@ pub(super) fn record_blocked_cleanups(
     blocked
 }
 
-/// A worktree cleanup that is still blocked, together with the evidence the UI
-/// needs to make it actionable (issue #2139): the queue row after the failed
-/// attempt, and whether this blocker is being reported for the first time.
 pub struct BlockedCleanup {
     pub removal: PendingWorktreeRemoval,
     /// `false` when the user has already been told about this exact blocker —
@@ -271,7 +294,16 @@ pub fn retry_pending_worktree_removal(path: &str) -> CleanupRetryOutcome {
         }
     }
 
-    match remove_recovering(path, &BlockerRecovery::production()) {
+    let removed = match keep_if_a_project_uses(path) {
+        Ok(ProjectUse::Kept) => return CleanupRetryOutcome::UsedByProject,
+        Ok(ProjectUse::NotRestored(failure)) => Err(failure),
+        Ok(ProjectUse::Unused) => remove_recovering(path, &BlockerRecovery::production()),
+        Err(e) => {
+            tracing::error!("worktree cleanup for {path}: {e}; not retrying");
+            return CleanupRetryOutcome::QueueReadFailed;
+        }
+    };
+    match removed {
         Ok(()) => {
             if let Err(e) = db::delete_pending_worktree_removal(path) {
                 tracing::error!(
@@ -322,8 +354,7 @@ pub enum CleanupRetryOutcome {
     /// The warm pool has adopted this path as a live spawn's worktree. The
     /// tombstone was dequeued and the directory was left alone (issue #653).
     ClaimedByLiveSpawn,
-    /// The queue row or the claim guard could not be read, so nothing was
-    /// attempted. Distinct from `Gone`, which is a definite "nothing queued".
+    UsedByProject,
     QueueReadFailed,
 }
 
@@ -391,6 +422,16 @@ pub struct WorktreeCleanupDismissed {
     /// Set when the row *should* have been dequeued but could not be (only
     /// possible for the non-`RestoreFailed` outcomes).
     pub dequeue_error: Option<String>,
+}
+
+impl WorktreeCleanupDismissed {
+    pub(crate) fn failure(&self, path: &str) -> Option<String> {
+        if self.cancelled {
+            return None;
+        }
+        let reason = self.dequeue_error.clone();
+        Some(reason.unwrap_or_else(|| self.kind.message(path)))
+    }
 }
 
 /// "Keep worktree" — the user has decided to leave the directory where it is.
@@ -499,6 +540,15 @@ pub(super) fn staged_delete_had_started(path: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Default)]
+pub(super) struct ProcessedRemovals {
+    pub failures: Vec<(
+        PendingWorktreeRemoval,
+        crate::git::worktree::WorktreeRemovalFailure,
+    )>,
+    pub kept_for_a_project: Vec<PendingWorktreeRemoval>,
+}
+
 /// Pure orchestration for the drain: for each removal, attempt the directory
 /// remove; on success dequeue it; on failure keep it queued and collect it.
 /// Dependencies are injected so the "dequeue only on success" invariant — the
@@ -515,11 +565,9 @@ pub(super) fn process_removals(
     remove: impl Fn(&str) -> Result<(), crate::git::worktree::WorktreeRemovalFailure>,
     dequeue: impl Fn(&str) -> db::SqlResult<()>,
     is_claimed: impl Fn(&str) -> db::SqlResult<bool>,
-) -> Vec<(
-    PendingWorktreeRemoval,
-    crate::git::worktree::WorktreeRemovalFailure,
-)> {
-    let mut failures = Vec::new();
+    keep_if_a_project_uses: impl Fn(&str) -> Result<ProjectUse, String>,
+) -> ProcessedRemovals {
+    let mut processed = ProcessedRemovals::default();
     for removal in pending {
         match is_claimed(&removal.worktree_path) {
             Ok(true) => {
@@ -542,26 +590,43 @@ pub(super) fn process_removals(
                     );
                 }
             }
-            Ok(false) => match remove(&removal.worktree_path) {
-                Ok(()) => {
-                    if let Err(e) = dequeue(&removal.worktree_path) {
-                        tracing::error!(
-                            "removed worktree {} but failed to dequeue it: {}",
-                            removal.worktree_path,
-                            e
+            Ok(false) => {
+                let removed = match keep_if_a_project_uses(&removal.worktree_path) {
+                    Ok(ProjectUse::Kept) => {
+                        processed.kept_for_a_project.push(removal);
+                        continue;
+                    }
+                    Ok(ProjectUse::NotRestored(failure)) => Err(failure),
+                    Ok(ProjectUse::Unused) => remove(&removal.worktree_path),
+                    Err(e) => {
+                        tracing::warn!(
+                            "worktree cleanup for {}: {e}; leaving it queued for retry",
+                            removal.worktree_path
                         );
+                        continue;
+                    }
+                };
+                match removed {
+                    Ok(()) => {
+                        if let Err(e) = dequeue(&removal.worktree_path) {
+                            tracing::error!(
+                                "removed worktree {} but failed to dequeue it: {}",
+                                removal.worktree_path,
+                                e
+                            );
+                        }
+                    }
+                    Err(failure) => {
+                        tracing::warn!(
+                            "worktree removal for {} failed during {}, will retry: {}",
+                            removal.node_name,
+                            failure.operation,
+                            failure.detail
+                        );
+                        processed.failures.push((removal, failure));
                     }
                 }
-                Err(failure) => {
-                    tracing::warn!(
-                        "worktree removal for {} failed during {}, will retry: {}",
-                        removal.node_name,
-                        failure.operation,
-                        failure.detail
-                    );
-                    failures.push((removal, failure));
-                }
-            },
+            }
             Err(e) => {
                 // The guard query failed — fail closed (don't remove the
                 // directory) but DON'T drop the tombstone either, so the
@@ -585,7 +650,7 @@ pub(super) fn process_removals(
             }
         }
     }
-    failures
+    processed
 }
 
 /// The drain itself, with its clock and backoff schedule injected.
@@ -638,7 +703,7 @@ pub(super) fn drain_pending_removals_with(
         .iter()
         .map(|removal| (removal.worktree_path.clone(), removal.attempt_count))
         .collect();
-    let failures = process_removals(
+    let processed = process_removals(
         due,
         |path| {
             if recovery_due(attempts.get(path).copied().unwrap_or(0)) {
@@ -656,7 +721,23 @@ pub(super) fn drain_pending_removals_with(
         // no longer claimed and any *new* pending removal (e.g. a subsequent
         // close of the same node) flows through normally.
         db::warm_pool_claims_path,
+        keep_if_a_project_uses,
     );
 
-    record_blocked_cleanups(failures, now, backoff)
+    let mut reported = record_blocked_cleanups(processed.failures, now, backoff);
+    reported.extend(
+        processed
+            .kept_for_a_project
+            .into_iter()
+            .map(|removal| BlockedCleanup {
+                removal: removal.with_failure(
+                    crate::git::worktree::OP_USED_BY_PROJECT,
+                    "a project uses this folder",
+                    now,
+                    0,
+                ),
+                notify: true,
+            }),
+    );
+    reported
 }

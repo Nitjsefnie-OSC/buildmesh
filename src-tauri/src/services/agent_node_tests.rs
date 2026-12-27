@@ -103,7 +103,9 @@ fn drain_removes_real_worktree_and_dequeues_only_on_success() {
         // fixture doesn't touch `warm_worktrees`, so the guard is a
         // pure no-op. `_| Ok(false)` keeps the original behaviour intact.
         |_path| Ok(false),
-    );
+        |_path| Ok(ProjectUse::Unused),
+    )
+    .failures;
 
     assert!(
         !good.exists(),
@@ -162,7 +164,9 @@ fn process_removals_skips_claimed_path_and_dequeues() {
         },
         // Warm pool says `claimed` for the first path only.
         |path| Ok(path.ends_with("wt-claimed")),
-    );
+        |_path| Ok(ProjectUse::Unused),
+    )
+    .failures;
 
     assert_eq!(
             removed.into_inner(),
@@ -216,7 +220,9 @@ fn process_removals_fails_closed_when_is_claimed_errors() {
             Ok(())
         },
         |_path| Err(rusqlite::Error::QueryReturnedNoRows), // guard query failed
-    );
+        |_path| Ok(ProjectUse::Unused),
+    )
+    .failures;
 
     assert!(
         removed.borrow().is_empty(),
@@ -778,6 +784,7 @@ fn outcome_tag(outcome: &CleanupRetryOutcome) -> &'static str {
         CleanupRetryOutcome::StillBlocked(_) => "StillBlocked",
         CleanupRetryOutcome::Gone => "Gone",
         CleanupRetryOutcome::ClaimedByLiveSpawn => "ClaimedByLiveSpawn",
+        CleanupRetryOutcome::UsedByProject => "UsedByProject",
         CleanupRetryOutcome::QueueReadFailed => "QueueReadFailed",
     }
 }
@@ -1019,6 +1026,7 @@ fn retry_keeps_a_worktree_that_a_project_uses() {
         "{}",
         outcome_tag(&outcome)
     );
+    assert_eq!(outcome_tag(&outcome), "UsedByProject");
     assert_worktree_and_branch_are_kept(&root_repo, "wt-retried-project");
     assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
 }

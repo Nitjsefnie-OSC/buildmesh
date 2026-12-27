@@ -60,4 +60,21 @@ describe('blocked worktree cleanup alerts (#2139)', () => {
       kind: 'worktree-cleanup', path: PAYLOAD.worktree_path, nodeName: PAYLOAD.node_name,
     });
   });
+
+  it('says a worktree was kept for a project and offers nothing to resolve', () => {
+    reportBlockedWorktreeCleanup({ ...PAYLOAD, operation: 'used-by-project' });
+
+    const { toasts, notifications } = useToastStore.getState();
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].severity).toBe('info');
+    expect(toasts[0].message).toBe(
+      'Kept the worktree for agent-node (C:/repo/.claude/worktrees/agent-node): a project uses this folder.',
+    );
+    expect(notifications[0].action).toBeUndefined();
+  });
+
+  it('names the step of a kept folder that could not be put back', () => {
+    expect(blockedCleanupToastMessage({ ...PAYLOAD, operation: 'keep-worktree-for-project' }))
+      .toContain('Keeping the folder for the project that uses it failed');
+  });
 });

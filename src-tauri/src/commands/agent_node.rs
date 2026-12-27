@@ -10,19 +10,6 @@ use serde::Serialize;
 use tauri::command;
 use ts_rs::TS;
 
-/// Payload of the `worktree-cleanup-failed` Tauri event. Emitted by
-/// [`crate::services::agent_node::process_pending_removals`] when a
-/// background-drained worktree delete (issue #613 deferred removal) fails and
-/// the blocker is new information — the row stays in `pending_worktree_removals`
-/// and the UI opens a dialog offering Copy path / Copy diagnostics / Retry /
-/// Keep worktree (issue #2139).
-///
-/// Carries everything the user needs to act: the node's identity, the full
-/// worktree path, which removal step failed and why (the OS error), how many
-/// attempts have been made, when the last one ran, and when the next automatic
-/// retry may run. The pre-#2139 payload carried only the error string, which is
-/// why the toast could hide both the path and the reason.
-///
 /// Generated to `src/types/generated/WorktreeCleanupFailedPayload.ts`; the
 /// TS half is imported by `src/App.tsx`.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -31,13 +18,9 @@ pub struct WorktreeCleanupFailedPayload {
     pub node_name: String,
     pub worktree_path: String,
     pub error: String,
-    /// Stable identifier of the removal step that failed (`git::worktree`
-    /// operation vocabulary), e.g. `rename-worktree-to-staging`.
     pub operation: String,
-    /// Failed attempts so far, including this one.
     #[ts(as = "i32")]
     pub attempt_count: i64,
-    /// Epoch milliseconds of the attempt that just failed.
     #[ts(as = "i32")]
     pub last_attempt_at: i64,
     /// Epoch milliseconds before which the drain will not retry (the backoff).
@@ -392,8 +375,7 @@ pub enum WorktreeCleanupRetry {
     /// The warm pool has adopted the path for a live spawn, so it was left
     /// alone and the tombstone was dequeued.
     Claimed,
-    /// The queue row or the claim guard could not be read. Nothing was
-    /// attempted; the row is untouched.
+    UsedByProject,
     QueueReadFailed,
 }
 
@@ -426,6 +408,9 @@ pub async fn retry_worktree_cleanup(
                 }
                 services::agent_node::CleanupRetryOutcome::ClaimedByLiveSpawn => {
                     (WorktreeCleanupRetry::Claimed, None)
+                }
+                services::agent_node::CleanupRetryOutcome::UsedByProject => {
+                    (WorktreeCleanupRetry::UsedByProject, None)
                 }
                 services::agent_node::CleanupRetryOutcome::QueueReadFailed => {
                     (WorktreeCleanupRetry::QueueReadFailed, None)
