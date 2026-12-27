@@ -1796,7 +1796,8 @@ saved into the newly selected one.
   repository, selects the merged/orphaned/clean ones for you, and prunes
   remote-tracking references. The main checkout cannot be selected, nor can
   a worktree that an agent, the pre-spawn pool or a project uses, even when
-  the project is only a folder inside that worktree. A worktree that
+  the project is only a folder inside that worktree. A project that reaches
+  the folder through another mount is not recognised. A worktree that
   you can select and that holds
   uncommitted changes is labelled **uncommitted changes**. A worktree whose
   branch is gone, or that cannot be read, has no label. The label is read when
