@@ -2113,3 +2113,281 @@ async fn locked_prune_remote_tracking_serializes_via_per_mesh_sync_lock_gh709() 
         elapsed,
     );
 }
+
+fn linked_worktree_at(repo: &git2::Repository, name: &str, folder: &Path) {
+    branch_from_head(repo, name);
+    let reference = repo.find_reference(&format!("refs/heads/{name}")).unwrap();
+    repo.worktree(
+        name,
+        folder,
+        Some(git2::WorktreeAddOptions::new().reference(Some(&reference))),
+    )
+    .unwrap();
+}
+
+fn linked_worktree(repo: &git2::Repository, name: &str) -> TempDir {
+    let folder = TempDir::new();
+    linked_worktree_at(repo, name, folder.path());
+    folder
+}
+
+fn assert_delete_is_refused(worktree: &TempDir, project: &str, requested: &str) {
+    db::create_mesh(project, project).unwrap();
+
+    let answer = remove_worktrees(&[requested.to_string()]);
+
+    assert!(
+        worktree.path().join("file.txt").exists(),
+        "deleting {requested} took the project {project}: {answer:?}"
+    );
+    assert!(
+        matches!(&answer, Err(error) if error.contains("used by a project") && error.contains(requested)),
+        "deleting {requested} with the project {project}: {answer:?}"
+    );
+}
+
+#[test]
+fn a_worktree_that_is_or_contains_a_project_folder_is_not_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    db::create_mesh("opened", &main.path_str()).unwrap();
+
+    for (name, project_suffix, requested_suffix) in [
+        ("same-spelling", "", ""),
+        ("separator-in-the-request", "", "/"),
+        ("separator-in-the-project", "/", ""),
+        ("project-in-a-subfolder", "/packages/app", ""),
+    ] {
+        let worktree = linked_worktree(&repo, name);
+        fs::create_dir_all(worktree.path().join("packages/app")).unwrap();
+        let path = worktree.path_str();
+        assert_delete_is_refused(
+            &worktree,
+            &format!("{path}{project_suffix}"),
+            &format!("{path}{requested_suffix}"),
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_folder_spelled_through_a_symlink_is_not_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let links = tempfile::tempdir().unwrap();
+
+    for (name, link_in_project, project_suffix) in [
+        ("link-in-the-request", false, ""),
+        ("link-in-the-project", true, ""),
+        ("link-to-the-parent-of-the-project", true, "/packages/app"),
+    ] {
+        let worktree = linked_worktree(&repo, name);
+        fs::create_dir_all(worktree.path().join("packages/app")).unwrap();
+        let path = worktree.path_str();
+        let link = links.path().join(name);
+        std::os::unix::fs::symlink(worktree.path(), &link).unwrap();
+        let link = link.to_string_lossy().to_string();
+        let (project, requested) = if link_in_project {
+            (link, path)
+        } else {
+            (path, link)
+        };
+        assert_delete_is_refused(&worktree, &format!("{project}{project_suffix}"), &requested);
+    }
+}
+
+#[test]
+fn a_project_folder_is_refused_under_the_other_wsl_share_name() {
+    let _db = crate::db::test_support::isolated();
+    db::create_mesh("project", "//wsl$/Debian/home/u/repo").unwrap();
+
+    for requested in [
+        "//wsl.localhost/Debian/home/u/repo",
+        "//wsl.localhost/Debian/home/u",
+        #[cfg(windows)]
+        r"\\?\UNC\wsl.localhost\Debian\home\u\repo",
+    ] {
+        let answer = remove_worktrees(&[requested.to_string()]);
+        assert!(
+            matches!(&answer, Err(error) if error.contains("used by a project")),
+            "{requested}: {answer:?}"
+        );
+    }
+}
+
+#[test]
+fn a_refused_delete_keeps_the_edited_and_ignored_files_of_a_project_with_an_archived_agent() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let folder = linked_worktree(&repo, "project-branch");
+    let path = folder.path_str();
+    let mesh = db::create_mesh("project", &path).unwrap();
+    let node = db::create_agent_node(db::NewAgentNode {
+        mesh_id: mesh.id,
+        name: "archived",
+        path: &path,
+        branch: "project-branch",
+        env: crate::models::EnvType::Windows,
+        provider: "anthropic",
+        worktree_name: None,
+        source_issue: None,
+        source_pr: None,
+        source_pr_pinned_sha: None,
+        use_worktree: false,
+        head_repo_owner: None,
+        head_repo_clone_url: None,
+        worktree_path: None,
+        spawn_configuration: None,
+    })
+    .unwrap();
+    db::archive_agent_node(node.id).unwrap();
+    let project_repo = git2::Repository::open(folder.path()).unwrap();
+    commit_file(&project_repo, ".gitignore", "local.env\n");
+    commit_file(&project_repo, "committed.txt", "committed\n");
+    fs::write(folder.path().join("committed.txt"), "edited\n").unwrap();
+    fs::write(folder.path().join("local.env"), "ignored\n").unwrap();
+
+    let answer = remove_worktrees(std::slice::from_ref(&path));
+
+    let contents = |name: &str| fs::read_to_string(folder.path().join(name)).ok();
+    assert_eq!(
+        contents("committed.txt").as_deref(),
+        Some("edited\n"),
+        "{answer:?}"
+    );
+    assert_eq!(contents("local.env").as_deref(), Some("ignored\n"));
+    assert!(!Path::new(&format!("{path}.removing")).exists());
+    assert!(answer.unwrap_err().contains(&path));
+    assert!(get_git_prune_info_blocking(mesh.id).is_ok());
+}
+
+#[test]
+fn a_request_that_includes_project_folders_deletes_nothing_and_names_each_of_them() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let deletable = linked_worktree(&repo, "deletable");
+    let first = linked_worktree(&repo, "first-project");
+    let second = linked_worktree(&repo, "second-project");
+    db::create_mesh("first", &first.path_str()).unwrap();
+    db::create_mesh("second", &second.path_str()).unwrap();
+
+    let answer = remove_worktrees(&[deletable.path_str(), first.path_str(), second.path_str()]);
+
+    for worktree in [&deletable, &first, &second] {
+        assert!(
+            worktree.path().exists(),
+            "{} is gone: {answer:?}",
+            worktree.path_str()
+        );
+    }
+    let blocked = format!(": {}, {}", first.path_str(), second.path_str());
+    let error = answer.unwrap_err();
+    assert!(error.ends_with(&blocked), "{error}");
+}
+
+#[test]
+fn nothing_is_deleted_when_the_projects_cannot_be_read() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let worktree = linked_worktree(&repo, "other-branch");
+    db::create_mesh("project", &main.path_str()).unwrap();
+    db::write_conn()
+        .execute("UPDATE meshes SET path = x'00'", [])
+        .unwrap();
+
+    let answer = remove_worktrees(&[worktree.path_str()]);
+
+    assert!(worktree.path().exists(), "{answer:?}");
+    assert!(answer.is_err());
+}
+
+#[test]
+fn a_worktree_that_contains_no_project_folder_is_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let container = main.path().join(".worktrees");
+    fs::create_dir(&container).unwrap();
+    let project = container.join("feature-2");
+    let sibling = container.join("feature");
+    linked_worktree_at(&repo, "feature-2", &project);
+    linked_worktree_at(&repo, "feature", &sibling);
+    for folder in [main.path(), &project, &container.join("gone")] {
+        let path = folder.to_string_lossy();
+        db::create_mesh(&path, &path).unwrap();
+    }
+
+    remove_worktrees(&[sibling.to_string_lossy().to_string()]).unwrap();
+
+    assert!(!sibling.exists());
+    assert!(project.join("file.txt").exists());
+}
+
+fn assert_listed_once(project: &str, folder: &Path, branch: &str) {
+    let mesh = db::create_mesh(project, project).unwrap();
+    let info = get_git_prune_info_blocking(mesh.id).unwrap().remove(0);
+    let folder = fs::canonicalize(folder).unwrap();
+    let rows: Vec<&str> = info
+        .worktrees
+        .iter()
+        .map(|worktree| worktree.path.as_str())
+        .filter(|path| fs::canonicalize(path).unwrap() == folder)
+        .collect();
+
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        find_branch(&info, branch)
+            .checked_out_in_worktree
+            .as_deref(),
+        Some(rows[0])
+    );
+    assert_eq!(info.worktrees.len(), 2, "the other worktree stays listed");
+}
+
+#[test]
+fn a_project_opened_from_a_linked_worktree_lists_it_once() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let _other = linked_worktree(&repo, "other-branch");
+    let folder = linked_worktree(&repo, "project-branch");
+    let inner = folder.path().join("packages/app");
+    fs::create_dir_all(&inner).unwrap();
+
+    assert_listed_once(&folder.path_str(), folder.path(), "project-branch");
+    assert_listed_once(&inner.to_string_lossy(), folder.path(), "project-branch");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_folder_that_git_records_through_a_symlink_too_is_listed_once() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let _other = linked_worktree(&repo, "other-branch");
+    let folder = linked_worktree(&repo, "project-branch");
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("project");
+    std::os::unix::fs::symlink(folder.path(), &link).unwrap();
+
+    assert_listed_once(&link.to_string_lossy(), folder.path(), "project-branch");
+
+    let recorded = repo.path().join("worktrees/project-branch");
+    let again = repo.path().join("worktrees/again");
+    fs::create_dir(&again).unwrap();
+    for name in ["HEAD", "commondir"] {
+        fs::copy(recorded.join(name), again.join(name)).unwrap();
+    }
+    fs::write(
+        again.join("gitdir"),
+        format!("{}\n", link.join(".git").display()),
+    )
+    .unwrap();
+
+    assert_listed_once(&folder.path_str(), folder.path(), "project-branch");
+}
