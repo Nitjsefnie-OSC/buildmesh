@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export type Theme = 'dark' | 'light';
-export type Replies = Record<string, { json: unknown } | 'unanswered'>;
+export type Replies = Record<string, { status?: number; json: unknown } | 'unanswered'>;
 
 export const wire = (name: string) => JSON.parse(readFileSync(
   new URL(`../../../android/app/src/test/resources/mobile-wire/${name}.json`, import.meta.url), 'utf8',
@@ -80,6 +80,12 @@ export async function openNewNodeSheet(page: Page) {
   const sheet = page.getByRole('dialog', { name: 'New Agent Node' });
   await expect(sheet.getByTestId('provider-terminal')).toBeVisible();
   return sheet;
+}
+
+export async function openStartReview(page: Page) {
+  await page.getByTestId(`node-${readyNode.id}`).click();
+  await page.getByRole('button', { name: 'Start review…' }).click();
+  return page.getByRole('dialog', { name: 'Start review' });
 }
 
 export async function settled(target: Locator) {

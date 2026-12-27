@@ -296,6 +296,12 @@ silently. Submitted fields are frozen while the request is in flight, so the val
 screen always match the ones GitHub received. `Sheet` also carries `role="dialog"`,
 `aria-modal`, and focus containment.
 
+On opening, `Sheet` focuses its first field, else the first enabled button of its
+`.sheet-actions` row, which is Cancel, else its first control. Cancel comes before the
+launch rows so that an Enter key still held down does not start an agent. The sheet stays
+scrolled to its top when Cancel takes the focus, and its scroll padding keeps a focused
+control above the sticky row.
+
 ### A sheet names itself
 
 `Sheet` takes a `label` and renders it as the dialog's accessible name. A sheet that

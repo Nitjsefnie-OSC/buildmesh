@@ -214,12 +214,11 @@ export default function CreatePrSheet({
           {error}
         </div>
       )}
-      <div style={{ display: "flex", gap: 8 }}>
+      <div className="sheet-actions">
         <button
           onClick={requestClose}
           disabled={submitting}
           className="btn-ghost"
-          style={{ flex: 1 }}
         >
           Cancel
         </button>
@@ -228,7 +227,6 @@ export default function CreatePrSheet({
           disabled={submitting || !title.trim()}
           data-testid="pr-submit"
           className="btn-primary"
-          style={{ flex: 1 }}
         >
           {submitting ? "Creating…" : "Create PR"}
         </button>

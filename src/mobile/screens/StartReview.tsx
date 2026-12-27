@@ -90,32 +90,36 @@ export function StartReview({ nodeId, onAuthFailed, onBusyChange }: { nodeId: nu
     <button className="btn-ghost" onClick={() => { setNotice(''); setReviewer(''); setOpen(true); }}>Start review…</button>
     {notice && <p role="status">{notice}</p>}
     {open && <Sheet label="Start review" onClose={() => setOpen(false)} dismissible={!busy}>
-      <h2>Start review</h2>
-      {options === null && !error && <p role="status">Loading review choices…</p>}
-      {options?.length === 0 && <p>Update the desktop to start reviews from this phone.</p>}
-      {!!options?.length && <>
-        <label>Review Circuit<select className="field" value={choice} disabled={busy} onChange={(e) => setChoice(e.target.value)}>
-          {options.map((option) => <option key={option.circuit_id ?? 'preset'} value={option.circuit_id ?? ''}>{option.name}</option>)}
-        </select></label>
-        {choice === '' && <>
-          <label>Reviewer launch configuration<select className="field" value={reviewer} disabled={busy || providers === null} onChange={(e) => setReviewer(e.target.value)}>
-            <option value="">Default (desktop reviewer settings or this agent)</option>
-            {reviewer && !selectedReviewer && <option value={reviewer} disabled>Previous reviewer unavailable</option>}
-            {launchGroups(reviewerChoices).map(({ id, label, choices: rows }) => <optgroup key={id} label={label}>
-              {rows.map((row) => <option key={row.id} value={row.id} disabled={!!row.unavailableReason}>
-                {row.label}{row.unavailableReason ? ` — ${row.unavailableReason}` : ''}{row.limitedLiveStatus ? ' — Limited live status' : ''}
-              </option>)}
-            </optgroup>)}
+      <div className="sheet-form">
+        <h2>Start review</h2>
+        {options === null && !error && <p role="status">Loading review choices…</p>}
+        {options?.length === 0 && <p>Update the desktop to start reviews from this phone.</p>}
+        {!!options?.length && <>
+          <label>Review Circuit<select className="field" value={choice} disabled={busy} onChange={(e) => setChoice(e.target.value)}>
+            {options.map((option) => <option key={option.circuit_id ?? 'preset'} value={option.circuit_id ?? ''}>{option.name}</option>)}
           </select></label>
-          {providers === null && !providerError && <p role="status">Loading launch configurations…</p>}
-          {providerError && <p role="alert" className="inline-error">{providerError} <button className="btn-ghost" disabled={busy} onClick={() => setMenuRetry((value) => value + 1)}>Retry launch configurations</button></p>}
-          <label>Review rounds<input className="field" type="number" min={1} max={10} value={rounds} disabled={busy} onChange={(e) => setRounds(Number(e.target.value))} /></label>
+          {choice === '' && <>
+            <label>Reviewer launch configuration<select className="field" value={reviewer} disabled={busy || providers === null} onChange={(e) => setReviewer(e.target.value)}>
+              <option value="">Default (desktop reviewer settings or this agent)</option>
+              {reviewer && !selectedReviewer && <option value={reviewer} disabled>Previous reviewer unavailable</option>}
+              {launchGroups(reviewerChoices).map(({ id, label, choices: rows }) => <optgroup key={id} label={label}>
+                {rows.map((row) => <option key={row.id} value={row.id} disabled={!!row.unavailableReason}>
+                  {row.label}{row.unavailableReason ? ` — ${row.unavailableReason}` : ''}{row.limitedLiveStatus ? ' — Limited live status' : ''}
+                </option>)}
+              </optgroup>)}
+            </select></label>
+            {providers === null && !providerError && <p role="status">Loading launch configurations…</p>}
+            {providerError && <p role="alert" className="inline-error">{providerError} <button className="btn-ghost" disabled={busy} onClick={() => setMenuRetry((value) => value + 1)}>Retry launch configurations</button></p>}
+            <label>Review rounds<input className="field" type="number" min={1} max={10} value={rounds} disabled={busy} onChange={(e) => setRounds(Number(e.target.value))} /></label>
+          </>}
+          <p className="field-hint">The agent must be running. Saved Circuits keep their configured rounds and reviewer. Default uses your desktop reviewer settings or this agent's provider.</p>
         </>}
-        <p className="field-hint">The agent must be running. Saved Circuits keep their configured rounds and reviewer. Default uses your desktop reviewer settings or this agent's provider.</p>
-      </>}
-      {error && <p role="alert" className="inline-error">{error}</p>}
-      <button className="btn-primary" disabled={busy || !options?.some((o) => String(o.circuit_id ?? '') === choice) || (choice === '' && (!reviewerAvailable || !Number.isInteger(rounds) || rounds < 1 || rounds > 10))} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>
-      <button className="btn-ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        {error && <p role="alert" className="inline-error">{error}</p>}
+      </div>
+      <div className="sheet-actions">
+        <button className="btn-ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        <button className="btn-primary" disabled={busy || !options?.some((o) => String(o.circuit_id ?? '') === choice) || (choice === '' && (!reviewerAvailable || !Number.isInteger(rounds) || rounds < 1 || rounds > 10))} onClick={() => void start()}>{busy ? 'Starting…' : 'Start review'}</button>
+      </div>
     </Sheet>}
   </>;
 }

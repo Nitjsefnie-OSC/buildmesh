@@ -732,6 +732,37 @@ button {
   overflow-y: auto;
   animation: sheet-up 0.2s ease;
 }
+.sheet:has(> .sheet-actions) {
+  padding-bottom: 0;
+  scroll-padding-bottom: calc(56px + 3em + var(--safe-bottom));
+}
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sheet-form > :is(h2, p) {
+  margin: 0;
+}
+.sheet-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sheet-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 -20px;
+  padding: 12px 20px calc(20px + var(--safe-bottom));
+  background: var(--surface);
+}
+.sheet-actions > button {
+  overflow-wrap: anywhere;
+}
 
 @keyframes sheet-up {
   from {
@@ -1281,9 +1312,6 @@ button {
   font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1));
   color: var(--text-dim);
   overflow-wrap: anywhere;
-}
-.prompt-picker-actions {
-  margin-top: 12px;
 }
 .capture-form label,
 .capture-form select {

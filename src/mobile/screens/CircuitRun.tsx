@@ -295,7 +295,7 @@ export function NodeCircuitRunPanel({
             </label>
           )}
           {error && <p role="alert" className="inline-error">{error}</p>}
-          <div className="action-grid">
+          <div className="sheet-actions">
             <button className="btn-ghost" disabled={busy} onClick={() => setDecision(null)}>Back</button>
             <button
               className="btn-primary"

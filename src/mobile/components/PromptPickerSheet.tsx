@@ -102,7 +102,7 @@ export function PromptPickerSheet({
       {saved !== null && builtIns.length === 0 && savedMatches.length === 0 && (
         <p className="field-hint">No prompts match.</p>
       )}
-      <div className="settings-actions prompt-picker-actions">
+      <div className="sheet-actions">
         <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
       </div>
     </Sheet>

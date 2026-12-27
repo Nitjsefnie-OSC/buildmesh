@@ -2,20 +2,180 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { LaunchTarget } from '../../src/types/generated/LaunchTarget';
 import type { SpawnConfiguration } from '../../src/types/generated/SpawnConfiguration';
 import {
-  mesh, openNewNodeSheet, openPhone, settled, type Replies,
+  mesh, openCreatePr, openNewNodeSheet, openPhone, openStartReview, readyNode, settled, wire,
+  type Replies,
 } from './utils/phone';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+const SHORT = { width: 360, height: 480 };
+const RING = 4;
+
+const providers = wire('providers');
+const saved = providers.find((row: { configuration?: object }) => row.configuration);
+const manyConfigurations = Array.from({ length: 20 }, (_, index) => ({
+  ...saved, id: `launch/${index}`, configuration: { ...saved.configuration, id: `launch/${index}`, name: `Saved agent ${index + 1}` },
+}));
+const [pull] = wire('pulls_feed').items;
+const mergeable = { ...pull, head_ref: wire('git_branch').branch, mergeable: true, mergeable_state: 'clean' };
+const step = { node_id: 'verdict', role: 'Review', attempt: 2, status: 'unverified' };
+const circuitRun = {
+  node_id: readyNode.id, run_id: 7, blueprint_name: 'Review Blueprint', state: 'running', revision: 12, step,
+  review: { round: 2, max_rounds: 3, verdict: null, summary: null },
+  needs_you: [
+    { kind: 'unverified', actions: ['completed', 'recheck'] },
+    { kind: 'approval', actions: [] },
+  ].map(need => ({
+    ...need, step, detail: null, starts_next_review: false, ends_review: false, review_again: false, agent_node_id: null,
+  })),
+};
+const reviews = {
+  [`/api/nodes/${readyNode.id}/reviews`]: {
+    json: [{ circuit_id: null, name: 'Built-in Review Blueprint' }, { circuit_id: 9, name: 'Team review' }],
+  },
+};
 
 const edges = (target: Locator) => target.evaluate(element => {
   const { left, right, top, bottom } = element.getBoundingClientRect();
   return { left, right, top, bottom };
 });
 
+function gapsBetween(boxes: { top: number; bottom: number }[]) {
+  return boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
+}
+
 const openMenu = async (page: Page) => {
   await page.getByTestId(`mesh-spawn-${mesh.id}-menu`).click();
   return page.getByRole('dialog', { name: 'Choose a launch configuration' });
 };
+
+const openCircuitDecision = (button: string | RegExp) => async (page: Page) => {
+  await page.getByTestId(`node-${readyNode.id}`).click();
+  await page.getByTestId('circuit-run-panel').getByRole('button', { name: button }).click();
+  return page.getByRole('dialog');
+};
+
+const byName = (role: 'button' | 'textbox' | 'searchbox', name: string) => (sheet: Locator) => sheet.getByRole(role, { name });
+const longMenu: Replies = { '/api/providers': { json: [...providers, ...manyConfigurations] } };
+
+const sheets: {
+  name: string; replies?: Replies; cancel?: string; open: (page: Page) => Promise<Locator>; focused: (sheet: Locator) => Locator;
+}[] = [
+  { name: 'New Agent Node', replies: longMenu, open: openNewNodeSheet, focused: byName('button', 'Cancel') },
+  { name: 'the launch menu', replies: longMenu, open: openMenu, focused: byName('button', 'Cancel') },
+  { name: 'Start review', replies: reviews, open: openStartReview, focused: byName('button', 'Cancel') },
+  { name: 'Create Pull Request', open: openCreatePr, focused: byName('textbox', 'Base Ref') },
+  {
+    name: 'Saved prompts',
+    replies: { '/api/prompts': { json: wire('saved_prompts') } },
+    open: async page => {
+      await page.getByRole('button', { name: 'Capture', exact: true }).click();
+      await page.getByRole('button', { name: /prompt/i }).first().click();
+      const sheet = page.getByRole('dialog', { name: 'Saved prompts' });
+      await expect(sheet.getByTestId('prompt-item-prompt-review')).toBeVisible();
+      return sheet;
+    },
+    focused: byName('searchbox', 'Search prompts'),
+  },
+  {
+    name: 'Confirm squash merge',
+    replies: { [`/api/meshes/${mesh.id}/pulls`]: { json: { ...wire('pulls_feed'), items: [mergeable] } } },
+    open: async page => {
+      await page.getByTestId(`node-${readyNode.id}`).click();
+      await page.getByRole('button', { name: 'Squash and merge' }).click();
+      return page.getByRole('dialog', { name: 'Confirm squash merge' });
+    },
+    focused: byName('button', 'Cancel'),
+  },
+  {
+    name: 'a Circuit Run approval', cancel: 'Back', replies: { '/api/circuit-runs': { json: [circuitRun] } },
+    open: openCircuitDecision('Approve…'), focused: byName('button', 'Back'),
+  },
+  {
+    name: 'a Circuit Run statement', cancel: 'Back', replies: { '/api/circuit-runs': { json: [circuitRun] } },
+    open: openCircuitDecision(/completed|done/i), focused: sheet => sheet.getByRole('textbox'),
+  },
+];
+
+for (const { name, replies, cancel = 'Cancel', open, focused } of sheets) {
+  test(`${name} ends in an action row that starts with ${cancel}`, async ({ page }) => {
+    await openPhone(page, { theme: 'dark', textScalePercent: 150, replies });
+    const sheet = await open(page);
+    await settled(sheet);
+    await expect(focused(sheet), 'the control that has the focus when the sheet opens').toBeFocused();
+    expect(await sheet.evaluate(element => element.scrollTop), 'the sheet should open at its top').toBe(0);
+
+    for (const size of [{ width: 390, height: 844 }, SHORT]) {
+      await page.setViewportSize(size);
+      await settled(sheet);
+      const controls = await sheet.evaluate(element => {
+        const panel = element.getBoundingClientRect();
+        return [...element.querySelectorAll<HTMLElement>('button, input, select, textarea')]
+          .map(control => ({ label: control.textContent, box: control.getBoundingClientRect() }))
+          .map(({ label, box }) => ({ label, left: box.left, right: panel.right - box.right, width: box.width, fromBottom: panel.bottom - box.bottom }));
+      });
+      const row = controls.filter(control => Math.abs(control.fromBottom - controls.at(-1)!.fromBottom) < 1);
+      expect(row[0], `the first control of the last row at ${size.height}px`)
+        .toEqual({ label: cancel, left: 20, right: expect.any(Number), width: row.at(-1)!.width, fromBottom: 20 });
+      expect(row.at(-1)!.right, 'the row should fill the sheet').toBe(20);
+      if (row.length > 1) expect(row[1].left - row[0].left - row[0].width).toBe(8);
+      await expect(byName('button', cancel)(sheet)).toBeInViewport({ ratio: 1 });
+    }
+
+    const [first] = await sheet.locator('button:enabled, input:enabled, select:enabled, textarea:enabled').all();
+    await first.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(sheet.locator(':focus'), 'Shift+Tab should stay in the sheet').toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+  });
+}
+
+test('the action row never covers the focused row of a long list', async ({ page }) => {
+  await page.setViewportSize(SHORT);
+  await openPhone(page, { theme: 'dark', textScalePercent: 150, replies: longMenu });
+  const sheet = await openNewNodeSheet(page);
+  await settled(sheet);
+  const cancel = sheet.getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  while (!await cancel.evaluate(element => element === document.activeElement)) {
+    const control = sheet.locator(':focus');
+    const { top, bottom } = await edges(control);
+    expect(top, 'the focused row should be on screen').toBeGreaterThanOrEqual(0);
+    expect(bottom + RING, 'the focused row should end above the action row').toBeLessThanOrEqual((await edges(cancel)).top);
+    await page.keyboard.press('Tab');
+  }
+});
+
+const reviewStates: { name: string; replies: Replies; act?: (sheet: Locator) => Promise<unknown>; shows: string }[] = [
+  { name: 'the choices load', replies: { [`/api/nodes/${readyNode.id}/reviews`]: 'unanswered' }, shows: 'Loading review choices…' },
+  { name: 'the launch configurations load', replies: { ...reviews, '/api/providers': 'unanswered' }, shows: 'Loading launch configurations…' },
+  { name: 'the launch configurations failed', replies: { ...reviews, '/api/providers': { status: 500, json: { error: 'busy' } } }, shows: 'Retry launch configurations' },
+  { name: 'the built-in review is chosen', replies: reviews, shows: 'Review rounds' },
+  { name: 'a saved Circuit is chosen', replies: reviews, act: sheet => sheet.getByLabel('Review Circuit').selectOption('9'), shows: 'The agent must be running.' },
+];
+for (const { name, replies, act, shows } of reviewStates) {
+  test(`the parts of Start review are spaced equally while ${name}`, async ({ page }) => {
+    await openPhone(page, { theme: 'dark', textScalePercent: 150, replies });
+    const sheet = await openStartReview(page);
+    await act?.(sheet);
+    await expect(sheet.getByText(shows)).toBeVisible();
+    await settled(sheet);
+    const parts = await Promise.all((await sheet.locator('h2, label, p').all()).map(edges));
+    expect(gapsBetween(parts)).toEqual(parts.slice(1).map(() => 12));
+    const labels = await sheet.locator('label').evaluateAll(all => all.map(label => {
+      const text = document.createRange();
+      text.selectNodeContents(label.firstChild!);
+      return Math.round(label.lastElementChild!.getBoundingClientRect().top - text.getBoundingClientRect().bottom);
+    }));
+    expect(labels, 'the gap between a label and its control').toEqual(labels.map(() => 6));
+    const buttons = await Promise.all(['Cancel', 'Start review'].map(button => edges(byName('button', button)(sheet))));
+    expect(buttons[1].left - buttons[0].right, 'the gap between the two buttons').toBe(8);
+  });
+}
 
 const target = {
   id: 'claude', harness_id: 'claude', harness_name: 'Claude Code', provider_name: 'Anthropic',
