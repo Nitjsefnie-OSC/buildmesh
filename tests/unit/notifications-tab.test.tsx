@@ -16,6 +16,7 @@ import { useMeshStore } from '../../src/stores/meshStore';
 import type { PendingWorktreeRemoval } from '../../src/types/generated/PendingWorktreeRemoval';
 import type { Mesh } from '../../src/types/generated/Mesh';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 beforeAll(preloadProbeTabs, 60000);
 const entry: PendingWorktreeRemoval = {
@@ -44,6 +45,7 @@ it('opens the Host Probe from the bell and only shows recovery after explicit Re
   expect(screen.queryByRole('dialog')).toBeNull();
   const bell = screen.getByRole('button', { name: 'Open Notifications' });
   expect(bell.title).toContain('1 needs attention');
+  expectSurfaceHover(bell);
   fireEvent.click(bell);
   expect(await screen.findByTestId('notifications-tab')).toBeTruthy();
   expect(screen.getByText('Host-wide')).toBeTruthy();

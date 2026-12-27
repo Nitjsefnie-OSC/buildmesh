@@ -8,6 +8,7 @@ import {
   RemoteAccessModal,
   buildRemoteAccessUrl,
 } from '../../src/components/RemoteAccess/RemoteAccessModal';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 // The QR library touches a <canvas> jsdom can't render; we only care about the
 // URL it's handed, so capture the argument instead of producing a real image.
@@ -431,6 +432,8 @@ describe('RemoteAccessModal', () => {
     expect(connectTab.getAttribute('aria-selected')).toBe('true');
     expect(installAndroidTab.getAttribute('aria-selected')).toBe('false');
     expect(installIosTab.getAttribute('aria-selected')).toBe('false');
+    expectSurfaceHover(installAndroidTab);
+    expectSurfaceHover(installIosTab);
 
     await waitFor(() => expect(screen.getByTestId('remote-access-connect-qr')).toBeTruthy());
     expect(screen.queryByTestId('remote-access-install-android-qr')).toBeNull();

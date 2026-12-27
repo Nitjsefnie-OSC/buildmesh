@@ -48,6 +48,7 @@ import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import type { SpawnOption } from '../../src/lib/groups';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
+import { classesOf, expectSurfaceHover, hoverFills, SURFACE_HOVER } from './helpers/hoverStates';
 
 const OPEN_PR: OpenPr = {
   number: 123,
@@ -206,6 +207,21 @@ describe('PrPill merge menu', () => {
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
+  });
+
+  it('fills every quiet row on hover', () => {
+    renderPill();
+    openPillMenu();
+    const rows = screen.getAllByRole('menuitem');
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expectSurfaceHover(row);
+      expect(classesOf(row)).toContain('hover:text-accent-cyan-strong');
+    }
+    fireEvent.click(screen.getByText(/Merge \(squash/));
+    const cancel = screen.getByLabelText(`Cancel merge of pull request #${OPEN_PR.number}`);
+    expect(hoverFills(cancel)).toEqual([SURFACE_HOVER]);
+    expect(classesOf(cancel)).toContain('hover:text-text-secondary');
   });
 
   it('cancel backs out of the confirm without merging', () => {

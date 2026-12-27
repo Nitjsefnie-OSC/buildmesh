@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { invoke } from '@tauri-apps/api/core';
 import { AppSettingsModal } from '../../src/components/AppSettings/AppSettingsModal';
 import type { DeviceSession } from '../../src/types/generated/DeviceSession';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 /**
  * Route invoke() by command name. Only the device commands matter here;
@@ -159,6 +160,7 @@ describe('Authorized Devices settings section', () => {
 
     await screen.findByText('Safari on iPhone');
     await user.click(screen.getByRole('button', { name: /^revoke$/i }));
+    expectSurfaceHover(screen.getByRole('button', { name: /cancel/i }));
     await user.click(screen.getByRole('button', { name: /cancel/i }));
 
     expect(calls['revoke_device_session']).toBeUndefined();

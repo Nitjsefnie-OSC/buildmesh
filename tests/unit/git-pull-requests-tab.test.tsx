@@ -36,6 +36,7 @@ import type { GitHubPullRequest } from '../../src/types/generated/GitHubPullRequ
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 import { pullRequestFeed as feed } from './helpers/pullRequestFeed';
 import type { Mesh } from '../../src/types/generated/Mesh';
+import { classesOf } from './helpers/hoverStates';
 
 // `@tauri-apps/plugin-opener`'s `openUrl` shells out to the OS to open an
 // external URL. Tauri 2's WebView silently drops `target="_blank"` without
@@ -489,6 +490,16 @@ describe('GitPullRequestsTab', () => {
     await waitFor(() => {
       expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === 'get_repo_pulls').length).toBeGreaterThan(1);
     });
+  });
+
+  it('draws the row actions in the colour steps that stay readable on a hovered row', async () => {
+    mockBackend();
+    render(<GitPullRequestsTab />);
+    const merge = await screen.findByRole('button', { name: 'Merge pull request #201' }, { timeout: MERGE_BTN_FIND_TIMEOUT_MS });
+    expect(classesOf(merge)).toContain('text-accent-cyan-strong');
+    expect(classesOf(screen.getByRole('button', { name: 'Choose merge strategy for pull request #201' })))
+      .toEqual(expect.arrayContaining(['text-accent-cyan-strong/80', 'hover:text-accent-cyan-strong']));
+    expect(classesOf(screen.getByRole('button', { name: 'View changes in PR #201' }))).toContain('hover:text-accent-cyan-strong');
   });
 
   // ----- Merge strategy picker -------------------------------------------

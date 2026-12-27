@@ -18,6 +18,7 @@ import { useUIStore } from '../../src/stores/uiStore';
 import { stubMeasuredWidth } from './helpers/measuredGeometry';
 import type { AutopilotCircuit } from '../../src/types/generated/AutopilotCircuit';
 import type { CircuitRunDetail } from '../../src/types/generated/CircuitRunDetail';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 // -- jsdom polyfills React Flow expects -------------------------------------
 //
@@ -921,6 +922,7 @@ describe('CircuitFlowEditor', () => {
     fireEvent.click(await screen.findByTestId('palette-add-notify'));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByTestId('editor-discard-banner')).toBeTruthy();
+    expectSurfaceHover(screen.getByTestId('editor-discard-cancel'));
 
     fireEvent.click(screen.getByTestId('editor-discard-cancel'));
 

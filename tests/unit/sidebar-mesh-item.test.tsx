@@ -29,6 +29,7 @@ import type { SpawnOption } from '../../src/lib/groups';
 import type { NodeActivityCluster } from '../../src/lib/nodeActivities';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { Mesh } from '../../src/types/generated/Mesh';
+import { classesOf } from './helpers/hoverStates';
 
 // `@tauri-apps/plugin-opener`'s `openUrl` shells out to the OS. Mock it
 // at file scope so the new "View on GitHub" click test (and any
@@ -685,10 +686,15 @@ describe('MeshItem', () => {
           })
         : Promise.resolve(cmd === 'get_github_url_for_mesh' ? null : {}),
     );
-    const { props } = renderMeshItem();
+    const { props, rerenderWith } = renderMeshItem();
     const badge = await screen.findByLabelText(/^Mesh health issue/);
     await userEvent.click(badge);
     expect(props.onOpenWorktreesProbe).toHaveBeenCalledWith(3);
+
+    const mark = within(badge).getByText('!');
+    expect(classesOf(mark)).toContain('text-status-warning');
+    rerenderWith({ isSelected: true });
+    await waitFor(() => expect(classesOf(mark)).toContain('text-status-warning-strong'));
   });
 
   // Companion to the drift case above: the badge's predicate is an OR
