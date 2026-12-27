@@ -1,6 +1,7 @@
 import { KeyboardEvent, ReactNode, useEffect, useRef } from "react";
 import { AgentsIcon, BackIcon, PlusIcon, UsageIcon } from "./icons";
 import { textSize } from "./textSize";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 // Shared mobile chrome. Visual styling lives in styles.css so pressed
 // states (:active) work — inline styles can't express pseudo-classes.
@@ -87,15 +88,13 @@ export function Sheet({
     };
   }, []);
 
+  useEscapeKey(() => {
+    if (dismissible) onClose();
+  });
+
   // Contain Tab within the sheet. Without this, Tab walks off into the
   // obscured page behind the backdrop.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape" && dismissible) {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-      return;
-    }
     if (e.key !== "Tab") return;
     const panel = panelRef.current;
     if (!panel) return;

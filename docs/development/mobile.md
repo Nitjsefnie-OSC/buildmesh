@@ -283,10 +283,17 @@ a second, cookie-scoped credential, which is a server contract change, not a cli
 ## Sheet dismissal ownership
 
 A sheet with an in-flight request owns its own dismissal. `Sheet` takes a `dismissible`
-flag that gates the backdrop; the sheet gates its Cancel button; and it publishes the flag
-through `onBusyChange` so the shell's popstate handler honours the same decision. While a
-create is in flight the browser/OS Back gesture is *consumed and re-pushed*, so the history
-stack keeps its depth and the sheet keeps the work it was protecting.
+flag that gates the backdrop and Escape; the sheet gates its Cancel button; and it publishes
+the flag through `onBusyChange` so the shell's popstate handler honours the same decision.
+While a create is in flight the browser/OS Back gesture is *consumed and re-pushed*, so the
+history stack keeps its depth and the sheet keeps the work it was protecting.
+
+`Sheet` takes Escape through the [`useEscapeKey`](frontend-hooks.md#menus-positioning-and-escape)
+stack, which `Modal` uses too. The layer that mounted last gets the key, wherever the focus
+is, unless the focused control takes Escape for itself, as the open model list of
+`LaunchModelPicker` does. A dialog opened from inside a sheet therefore closes alone and the
+sheet stays open. A sheet that is not `dismissible` keeps its place in the stack and does
+nothing, so Escape does not reach a layer below it either.
 
 Completion is scoped to the sheet instance that started it: `prSheet` carries an
 `instanceId`, and `onCreated` ignores a completion whose id no longer matches the open

@@ -288,6 +288,17 @@ const launchSettings: Replies = {
   '/api/launch-targets': { json: [target] },
 };
 
+const openLaunchSettings = async (page: Page) => {
+  const sheet = await openNewNodeSheet(page);
+  await sheet.getByRole('button', { name: 'Manage Launch Configurations' }).click();
+  await expect(sheet.getByRole('button', { name: 'Edit Careful reviewer' })).toBeVisible();
+  return sheet;
+};
+const openDeleteDialog = async (page: Page, sheet: Locator) => {
+  await sheet.getByRole('button', { name: 'Delete' }).click();
+  return page.getByRole('dialog', { name: 'Delete Launch Configuration?' });
+};
+
 function textsOf(view: Locator) {
   return view.evaluate(root => [...root.querySelectorAll<HTMLElement>('*')]
     .filter(element => element.checkVisibility() && !element.closest('option, [aria-hidden]')
@@ -311,7 +322,7 @@ test('the embedded launch settings follow the phone text size', async ({ page })
     for (const width of [390, 360]) {
       await page.setViewportSize({ width, height: 844 });
       await openPhone(page, { theme: 'dark', textScalePercent, replies: launchSettings });
-      const sheet = await openNewNodeSheet(page);
+      const sheet = await openLaunchSettings(page);
       const read = async (view: string, root: Locator) => {
         await settled(root);
         const texts = await textsOf(root);
@@ -319,22 +330,38 @@ test('the embedded launch settings follow the phone text size', async ({ page })
         expect.soft(await (await scrollerOf(sheet)).evaluate(element => element.scrollWidth - element.clientWidth), `${view} should not scroll sideways`).toBe(0);
         views[textScalePercent][`${view} at ${width}px`] = texts;
       };
-      await sheet.getByRole('button', { name: 'Manage Launch Configurations' }).click();
-      await expect(sheet.getByRole('button', { name: 'Edit Careful reviewer' })).toBeVisible();
       await read('the list', sheet);
       await sheet.getByRole('button', { name: 'Edit Careful reviewer' }).click();
       await read('the form', sheet);
       await sheet.getByRole('button', { name: 'Model', exact: true }).click();
       await read('the model list', sheet);
       await page.keyboard.press('Escape');
-      await sheet.getByRole('button', { name: 'Delete' }).click();
-      await read('the delete dialog', page.getByRole('dialog', { name: 'Delete Launch Configuration?' }));
+      await read('the delete dialog', await openDeleteDialog(page, sheet));
     }
   }
   for (const [view, texts] of Object.entries(views[100])) {
     expect.soft(views[150][view].map(({ text, size }) => ({ text, size })), view)
       .toEqual(texts.map(({ text, size }) => ({ text, size: size * 1.5 })));
   }
+});
+
+test('Escape in the delete dialog keeps the launch settings and their unsaved changes', async ({ page }) => {
+  await openPhone(page, { theme: 'dark', replies: launchSettings });
+  const sheet = await openLaunchSettings(page);
+  await sheet.getByRole('button', { name: 'Edit Careful reviewer' }).click();
+  const name = sheet.getByRole('textbox', { name: 'Name' });
+  await name.fill('Renamed reviewer');
+  const dialog = await openDeleteDialog(page, sheet);
+  await expect(byName('button', 'Cancel')(dialog)).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(sheet, 'the sheet below the dialog').toBeVisible();
+  await expect(name).toHaveValue('Renamed reviewer');
+  await expect(byName('button', 'Delete')(sheet), 'the button that opened the dialog').toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
 });
 
 test('the headings of both launch lists look the same', async ({ page }) => {
