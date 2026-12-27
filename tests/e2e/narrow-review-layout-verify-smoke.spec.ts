@@ -18,7 +18,7 @@ const fixtures = {
       checked_out_in_worktree: `/repos/demo/.worktrees/${BRANCH}`, has_uncommitted: false,
       last_commit_date: '2026-01-01T00:00:00Z', ahead: 12, behind: 34,
     }],
-    worktrees: [{ path: CHANGED_WORKTREE, branch: null, is_active: false, is_stale: false, is_pool: false, is_main: false }],
+    worktrees: [{ path: CHANGED_WORKTREE, branch: null, is_active: false, is_stale: false, is_pool: false, is_main: false, is_project: false }],
     remote_tracking_branches: [],
   }],
   get_changed_worktrees: [CHANGED_WORKTREE],

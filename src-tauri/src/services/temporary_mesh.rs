@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::agent::spawn::SpawnInFlightClaim;
 use crate::db;
+use crate::git::branches::{comparable_folder, is_or_contains_any};
 use crate::models::{AgentNode, Mesh};
 
 const ROOT_NAME: &str = "buildmesh-temporary";
@@ -71,7 +72,9 @@ pub(crate) fn discard_files_in(
     if let Some(other) = db::list_meshes()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .find(|other| other.id != mesh.id && is_within(folder, &other.path))
+        .find(|other| {
+            other.id != mesh.id && is_or_contains_any(&mesh.path, &[comparable_folder(&other.path)])
+        })
     {
         return Err(format!(
             "The mesh \"{}\" uses a folder inside this one. Delete it first, or keep this mesh.",
@@ -112,19 +115,6 @@ fn block_spawns(nodes: &[AgentNode], wait: Duration) -> Result<Vec<SpawnInFlight
             })
         })
         .collect()
-}
-
-fn is_within(folder: &Path, other: &str) -> bool {
-    use crate::git::primitives::normalize_for_compare;
-    let normalize = |path: &str| {
-        let path = normalize_for_compare(path);
-        if cfg!(windows) {
-            path.to_lowercase()
-        } else {
-            path
-        }
-    };
-    Path::new(&normalize(other)).starts_with(normalize(&folder.to_string_lossy()))
 }
 
 fn is_managed_folder(root: &Path, folder: &Path) -> bool {

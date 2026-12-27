@@ -1,10 +1,5 @@
 //! Git branch & worktree pruning — enumeration and batch deletion.
 //!
-//! All git reads go through git2 against the live filesystem (never cached),
-//! so the view always reflects on-disk reality. The `is_active` flag is the
-//! one piece that crosses into application state: a worktree is "active" when
-//! a non-archived agent node points at its path.
-//!
 //! The enumeration and the branch deletion live in [`crate::git::branches`];
 //! this layer supplies the application state (which nodes are live, which
 //! paths are warm-pool entries) and turns the result into a wire type.
@@ -12,10 +7,12 @@
 use crate::db;
 use crate::env::{active_node_branches, to_host_path};
 use crate::git::branches::{
-    collect_prune_info, delete_branches_in_repo, path_is_active, reject_blocked,
+    collect_prune_info, comparable_folder, delete_branches_in_repo, is_or_contains_any,
+    path_is_active, reject_blocked,
 };
 use crate::git::worktree::{WorktreeDeleteCheck, WorktreeDeleteRequest};
 use crate::models::GitRepoPruneInfo;
+use std::path::PathBuf;
 
 /// Discover all local branches, worktrees, and remote-tracking branches for
 /// the repo(s) in a mesh. MVP: the mesh path is treated as a single repo.
@@ -62,8 +59,20 @@ fn get_git_prune_info_blocking(mesh_id: i64) -> Result<Vec<GitRepoPruneInfo>, St
     // that runs out truncates the classification, not the read: the branches
     // it did not classify report an unknown merge status, and the payload
     // says so.
-    let info = collect_prune_info(&repo_path, &active_paths, &active_branches, &is_pool_path)?;
+    let mut info = collect_prune_info(&repo_path, &active_paths, &active_branches, &is_pool_path)?;
+    let project_folders = read_project_folders()?;
+    for worktree in &mut info.worktrees {
+        worktree.is_project = is_or_contains_any(&worktree.path, &project_folders);
+    }
     Ok(vec![info])
+}
+
+fn read_project_folders() -> Result<Vec<PathBuf>, String> {
+    let meshes = db::list_meshes().map_err(|e| format!("cannot read the project list: {e}"))?;
+    Ok(meshes
+        .iter()
+        .map(|mesh| comparable_folder(&mesh.path))
+        .collect())
 }
 
 /// Force-delete local branches by name from the repo at `worktree_path`.
@@ -158,6 +167,15 @@ fn changed_worktrees(worktree_paths: Vec<String>) -> Vec<String> {
 }
 
 fn remove_worktrees(worktree_paths: &[String]) -> Result<(), String> {
+    let project_folders = read_project_folders()?;
+    let used_by_projects: Vec<&String> = worktree_paths
+        .iter()
+        .filter(|path| is_or_contains_any(path, &project_folders))
+        .collect();
+    reject_blocked(
+        &used_by_projects,
+        "cannot delete worktrees used by a project",
+    )?;
     // Fail closed if ownership cannot be read: a sibling Mesh's live checkout
     // is just as protected as one visible in the current Mesh.
     let nodes =

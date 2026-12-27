@@ -2391,3 +2391,37 @@ fn a_project_folder_that_git_records_through_a_symlink_too_is_listed_once() {
 
     assert_listed_once(&folder.path_str(), folder.path(), "project-branch");
 }
+
+#[test]
+fn every_worktree_that_is_or_contains_a_project_folder_is_marked_from_any_project() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let project = linked_worktree(&repo, "project");
+    let parent = linked_worktree(&repo, "parent-of-a-project");
+    let _other = linked_worktree(&repo, "other");
+    let inner = parent.path().join("packages/app");
+    fs::create_dir_all(&inner).unwrap();
+    let marked = |path: &str| {
+        let mesh = db::create_mesh(path, path).unwrap();
+        let info = get_git_prune_info_blocking(mesh.id).unwrap().remove(0);
+        let mut branches: Vec<String> = info
+            .worktrees
+            .into_iter()
+            .filter(|worktree| worktree.is_project)
+            .filter_map(|worktree| worktree.branch)
+            .collect();
+        branches.sort();
+        branches
+    };
+    db::create_mesh("inner", &inner.to_string_lossy()).unwrap();
+
+    assert_eq!(
+        marked(&project.path_str()),
+        ["parent-of-a-project", "project"]
+    );
+    assert_eq!(
+        marked(&main.path_str()),
+        ["main", "parent-of-a-project", "project"]
+    );
+}

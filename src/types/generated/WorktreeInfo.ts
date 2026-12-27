@@ -13,4 +13,4 @@
  * background worker can refill on demand. Always `false` for the
  * primary (repo-root) worktree — pool entries are always linked.
  */
-export type WorktreeInfo = { path: string, branch: string | null, is_active: boolean, is_stale: boolean, is_pool: boolean, is_main: boolean, };
+export type WorktreeInfo = { path: string, branch: string | null, is_active: boolean, is_stale: boolean, is_pool: boolean, is_main: boolean, is_project: boolean, };
