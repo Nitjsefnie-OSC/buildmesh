@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::agent::spawn::SpawnInFlightClaim;
 use crate::db;
-use crate::git::branches::{comparable_folder, is_or_contains_any};
+use crate::git::branches::comparable_folder;
 use crate::models::{AgentNode, Mesh};
 
 const ROOT_NAME: &str = "buildmesh-temporary";
@@ -69,12 +69,11 @@ pub(crate) fn discard_files_in(
             mesh.path
         ));
     }
+    let discarded = comparable_folder(&mesh.path);
     if let Some(other) = db::list_meshes()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .find(|other| {
-            other.id != mesh.id && is_or_contains_any(&mesh.path, &[comparable_folder(&other.path)])
-        })
+        .find(|other| other.id != mesh.id && comparable_folder(&other.path).starts_with(&discarded))
     {
         return Err(format!(
             "The mesh \"{}\" uses a folder inside this one. Delete it first, or keep this mesh.",

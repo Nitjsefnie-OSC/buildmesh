@@ -351,15 +351,28 @@ pub(crate) fn path_is_active(path: &str, active_paths: &[String]) -> bool {
 }
 
 pub(crate) fn comparable_folder(path: &str) -> PathBuf {
-    let normalized = primitives::normalize_for_compare(path);
-    let native = normalized.replace('/', "\\");
-    match crate::env::wsl_host_path_aliases(Path::new(&native))
+    let mut host = crate::env::to_host_path(path);
+    if cfg!(windows) {
+        host = host.replace('/', "\\");
+    }
+    let path = Path::new(&host);
+    let folder = path
+        .ancestors()
+        .filter(|existing| cfg!(windows) || existing.parent().is_some())
+        .find_map(|existing| {
+            let missing = path.strip_prefix(existing).ok()?;
+            Some(std::fs::canonicalize(existing).ok()?.join(missing))
+        })
+        .unwrap_or_else(|| path.to_path_buf());
+    match crate::env::wsl_host_path_aliases(&folder)
         .into_iter()
         .next()
     {
         Some(alias) => PathBuf::from(alias),
-        None if cfg!(windows) => PathBuf::from(normalized.to_lowercase()),
-        None => PathBuf::from(normalized),
+        None if cfg!(windows) => {
+            PathBuf::from(crate::env::canonical_host_path_string(&folder).to_lowercase())
+        }
+        None => folder,
     }
 }
 
