@@ -682,6 +682,15 @@ fn plan_orphan_cleanup(
 }
 
 /// Phase 2 helper: best-effort teardown of one warm pool worktree path.
+///
+/// Two-step teardown: `remove_one_worktree` is the polite path that clears
+/// `git worktree remove --force` metadata; if it returns `Err` (test
+/// fixture was a plain tempdir, OR production hit a locked handle /
+/// non-worktree state), the `remove_dir_all` fallback guarantees the
+/// on-disk leak actually closes. Order matters — `remove_one_worktree`
+/// first so a real git worktree loses its bookkeeping before the dir
+/// goes (which is what unblocks a future `git worktree add` for the same
+/// slug).
 pub(super) fn tear_down_warm_worktree_path(path: &str) {
     if crate::git::worktree::warm::remove_if_still_pooled(path).is_err()
         && std::path::Path::new(path).exists()

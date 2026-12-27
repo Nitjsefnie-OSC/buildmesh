@@ -396,6 +396,7 @@ pub async fn list_meshes() -> Result<Vec<Mesh>, String> {
 ///      transaction, so no `close` event ever fires to enqueue a tombstone.)
 ///   2. Cascade-delete the rows via `db::delete_mesh` (which removes the
 ///      `meshes` row + its `agent_nodes` + its `warm_worktrees` rows).
+///   3. `git worktree remove --force` each snapshot'd directory, best-effort.
 ///
 /// The DB cascade is the source of truth for the user-visible state (a future
 /// `list_meshes` call won't return the deleted mesh), so the directory teardown
