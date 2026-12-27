@@ -269,14 +269,10 @@ impl crate::git::worktree::warm::WarmClaim for PoolClaim {
 /// between claim and `post_spawn_maintenance`, the badge still sees the
 /// count drop because this emit fired before the spawn could fail.
 pub fn try_claim(app: &tauri::AppHandle, mesh_id: i64) -> Result<Option<ClaimedWarmEntry>, String> {
-    let claimed = claim_entry(mesh_id)?;
-    if claimed.is_some() {
-        emit_pool_changed(app, mesh_id);
-    }
-    Ok(claimed)
+    claim_entry(mesh_id, || emit_pool_changed(app, mesh_id))
 }
 
-fn claim_entry(mesh_id: i64) -> Result<Option<ClaimedWarmEntry>, String> {
+fn claim_entry(mesh_id: i64, pool_changed: impl Fn()) -> Result<Option<ClaimedWarmEntry>, String> {
     let claimed = match db::claim_warm_entry_for_mesh(mesh_id) {
         Ok(Some(row)) => row,
         Ok(None) => return Ok(None),
@@ -333,6 +329,7 @@ fn claim_entry(mesh_id: i64) -> Result<Option<ClaimedWarmEntry>, String> {
     // delete the live agent's worktree. Cancelling now closes that gap.
     let _ = db::delete_pending_worktree_removal(&claimed.path);
 
+    pool_changed();
     Ok(Some(ClaimedWarmEntry {
         id: claimed.id,
         path: claimed.path,

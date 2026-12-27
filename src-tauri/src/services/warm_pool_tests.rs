@@ -2076,7 +2076,7 @@ fn a_refresh_does_not_reset_an_entry_that_a_project_uses() {
     let _db = crate::db::test_support::isolated();
     let pool = PoolFixture::new("pool-refresh-project");
     let (opened_id, opened) = pool.entry("opened");
-    let (_, unused) = pool.entry("unused");
+    let (unused_id, unused) = pool.entry("unused");
     let old_sha = read_head_sha(&opened);
     db::create_mesh("project", &opened).unwrap();
     for entry in [&opened, &unused] {
@@ -2085,9 +2085,25 @@ fn a_refresh_does_not_reset_an_entry_that_a_project_uses() {
     let repo = git2::Repository::open(pool.folder.path()).unwrap();
     crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
     let mesh = mesh_row_at(pool.mesh.id, 2, pool.folder.path());
+    db::write_conn()
+        .execute_batch(
+            "CREATE TABLE parked (id INTEGER);
+             CREATE TRIGGER record_parked AFTER UPDATE OF status ON warm_worktrees
+             WHEN NEW.status = 'refreshing'
+             BEGIN INSERT INTO parked VALUES (NEW.id); END;",
+        )
+        .unwrap();
 
     let refreshed = refresh_stale_warm_worktrees(&mesh).unwrap();
 
+    let parked: Vec<i64> = db::write_conn()
+        .prepare("SELECT id FROM parked")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(parked, [unused_id], "the project's entry is not attempted");
     assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
     assert_eq!(read_head_sha(&opened), old_sha);
     assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
@@ -2122,14 +2138,14 @@ fn a_claim_does_not_hand_out_an_entry_that_a_project_uses() {
     db::create_mesh("project", &project.to_string_lossy()).unwrap();
     db::enqueue_worktree_removal_inner(&db::write_conn(), &opened, "opened").unwrap();
 
-    assert!(claim_entry(pool.mesh.id).unwrap().is_none());
+    assert!(claim_entry(pool.mesh.id, || {}).unwrap().is_none());
 
     assert!(file_in(&opened, "file.txt").is_some());
     assert!(pool_statuses(pool.mesh.id).is_empty());
     assert!(db::list_pending_worktree_removals().unwrap().is_empty());
 
     let (unused_id, unused) = pool.entry("unused");
-    let claimed = claim_entry(pool.mesh.id).unwrap().unwrap();
+    let claimed = claim_entry(pool.mesh.id, || {}).unwrap().unwrap();
     assert_eq!((claimed.id, claimed.path), (unused_id, unused));
 }
 
@@ -2141,7 +2157,7 @@ fn a_claim_returns_the_entry_to_the_pool_when_the_projects_cannot_be_read() {
     let sha = read_head_sha(&path);
     make_projects_unreadable();
 
-    assert!(claim_entry(pool.mesh.id).is_err());
+    assert!(claim_entry(pool.mesh.id, || {}).is_err());
 
     let [entry] = &db::list_available_warm_for_mesh(pool.mesh.id).unwrap()[..] else {
         panic!("the entry is available again");
@@ -2150,6 +2166,39 @@ fn a_claim_returns_the_entry_to_the_pool_when_the_projects_cannot_be_read() {
         (entry.id, entry.base_sha.as_deref()),
         (id, Some(sha.as_str()))
     );
+}
+
+#[test]
+fn a_claim_reports_the_pool_count_whenever_it_changed() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-claim-count");
+    let mesh_id = pool.mesh.id;
+    let claim = || {
+        let reported = std::cell::Cell::new(None);
+        let claimed = claim_entry(mesh_id, || {
+            reported.set(Some(db::count_available_warm_for_mesh(mesh_id).unwrap()))
+        });
+        (claimed.map(|entry| entry.is_some()), reported.get())
+    };
+
+    assert_eq!(claim(), (Ok(false), None), "empty pool");
+
+    pool.entry("unused");
+    assert_eq!(claim(), (Ok(true), Some(0)), "claimed");
+
+    let (_, opened) = pool.entry("opened");
+    db::create_mesh("project", &opened).unwrap();
+    assert_eq!(claim(), (Ok(false), Some(0)), "used by a project");
+
+    let (_, missing) = pool.entry("missing");
+    std::fs::remove_dir_all(&missing).unwrap();
+    assert_eq!(claim(), (Ok(false), Some(0)), "missing folder");
+
+    pool.entry("returned");
+    make_projects_unreadable();
+    let (claimed, reported) = claim();
+    assert!(claimed.is_err());
+    assert_eq!(reported, Some(1), "returned to the pool");
 }
 
 #[test]
@@ -2221,7 +2270,7 @@ fn a_claim_does_not_hand_out_an_entry_that_leaves_the_pool_once_it_is_marked() {
         )
         .unwrap();
 
-    assert!(claim_entry(pool.mesh.id).unwrap().is_none());
+    assert!(claim_entry(pool.mesh.id, || {}).unwrap().is_none());
 
     assert!(file_in(&path, "file.txt").is_some());
 }
