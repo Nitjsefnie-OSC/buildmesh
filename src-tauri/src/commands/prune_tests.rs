@@ -2245,6 +2245,93 @@ fn a_project_folder_spelled_through_a_symlink_is_not_deleted() {
     }
 }
 
+fn worktrees_with_a_project_linked_to_a_missing_subfolder(
+    repo: &git2::Repository,
+    links: &Path,
+) -> Vec<(&'static str, TempDir, std::path::PathBuf)> {
+    let link_to = |target: &Path, name: &str| {
+        let link = links.join(name);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        #[cfg(windows)]
+        crate::env::test_helpers::junction_dir(&link, target);
+        link
+    };
+    [
+        "link",
+        "link-in-the-middle",
+        "link-to-a-link",
+        "separator-after-the-link",
+        #[cfg(unix)]
+        "relative-link",
+    ]
+    .into_iter()
+    .map(|name| {
+        let worktree = linked_worktree(repo, name);
+        let mut folder = worktree.path().join("missing");
+        fs::create_dir(&folder).unwrap();
+        let target = match name {
+            "link-to-a-link" => link_to(&folder, "next"),
+            "relative-link" => Path::new("..")
+                .join(worktree.path().file_name().unwrap())
+                .join("missing"),
+            _ => folder.clone(),
+        };
+        let mut project = link_to(&target, name).to_string_lossy().to_string();
+        fs::remove_dir(&folder).unwrap();
+        match name {
+            "link-in-the-middle" => {
+                project.push_str("/app");
+                folder.push("app");
+            }
+            "separator-after-the-link" => project.push('/'),
+            _ => {}
+        }
+        db::create_mesh(&project, &project).unwrap();
+        (name, worktree, folder)
+    })
+    .collect()
+}
+
+#[test]
+fn a_worktree_that_a_project_reaches_through_a_link_to_a_missing_folder_is_not_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let links = tempfile::tempdir().unwrap();
+    let worktrees = worktrees_with_a_project_linked_to_a_missing_subfolder(&repo, links.path());
+    let mut not_refused = Vec::new();
+
+    for (name, worktree, folder) in &worktrees {
+        for requested in [worktree.path(), folder] {
+            let answer = remove_worktrees(&[requested.to_string_lossy().to_string()]);
+            if !matches!(&answer, Err(error) if error.contains("used by a project")) {
+                not_refused.push((name, requested.to_path_buf(), answer));
+            }
+        }
+    }
+
+    assert!(not_refused.is_empty(), "{not_refused:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_whose_path_is_a_link_in_a_loop_does_not_block_other_deletes() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let worktree = linked_worktree(&repo, "other-branch");
+    let links = tempfile::tempdir().unwrap();
+    let project = links.path().join("first");
+    std::os::unix::fs::symlink("second", &project).unwrap();
+    std::os::unix::fs::symlink("first", links.path().join("second")).unwrap();
+    db::create_mesh("project", &project.to_string_lossy()).unwrap();
+
+    remove_worktrees(&[worktree.path_str()]).unwrap();
+
+    assert!(!worktree.path().exists());
+}
+
 #[test]
 fn a_project_folder_is_refused_under_the_other_wsl_share_name() {
     let _db = crate::db::test_support::isolated();
@@ -2397,6 +2484,46 @@ fn a_worktree_with_a_backslash_in_its_name_is_not_mistaken_for_a_project_in_a_su
     assert!(project.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_project_worktree_whose_name_ends_in_a_backslash_is_listed_by_its_full_path_and_not_deleted() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let container = main.path().join(".worktrees");
+    fs::create_dir(&container).unwrap();
+    let worktree = container.join(r"feature\");
+    linked_worktree_at(&repo, "feature", &worktree);
+
+    for opened in [worktree.as_path(), main.path()] {
+        let path = opened.to_string_lossy();
+        let mesh = db::create_mesh(&path, &path).unwrap();
+        let mut rows = get_git_prune_info_blocking(mesh.id)
+            .unwrap()
+            .remove(0)
+            .worktrees;
+        rows.retain(|row| row.branch.as_deref() == Some("feature"));
+        let requested: Vec<String> = rows.iter().map(|row| row.path.clone()).collect();
+
+        let answer = remove_worktrees(&requested);
+
+        assert!(
+            matches!(&answer, Err(error) if error.contains("used by a project")),
+            "{requested:?} from {path}: {answer:?}"
+        );
+        assert!(repo.find_worktree("feature").is_ok());
+        let listed: Vec<_> = rows
+            .iter()
+            .map(|row| (fs::canonicalize(&row.path).ok(), row.is_project))
+            .collect();
+        assert_eq!(
+            listed,
+            [(fs::canonicalize(&worktree).ok(), true)],
+            "{requested:?} from {path}"
+        );
+    }
+}
+
 fn assert_listed_once(project: &str, folder: &Path, branch: &str) {
     let mesh = db::create_mesh(project, project).unwrap();
     let info = get_git_prune_info_blocking(mesh.id).unwrap().remove(0);
@@ -2527,4 +2654,19 @@ fn a_worktree_that_contains_a_missing_project_folder_spelled_through_a_symlink_i
         marked_from(&main.path_str()),
         ["main", "parent-of-a-project"]
     );
+}
+
+#[test]
+fn a_worktree_that_a_project_reaches_through_a_link_to_a_missing_folder_is_marked() {
+    let _db = crate::db::test_support::isolated();
+    let main = TempDir::new();
+    let repo = init_repo(main.path());
+    let _other = linked_worktree(&repo, "other");
+    let links = tempfile::tempdir().unwrap();
+    let worktrees = worktrees_with_a_project_linked_to_a_missing_subfolder(&repo, links.path());
+    let mut expected: Vec<&str> = worktrees.iter().map(|(name, _, _)| *name).collect();
+    expected.push("main");
+    expected.sort();
+
+    assert_eq!(marked_from(&main.path_str()), expected);
 }
