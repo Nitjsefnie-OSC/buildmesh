@@ -22,6 +22,7 @@ const OPERATION_LABELS: Record<string, string> = {
   'delete-staged-worktree': 'Deleting the moved-aside folder',
   'prune-worktree-admin-entry': 'Cleaning up the git worktree entry',
   'delete-worktree-in-place': 'Deleting the folder where it stands',
+  'keep-worktree-for-project': 'Keeping the folder for the project that uses it',
 };
 
 const REASON_LABELS: Record<string, string> = {

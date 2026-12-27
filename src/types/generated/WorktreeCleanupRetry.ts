@@ -6,4 +6,4 @@
  * `QueueReadFailed` all mean it was not, and the frontend must not tell the
  * user it was (issue #2139 review round 1).
  */
-export type WorktreeCleanupRetry = "removed" | "still-blocked" | "gone" | "claimed" | "queue-read-failed";
+export type WorktreeCleanupRetry = "removed" | "still-blocked" | "gone" | "claimed" | "used-by-project" | "queue-read-failed";

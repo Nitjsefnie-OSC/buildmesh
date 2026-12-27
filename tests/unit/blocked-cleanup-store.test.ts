@@ -159,6 +159,20 @@ describe('blocked cleanup store (#2139)', () => {
     ).toBe(true);
   });
 
+  it('drops the entry and says a project uses the folder', async () => {
+    mocked.retryWorktreeCleanup.mockResolvedValue({ status: 'used-by-project', record: null });
+    useBlockedCleanupStore.setState({ entries: [BLOCKED], isOpen: true });
+
+    await useBlockedCleanupStore.getState().retry(BLOCKED.worktree_path);
+
+    const state = useBlockedCleanupStore.getState();
+    expect(state.entries).toEqual([]);
+    expect(state.isOpen).toBe(false);
+    expect(useToastStore.getState().toasts).toMatchObject([
+      { severity: 'info', message: `Worktree left alone: a project uses ${BLOCKED.worktree_path}` },
+    ]);
+  });
+
   it('keeps the entry when the queue could not be read, and says nothing was retried', async () => {
     mocked.retryWorktreeCleanup.mockResolvedValue({ status: 'queue-read-failed', record: null });
     useBlockedCleanupStore.setState({ entries: [BLOCKED], isOpen: true });

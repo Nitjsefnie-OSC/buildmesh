@@ -1994,3 +1994,371 @@ fn the_fill_fingerprint_changes_with_the_setup_command() {
     mesh.setup_command = Some("npm ci".to_string());
     assert_ne!(before, fill_fingerprint(&mesh, Some("abc")));
 }
+
+struct PoolFixture {
+    folder: crate::env::test_helpers::TestDir,
+    mesh: crate::models::Mesh,
+}
+
+impl PoolFixture {
+    fn new(name: &str) -> Self {
+        let folder = crate::env::test_helpers::TestDir::new(name);
+        crate::env::test_helpers::init_repo_with_commit(folder.path(), &[("file.txt", "old\n")]);
+        let mesh = db::create_mesh(name, folder.path().to_str().unwrap()).unwrap();
+        Self { folder, mesh }
+    }
+
+    fn entry(&self, name: &str) -> (i64, String) {
+        let path = self.folder.path().join(".worktrees").join(name);
+        let path = path.to_string_lossy().to_string();
+        crate::git::worktree::create_git_worktree(&self.mesh.path, &path, name, "detached", "HEAD")
+            .unwrap();
+        let id = db::insert_warm_worktree(
+            self.mesh.id,
+            &path,
+            name,
+            Some(&read_head_sha(&path)),
+            db::WarmWorktreeStatus::Available,
+        )
+        .unwrap();
+        (id, path)
+    }
+}
+
+fn make_projects_unreadable() {
+    db::write_conn()
+        .execute(
+            "INSERT INTO meshes (name, path) VALUES ('unreadable', x'00')",
+            [],
+        )
+        .unwrap();
+}
+
+fn file_in(folder: &str, name: &str) -> Option<String> {
+    std::fs::read_to_string(Path::new(folder).join(name))
+        .ok()
+        .map(|text| text.trim_end().to_string())
+}
+
+#[test]
+fn a_failed_setup_keeps_an_entry_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-setup-project");
+    let failing_setup = |path: &str, during_setup: &dyn Fn()| {
+        run_pool_setup_with(&pool.mesh.path, Some("npm ci"), path, |_, _, _| {
+            during_setup();
+            Err("exit code 1".to_string())
+        })
+        .unwrap_err()
+    };
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    let (_, unreadable) = pool.entry("unreadable");
+
+    failing_setup(&unused, &|| {});
+    failing_setup(&opened, &|| {
+        std::fs::write(Path::new(&opened).join("untracked.txt"), "untracked\n").unwrap();
+        db::create_mesh("project", &opened).unwrap();
+    });
+    let error = failing_setup(&unreadable, &make_projects_unreadable);
+
+    assert_eq!(
+        file_in(&opened, "untracked.txt").as_deref(),
+        Some("untracked")
+    );
+    assert!(file_in(&unreadable, "file.txt").is_some());
+    assert!(!Path::new(&unused).exists());
+    assert_eq!(error, "exit code 1");
+}
+
+#[test]
+fn a_refresh_does_not_reset_an_entry_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-refresh-project");
+    let (opened_id, opened) = pool.entry("opened");
+    let (unused_id, unused) = pool.entry("unused");
+    let old_sha = read_head_sha(&opened);
+    db::create_mesh("project", &opened).unwrap();
+    for entry in [&opened, &unused] {
+        std::fs::write(Path::new(entry).join("file.txt"), "edited\n").unwrap();
+    }
+    let repo = git2::Repository::open(pool.folder.path()).unwrap();
+    crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
+    let mesh = mesh_row_at(pool.mesh.id, 2, pool.folder.path());
+    db::write_conn()
+        .execute_batch(
+            "CREATE TABLE parked (id INTEGER);
+             CREATE TRIGGER record_parked AFTER UPDATE OF status ON warm_worktrees
+             WHEN NEW.status = 'refreshing'
+             BEGIN INSERT INTO parked VALUES (NEW.id); END;",
+        )
+        .unwrap();
+
+    let refreshed = refresh_stale_warm_worktrees(&mesh).unwrap();
+
+    let parked: Vec<i64> = db::write_conn()
+        .prepare("SELECT id FROM parked")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(parked, [unused_id], "the project's entry is not attempted");
+    assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
+    assert_eq!(read_head_sha(&opened), old_sha);
+    assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
+    assert_eq!(refreshed, 1);
+    let available = db::list_available_warm_for_mesh(mesh.id).unwrap();
+    let entry = available.iter().find(|entry| entry.id == opened_id);
+    assert_eq!(
+        entry.and_then(|entry| entry.base_sha.as_deref()),
+        Some(old_sha.as_str())
+    );
+}
+
+fn pool_statuses(mesh_id: i64) -> Vec<(i64, String)> {
+    let conn = db::write_conn();
+    let mut stmt = conn
+        .prepare("SELECT id, status FROM warm_worktrees WHERE mesh_id = ?1 ORDER BY id")
+        .unwrap();
+    let rows = stmt
+        .query_map([mesh_id], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn a_claim_does_not_hand_out_an_entry_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-claim-project");
+    let (_, opened) = pool.entry("opened");
+    let project = Path::new(&opened).join("packages/app");
+    db::create_mesh("project", &project.to_string_lossy()).unwrap();
+    db::enqueue_worktree_removal_inner(&db::write_conn(), &opened, "opened").unwrap();
+
+    assert!(claim_entry(pool.mesh.id, || {}).unwrap().is_none());
+
+    assert!(file_in(&opened, "file.txt").is_some());
+    assert!(pool_statuses(pool.mesh.id).is_empty());
+    assert!(db::list_pending_worktree_removals().unwrap().is_empty());
+
+    let (unused_id, unused) = pool.entry("unused");
+    let claimed = claim_entry(pool.mesh.id, || {}).unwrap().unwrap();
+    assert_eq!((claimed.id, claimed.path), (unused_id, unused));
+}
+
+#[test]
+fn a_claim_returns_the_entry_to_the_pool_when_the_projects_cannot_be_read() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-claim-unreadable");
+    let (id, path) = pool.entry("pooled");
+    let sha = read_head_sha(&path);
+    make_projects_unreadable();
+
+    assert!(claim_entry(pool.mesh.id, || {}).is_err());
+
+    let [entry] = &db::list_available_warm_for_mesh(pool.mesh.id).unwrap()[..] else {
+        panic!("the entry is available again");
+    };
+    assert_eq!(
+        (entry.id, entry.base_sha.as_deref()),
+        (id, Some(sha.as_str()))
+    );
+}
+
+#[test]
+fn a_claim_reports_the_pool_count_whenever_it_changed() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-claim-count");
+    let mesh_id = pool.mesh.id;
+    let claim = || {
+        let reported = std::cell::Cell::new(None);
+        let claimed = claim_entry(mesh_id, || {
+            reported.set(Some(db::count_available_warm_for_mesh(mesh_id).unwrap()))
+        });
+        (claimed.map(|entry| entry.is_some()), reported.get())
+    };
+
+    assert_eq!(claim(), (Ok(false), None), "empty pool");
+
+    pool.entry("unused");
+    assert_eq!(claim(), (Ok(true), Some(0)), "claimed");
+
+    let (_, opened) = pool.entry("opened");
+    db::create_mesh("project", &opened).unwrap();
+    assert_eq!(claim(), (Ok(false), Some(0)), "used by a project");
+
+    let (_, missing) = pool.entry("missing");
+    std::fs::remove_dir_all(&missing).unwrap();
+    assert_eq!(claim(), (Ok(false), Some(0)), "missing folder");
+
+    pool.entry("returned");
+    make_projects_unreadable();
+    let (claimed, reported) = claim();
+    assert!(claimed.is_err());
+    assert_eq!(reported, Some(1), "returned to the pool");
+}
+
+#[test]
+fn a_drain_drops_the_row_and_keeps_the_folder_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-drain-project");
+    let opened = pool.entry("opened");
+    let unused = pool.entry("unused");
+    let unreadable = pool.entry("unreadable");
+    db::create_mesh("project", &opened.1).unwrap();
+
+    assert_eq!(
+        drop_entries(vec![opened.clone(), unused.clone()], "test"),
+        2
+    );
+    make_projects_unreadable();
+    assert_eq!(drop_entries(vec![unreadable.clone()], "test"), 0);
+
+    assert!(file_in(&opened.1, "file.txt").is_some());
+    assert!(file_in(&unreadable.1, "file.txt").is_some());
+    assert!(!Path::new(&unused.1).exists());
+    assert_eq!(
+        pool_statuses(pool.mesh.id),
+        [(unreadable.0, "available".to_string())]
+    );
+}
+
+#[test]
+fn a_reconcile_keeps_the_folder_that_a_project_uses() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-reconcile-project");
+    let opened = pool.entry("opened");
+    let unreadable = pool.entry("unreadable");
+    db::create_mesh("project", &opened.1).unwrap();
+    let reconcile = |(id, path): &(i64, String)| {
+        let entry = db::WarmReconcileEntry {
+            path: path.clone(),
+            ..entry(*id, true)
+        };
+        reconcile_warm_entries(
+            vec![entry],
+            crate::git::worktree::warm::remove_if_still_pooled,
+            db::delete_warm_worktree,
+        );
+    };
+
+    reconcile(&opened);
+    make_projects_unreadable();
+    reconcile(&unreadable);
+
+    assert!(file_in(&opened.1, "file.txt").is_some());
+    assert!(file_in(&unreadable.1, "file.txt").is_some());
+    let rows: Vec<i64> = pool_statuses(pool.mesh.id)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(rows, [unreadable.0]);
+}
+
+#[test]
+fn a_claim_does_not_hand_out_an_entry_that_leaves_the_pool_once_it_is_marked() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-claim-released");
+    let (_, path) = pool.entry("pooled");
+    db::write_conn()
+        .execute_batch(
+            "CREATE TRIGGER release_claimed AFTER UPDATE OF status ON warm_worktrees
+             BEGIN DELETE FROM warm_worktrees WHERE id = NEW.id; END;",
+        )
+        .unwrap();
+
+    assert!(claim_entry(pool.mesh.id, || {}).unwrap().is_none());
+
+    assert!(file_in(&path, "file.txt").is_some());
+}
+
+fn open_and_delete_as_a_project(folder: &str) {
+    let project = db::create_mesh("project", folder).unwrap();
+    crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+}
+
+#[test]
+fn a_running_drain_keeps_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-drain-stale-list");
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    std::fs::write(Path::new(&opened).join("untracked.txt"), "untracked\n").unwrap();
+    let listed = db::list_all_droppable_warm_entries_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    open_and_delete_as_a_project(&opened);
+
+    let dropped = drop_entries(listed, "test");
+
+    assert_eq!(
+        file_in(&opened, "untracked.txt").as_deref(),
+        Some("untracked")
+    );
+    assert!(!Path::new(&unused).exists());
+    assert_eq!(dropped, 1);
+}
+
+#[test]
+fn a_running_refresh_does_not_reset_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-refresh-stale-list");
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    std::fs::write(Path::new(&opened).join("file.txt"), "edited\n").unwrap();
+    let repo = git2::Repository::open(pool.folder.path()).unwrap();
+    let new_sha =
+        crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
+    let listed = db::list_available_warm_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    open_and_delete_as_a_project(&opened);
+
+    let refreshed = refresh_warm_entries(
+        &new_sha.to_string(),
+        listed,
+        crate::git::worktree::warm::reset_if_still_pooled,
+        db::mark_warm_worktree_refreshing,
+        db::mark_warm_worktree_available,
+    );
+
+    assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
+    assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
+    assert_eq!(refreshed, 1);
+}
+
+#[test]
+fn a_running_reconcile_keeps_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-reconcile-stale-list");
+    let (id, opened) = pool.entry("opened");
+    let listed = db::WarmReconcileEntry {
+        path: opened.clone(),
+        ..entry(id, true)
+    };
+    open_and_delete_as_a_project(&opened);
+
+    reconcile_warm_entries(
+        vec![listed],
+        crate::git::worktree::warm::remove_if_still_pooled,
+        db::delete_warm_worktree,
+    );
+
+    assert!(file_in(&opened, "file.txt").is_some());
+}
+
+#[test]
+fn a_failed_setup_keeps_the_folder_of_a_project_that_was_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-setup-stale-row");
+    let (_, opened) = pool.entry("opened");
+
+    run_pool_setup_with(&pool.mesh.path, Some("npm ci"), &opened, |_, _, _| {
+        open_and_delete_as_a_project(&opened);
+        Err("exit code 1".to_string())
+    })
+    .unwrap_err();
+
+    assert!(file_in(&opened, "file.txt").is_some());
+}

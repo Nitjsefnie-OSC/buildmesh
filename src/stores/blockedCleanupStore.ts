@@ -128,6 +128,18 @@ export const useBlockedCleanupStore = create<BlockedCleanupState>((set, get) => 
       addToast('Worktree', `Worktree left alone: a live agent now owns ${path}`, 'info');
       return;
     }
+    if (status === 'used-by-project') {
+      useToastStore.getState().resolveWorktreeNotification(path, 'Left alone: a project uses this folder.');
+      const remaining = get().entries.filter((entry) => entry.worktree_path !== path);
+      set((state) => ({
+        entries: remaining,
+        blockers: withoutKey(state.blockers, path),
+        actionStatus: { ...state.actionStatus, [path]: 'Left alone: a project uses this folder.' },
+        isOpen: remaining.length > 0,
+      }));
+      addToast('Worktree', `Worktree left alone: a project uses ${path}`, 'info');
+      return;
+    }
     set((state) => ({
       actionStatus: {
         ...state.actionStatus,

@@ -269,11 +269,16 @@ impl crate::git::worktree::warm::WarmClaim for PoolClaim {
 /// between claim and `post_spawn_maintenance`, the badge still sees the
 /// count drop because this emit fired before the spawn could fail.
 pub fn try_claim(app: &tauri::AppHandle, mesh_id: i64) -> Result<Option<ClaimedWarmEntry>, String> {
+    claim_entry(mesh_id, || emit_pool_changed(app, mesh_id))
+}
+
+fn claim_entry(mesh_id: i64, pool_changed: impl Fn()) -> Result<Option<ClaimedWarmEntry>, String> {
     let claimed = match db::claim_warm_entry_for_mesh(mesh_id) {
         Ok(Some(row)) => row,
         Ok(None) => return Ok(None),
         Err(e) => return Err(format!("warm_pool claim db error: {}", e)),
     };
+    pool_changed();
 
     // Stale-row guard: a previous crash might have left a row marked
     // `available` whose on-disk directory is gone (the worker wrote the row
@@ -295,6 +300,26 @@ pub fn try_claim(app: &tauri::AppHandle, mesh_id: i64) -> Result<Option<ClaimedW
         return Ok(None);
     }
 
+    match crate::git::worktree::warm::is_still_pooled(&claimed.path) {
+        Ok(true) => {}
+        Ok(false) => {
+            tracing::info!(
+                "warm_pool: a project uses {} or it has left the pool; dropping claimed row {} and falling back to cold",
+                claimed.path,
+                claimed.id
+            );
+            let _ = db::delete_warm_worktree(claimed.id);
+            let _ = db::delete_pending_worktree_removal(&claimed.path);
+            return Ok(None);
+        }
+        Err(e) => {
+            db::mark_warm_worktree_available(claimed.id, claimed.base_sha.as_deref())
+                .map_err(|returned| format!("{e}; cannot return pool claim: {returned}"))?;
+            pool_changed();
+            return Err(e);
+        }
+    }
+
     // Issue #653 cancel-at-claim (success path): any tombstone at this path
     // was queued by a prior close that's now obsolete — the new spawn's
     // intent supersedes it. Without this, a stale pending removal would
@@ -305,8 +330,6 @@ pub fn try_claim(app: &tauri::AppHandle, mesh_id: i64) -> Result<Option<ClaimedW
     // would see no claim (the spawn succeeded and dropped the row) and
     // delete the live agent's worktree. Cancelling now closes that gap.
     let _ = db::delete_pending_worktree_removal(&claimed.path);
-
-    emit_pool_changed(app, mesh_id);
 
     Ok(Some(ClaimedWarmEntry {
         id: claimed.id,
@@ -500,6 +523,54 @@ pub(crate) fn warm_path_under_effective_dir(
         && warm.as_bytes().get(dir.len()) == Some(&b'/')
 }
 
+fn drop_entries(entries: Vec<(i64, String)>, drain: &str) -> usize {
+    let mut dropped = 0usize;
+    for (id, path) in entries {
+        let used = match crate::git::project::is_used_by_a_project(&path) {
+            Ok(used) => used,
+            Err(e) => {
+                tracing::debug!("warm_pool: {drain} leaves row {id} ({path}): {e}");
+                continue;
+            }
+        };
+        // Drop DB row first so the next reconcile can't re-add or re-claim
+        // the same path while we wait on the directory removal.
+        match db::take_warm_worktree(id) {
+            Ok(true) => dropped += 1,
+            Ok(false) => continue,
+            Err(e) => {
+                tracing::warn!(
+                    "warm_pool: {} failed to delete row {} ({}): {}",
+                    drain,
+                    id,
+                    path,
+                    e
+                );
+                continue;
+            }
+        }
+        if used {
+            tracing::info!("warm_pool: {drain} keeps {path}, a project uses this folder");
+            continue;
+        }
+        if let Err(e) = crate::git::worktree::remove_one_worktree(&path) {
+            // Don't fail the drain — the DB row is gone, so the orphan
+            // directory will be cleaned up by the next
+            // `list_stale_warm_worktrees` scan (which won't find a row,
+            // but `process_pending_removals`-style cleanup will). Log
+            // loudly so the user can intervene manually if it persists.
+            tracing::warn!(
+                "warm_pool: {} dropped DB row {} but failed to remove {}: {} (orphan will be GC'd on next reconcile)",
+                drain,
+                id,
+                path,
+                e
+            );
+        }
+    }
+    dropped
+}
+
 /// Drain droppable warm entries whose on-disk path is NOT under the mesh's
 /// current effective directory (issue #1519). Never touches `claimed` rows
 /// (live spawns) or running Agent Nodes — only idle pool inventory.
@@ -519,30 +590,10 @@ pub fn drain_stale_location_entries(
     if stale.is_empty() {
         return Ok(0);
     }
-    let mut dropped = 0usize;
-    for (id, path) in stale {
-        if let Err(e) = db::delete_warm_worktree(id) {
-            tracing::warn!(
-                "warm_pool: stale-location drain failed to delete row {} ({}): {}",
-                id,
-                path,
-                e
-            );
-            continue;
-        }
-        if let Err(e) = crate::git::worktree::remove_one_worktree(&path) {
-            tracing::warn!(
-                "warm_pool: stale-location drain dropped DB row {} but failed to remove {}: {} (orphan will be GC'd on next reconcile)",
-                id,
-                path,
-                e
-            );
-        }
-        dropped += 1;
-    }
+    let dropped = drop_entries(stale, "stale-location drain");
     if dropped > 0 {
         tracing::info!(
-            "warm_pool: drained {} stale-location entries for mesh {} (effective dir changed)",
+            "warm_pool: dropped {} stale-location entries from the pool of mesh {} (effective dir changed)",
             dropped,
             mesh.id
         );
@@ -763,7 +814,7 @@ pub(crate) fn run_pool_setup_with(
     });
     if let Err(error) = &recorded {
         tracing::warn!("warm_pool: setup failed for {path}, discarding the worktree: {error}");
-        if let Err(cleanup) = crate::git::worktree::remove_one_worktree(path) {
+        if let Err(cleanup) = crate::git::worktree::warm::remove_if_still_pooled(path) {
             tracing::warn!("warm_pool: could not remove {path} after a failed setup: {cleanup}");
         }
     }
@@ -1372,7 +1423,7 @@ pub fn reconcile_on_startup(app: tauri::AppHandle) {
             // `detached`), so they own no branch — use the branch-preserving
             // remover. The branch-deleting variant would be a latent footgun
             // if a future `refreshing` worker ever checked out a real branch.
-            crate::git::worktree::remove_one_worktree,
+            crate::git::worktree::warm::remove_if_still_pooled,
             db::delete_warm_worktree,
         ),
         Err(e) => tracing::warn!("warm_pool: stale-row scan failed: {}", e),
@@ -1575,37 +1626,10 @@ pub fn drain_excess_warm_entries(
     let candidates = db::list_oldest_warm_entries_for_mesh(mesh.id, excess)
         .map_err(|e| format!("drain candidate scan for mesh {}: {}", mesh.id, e))?;
 
-    let mut dropped: usize = 0;
-    for (id, path) in candidates {
-        // Drop DB row first so the next reconcile can't re-add or re-claim
-        // the same path while we wait on the directory removal.
-        if let Err(e) = db::delete_warm_worktree(id) {
-            tracing::warn!(
-                "warm_pool: drain failed to delete row {} ({}): {}",
-                id,
-                path,
-                e
-            );
-            continue;
-        }
-        if let Err(e) = crate::git::worktree::remove_one_worktree(&path) {
-            // Don't fail the drain — the DB row is gone, so the orphan
-            // directory will be cleaned up by the next
-            // `list_stale_warm_worktrees` scan (which won't find a row,
-            // but `process_pending_removals`-style cleanup will). Log
-            // loudly so the user can intervene manually if it persists.
-            tracing::warn!(
-                "warm_pool: drain dropped DB row {} but failed to remove {}: {} (orphan will be GC'd on next reconcile)",
-                id,
-                path,
-                e
-            );
-        }
-        dropped += 1;
-    }
+    let dropped = drop_entries(candidates, "drain");
     if dropped > 0 {
         tracing::info!(
-            "warm_pool: drained {} excess entries for mesh {} (target={}, was {})",
+            "warm_pool: dropped {} excess entries from the pool of mesh {} (target={}, was {})",
             dropped,
             mesh.id,
             target,
@@ -1643,12 +1667,14 @@ pub fn refresh_stale_warm_worktrees(mesh: &db::WarmPoolMeshRow) -> Result<usize,
     )
     .map_err(|e| e.to_string())?
     .to_string();
-    let entries = db::list_available_warm_for_mesh(mesh.id)
+    let mut entries = db::list_available_warm_for_mesh(mesh.id)
         .map_err(|e| format!("warm_pool: freshness list for mesh {}: {}", mesh.id, e))?;
+    let projects = crate::git::project::read_project_folders()?;
+    entries.retain(|entry| !crate::git::branches::is_or_contains_any(&entry.path, &projects));
     Ok(refresh_warm_entries(
         &new_sha,
         entries,
-        crate::git::worktree::reset_warm_worktree,
+        crate::git::worktree::warm::reset_if_still_pooled,
         db::mark_warm_worktree_refreshing,
         db::mark_warm_worktree_available,
     ))

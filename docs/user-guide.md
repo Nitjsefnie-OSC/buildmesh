@@ -1749,6 +1749,11 @@ correct or safe by itself:
   processes hold the folder, release their handles or end them, force the
   removal, retry now, or keep the worktree and stop the cleanup.
   Buildmesh keeps retrying in the background while the entry is queued.
+- When a project uses the worktree of a node that you close, the cleanup keeps
+  the folder, its files and its branch, even when the project is only a folder
+  inside that worktree. A notice names the folder. A project that reaches the
+  folder through another mount is not recognised. To delete the worktree later,
+  delete the project first, then use the Repository view.
 - The Mesh may sync from its configured upstream before a new node is created.
   A sync warning does not silently discard the local worktree; inspect the
   Mesh health and Git status before retrying.
@@ -1774,6 +1779,11 @@ worktrees elsewhere. Clear the field to restore inheritance and the `.worktrees`
 To keep the previous layout for new nodes, enter `.claude/worktrees`.
 Existing nodes retain their saved paths, including older `.claude/worktrees`
 checkouts; the default change does not move them.
+
+When a project uses a pre-spawned worktree, or a folder inside it, the pool does
+not delete, move or reset that worktree and does not give it to a node. This
+also holds when you delete the Mesh that owns the pool, and after you delete the
+project that uses it.
 
 Buildmesh adds an in-repository worktree container to Git's local
 `info/exclude`, keeping it out of `git status` without changing the committed

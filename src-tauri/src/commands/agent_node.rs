@@ -46,6 +46,13 @@ pub struct WorktreeCleanupFailedPayload {
     pub retry_not_before: i64,
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "WorktreeKeptPayload.ts")]
+pub struct WorktreeKeptPayload {
+    pub node_name: String,
+    pub worktree_path: String,
+}
+
 /// The `create_agent_node` invoke payload. Tauri IPC commands carry every
 /// primitive as a separate wire parameter, so this stays flat on the wire
 /// (issue #2449) and is read in one piece through `WirePayload` rather than
@@ -333,7 +340,17 @@ pub async fn delete_agent_node(
 pub fn drain_pending_removals(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let _ = crate::commands::run_blocking("drain_pending_removals", move || {
-            for blocked in services::agent_node::process_pending_removals() {
+            let drained = services::agent_node::process_pending_removals();
+            for kept in drained.kept_for_a_project {
+                let _ = app.emit_ipc(
+                    "worktree-kept-for-project",
+                    WorktreeKeptPayload {
+                        node_name: kept.node_name,
+                        worktree_path: kept.worktree_path,
+                    },
+                );
+            }
+            for blocked in drained.blocked {
                 if !blocked.notify {
                     continue;
                 }
@@ -392,6 +409,7 @@ pub enum WorktreeCleanupRetry {
     /// The warm pool has adopted the path for a live spawn, so it was left
     /// alone and the tombstone was dequeued.
     Claimed,
+    UsedByProject,
     /// The queue row or the claim guard could not be read. Nothing was
     /// attempted; the row is untouched.
     QueueReadFailed,
@@ -426,6 +444,9 @@ pub async fn retry_worktree_cleanup(
                 }
                 services::agent_node::CleanupRetryOutcome::ClaimedByLiveSpawn => {
                     (WorktreeCleanupRetry::Claimed, None)
+                }
+                services::agent_node::CleanupRetryOutcome::UsedByProject => {
+                    (WorktreeCleanupRetry::UsedByProject, None)
                 }
                 services::agent_node::CleanupRetryOutcome::QueueReadFailed => {
                     (WorktreeCleanupRetry::QueueReadFailed, None)

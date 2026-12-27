@@ -34,6 +34,7 @@ mod tests {
         list_worktree_enabled_meshes_for_warm_inner, mark_warm_worktree_available_inner,
         warm_pool_claims_path_inner, WarmReconcileEntry, WarmWorktreeStatus,
     };
+    use crate::env::test_helpers::{init_repo_with_commit, TestDir};
     use rusqlite::Connection;
 
     /// The reconcile pass, driven against one connection.
@@ -443,6 +444,7 @@ mod tests {
     /// can't reach into the GC's view mid-iteration.
     #[test]
     fn delete_orphaned_claimed_prunes_every_claimed_row() {
+        let _db = crate::db::test_support::isolated();
         let conn = v20_schema_with_mesh(true);
         crate::db::migrations::evolve_to(crate::db::migrations::SCHEMA_VERSION, &conn).unwrap();
         let tmp = tempfile::TempDir::new().unwrap();
@@ -639,6 +641,18 @@ mod tests {
         );
     }
 
+    fn claim_in_installed_database(folder: &std::path::Path) {
+        let mesh = crate::db::create_mesh("installed", "/repo/installed").unwrap();
+        crate::db::insert_warm_worktree(
+            mesh.id,
+            folder.to_str().unwrap(),
+            "installed",
+            None,
+            WarmWorktreeStatus::Claimed,
+        )
+        .unwrap();
+    }
+
     /// Pin the **crashed-spawn orphan** branch (the hole #697 closes): no
     /// live session on the mesh + directory exists on disk = the spawn
     /// crashed mid-claim without `forget_after_spawn` firing, leaving a
@@ -646,11 +660,13 @@ mod tests {
     /// tear it down so the directory doesn't leak across restarts.
     #[test]
     fn delete_orphaned_claimed_tears_down_orphan_dir_when_no_session() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().join("claimed-orphan");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ORPHAN.md"), "abandoned by a crashed spawn").unwrap();
+        claim_in_installed_database(&dir);
 
         insert_warm_worktree_inner(
             &conn,
@@ -689,6 +705,7 @@ mod tests {
     /// just drops it.
     #[test]
     fn delete_orphaned_claimed_drops_row_when_dir_missing() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         // Path deliberately under a unique key that does NOT exist on disk.
         // (We don't point at `tmp.path()` because the GC's `remove_one_worktree`
@@ -812,6 +829,7 @@ mod tests {
     /// pins both halves of that distinction in a single GC pass.
     #[test]
     fn delete_orphaned_claimed_mixed_adopted_and_orphan_across_meshes() {
+        let _db = crate::db::test_support::isolated();
         let conn = v22_schema_with_agent_nodes(0);
         // Add a second mesh so we can put the orphan on a different mesh
         // than the live session.
@@ -853,6 +871,7 @@ mod tests {
         let orphan_dir = tmp.path().join("mesh2-orphan");
         std::fs::create_dir_all(&orphan_dir).unwrap();
         std::fs::write(orphan_dir.join("ORPHAN.md"), "abandoned on mesh 2").unwrap();
+        claim_in_installed_database(&orphan_dir);
         insert_warm_worktree_inner(
             &conn,
             mesh_2_id,
@@ -991,7 +1010,7 @@ mod tests {
     /// thread that spawned the work.
     #[test]
     fn delete_orphaned_claimed_warm_worktrees_releases_writer_mutex_during_fs_teardown() {
-        let _db = crate::db::test_support::isolated();
+        let _db = crate::db::test_support::isolated_file();
 
         let test_id = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2172,5 +2191,87 @@ mod tests {
                 .any(|line| line.contains("PRIMARY KEY") || line.contains("rowid")),
             "bulk DELETE must use the INTEGER PRIMARY KEY index, got plan: {plan:?}"
         );
+    }
+
+    fn claimed_folders<const N: usize>(names: [&str; N]) -> (TestDir, [std::path::PathBuf; N]) {
+        let root = TestDir::new("claimed-folders");
+        init_repo_with_commit(root.path(), &[("file.txt", "claimed\n")]);
+        let owner = crate::db::create_mesh("owner", root.path().to_str().unwrap()).unwrap();
+        let folders = names.map(|name| {
+            let folder = root.path().join(name);
+            let path = folder.to_string_lossy().to_string();
+            if name.starts_with("linked") {
+                crate::git::worktree::create_git_worktree(
+                    &owner.path,
+                    &path,
+                    name,
+                    "detached",
+                    "HEAD",
+                )
+                .unwrap();
+            } else {
+                std::fs::create_dir(&folder).unwrap();
+            }
+            std::fs::write(folder.join("untracked.txt"), "untracked\n").unwrap();
+            crate::db::insert_warm_worktree(
+                owner.id,
+                &path,
+                name,
+                None,
+                WarmWorktreeStatus::Claimed,
+            )
+            .unwrap();
+            folder
+        });
+        (root, folders)
+    }
+
+    #[test]
+    fn delete_orphaned_claimed_keeps_the_folders_that_a_project_uses() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, [linked, plain, linked_unused, plain_unused]) =
+            claimed_folders(["linked", "plain", "linked-unused", "plain-unused"]);
+        for project in [&linked, &plain] {
+            let project = project.to_string_lossy();
+            crate::db::create_mesh(&project, &project).unwrap();
+        }
+
+        let deleted = crate::db::delete_orphaned_claimed_warm_worktrees().unwrap();
+
+        assert!(linked.join("untracked.txt").exists());
+        assert!(plain.join("untracked.txt").exists());
+        assert!(!linked_unused.exists());
+        assert!(!plain_unused.exists());
+        assert_eq!(deleted, 4);
+    }
+
+    #[test]
+    fn the_teardown_of_an_orphan_keeps_the_folder_of_a_project_that_was_deleted_meanwhile() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, folders) = claimed_folders(["linked", "plain"]);
+
+        for folder in &folders {
+            let path = folder.to_string_lossy();
+            let project = crate::db::create_mesh(&path, &path).unwrap();
+            crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+
+            crate::db::warm_pool::tear_down_warm_worktree_path(&path);
+
+            assert!(folder.join("untracked.txt").exists(), "{path}");
+        }
+    }
+
+    #[test]
+    fn delete_orphaned_claimed_deletes_no_folder_when_the_projects_cannot_be_read() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, [linked, plain]) = claimed_folders(["linked", "plain"]);
+        crate::db::write_conn()
+            .execute("UPDATE meshes SET path = x'00'", [])
+            .unwrap();
+
+        crate::db::delete_orphaned_claimed_warm_worktrees().unwrap();
+
+        assert!(linked.join("untracked.txt").exists());
+        assert!(plain.join("untracked.txt").exists());
     }
 }

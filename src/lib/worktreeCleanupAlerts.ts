@@ -1,6 +1,7 @@
 // Failure events record the problem; recovery opens only after explicit Resolve.
 
 import type { WorktreeCleanupFailedPayload } from '../types/generated/WorktreeCleanupFailedPayload';
+import type { WorktreeKeptPayload } from '../types/generated/WorktreeKeptPayload';
 import { operationLabel } from './worktreeCleanupDiagnostics';
 import { addToast } from '../stores/toastStore';
 
@@ -23,4 +24,8 @@ export function reportBlockedWorktreeCleanup(
     kind: 'worktree-cleanup', path: payload.worktree_path, nodeName: payload.node_name,
     detail: `${operationLabel(payload.operation)} failed: ${payload.error}`,
   });
+}
+
+export function reportWorktreeKeptForProject(payload: WorktreeKeptPayload): void {
+  addToast('Worktree', `Kept the worktree for ${payload.node_name} (${payload.worktree_path}): a project uses this folder.`, 'info');
 }

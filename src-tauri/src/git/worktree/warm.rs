@@ -173,6 +173,28 @@ pub(crate) fn prepare_claimed_worktree(
     Ok(())
 }
 
+pub(crate) fn is_still_pooled(path: &str) -> Result<bool, String> {
+    if crate::git::project::is_used_by_a_project(path)? {
+        return Ok(false);
+    }
+    crate::db::is_warm_pool_path(path).map_err(|e| format!("cannot read the pool entry: {e}"))
+}
+
+pub(crate) fn remove_if_still_pooled(path: &str) -> Result<(), String> {
+    if !is_still_pooled(path)? {
+        tracing::info!("warm_pool: keeping {path}, a project uses it or it has left the pool");
+        return Ok(());
+    }
+    super::remove_one_worktree(path)
+}
+
+pub(crate) fn reset_if_still_pooled(path: &str, sha: &str) -> Result<(), String> {
+    if !is_still_pooled(path)? {
+        return Err("a project uses this folder, or it has left the pool".to_string());
+    }
+    super::reset_warm_worktree(path, sha)
+}
+
 /// Shared `git -C <host_path> checkout <args…>` runner for the warm-pool
 /// checkout paths (manual mode-upgrade and Issue/PR adoption). Centralises the
 /// `command_no_window` plumbing and the stderr-surfacing error shape so a

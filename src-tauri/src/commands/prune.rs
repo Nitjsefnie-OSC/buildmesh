@@ -7,12 +7,11 @@
 use crate::db;
 use crate::env::{active_node_branches, to_host_path};
 use crate::git::branches::{
-    collect_prune_info, comparable_folder, delete_branches_in_repo, is_or_contains_any,
-    path_is_active, reject_blocked,
+    collect_prune_info, delete_branches_in_repo, is_or_contains_any, path_is_active, reject_blocked,
 };
+use crate::git::project::read_project_folders;
 use crate::git::worktree::{WorktreeDeleteCheck, WorktreeDeleteRequest};
 use crate::models::GitRepoPruneInfo;
-use std::path::PathBuf;
 
 /// Discover all local branches, worktrees, and remote-tracking branches for
 /// the repo(s) in a mesh. MVP: the mesh path is treated as a single repo.
@@ -65,14 +64,6 @@ fn get_git_prune_info_blocking(mesh_id: i64) -> Result<Vec<GitRepoPruneInfo>, St
         worktree.is_project = is_or_contains_any(&worktree.path, &project_folders);
     }
     Ok(vec![info])
-}
-
-fn read_project_folders() -> Result<Vec<PathBuf>, String> {
-    let meshes = db::list_meshes().map_err(|e| format!("cannot read the project list: {e}"))?;
-    Ok(meshes
-        .iter()
-        .map(|mesh| comparable_folder(&mesh.path))
-        .collect())
 }
 
 /// Force-delete local branches by name from the repo at `worktree_path`.

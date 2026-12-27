@@ -1,6 +1,7 @@
 //! Mesh service — creation with path/name extraction logic
 
 use crate::db;
+use crate::git::branches::{comparable_folder, is_or_contains_any};
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 use crate::models::Mesh;
 
@@ -48,6 +49,29 @@ pub fn name_from_path(path: &str) -> String {
             let result = path.rsplit(|c| c == sep).next().unwrap_or(path).to_string();
             result
         })
+}
+
+pub(crate) fn release_worktrees_used_by(mesh_id: i64) -> Result<(), String> {
+    let project = match db::get_mesh_by_id(mesh_id) {
+        Ok(mesh) => [comparable_folder(&mesh.path)],
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    for cleanup in db::list_pending_worktree_removals().map_err(|e| e.to_string())? {
+        let path = &cleanup.worktree_path;
+        if is_or_contains_any(path, &project) {
+            let dismissed = super::agent_node::dismiss_pending_worktree_removal(path);
+            if let Some(error) = dismissed.failure(path) {
+                return Err(error);
+            }
+        }
+    }
+    for (id, path) in db::list_warm_entries().map_err(|e| e.to_string())? {
+        if is_or_contains_any(&path, &project) {
+            db::delete_warm_worktree(id).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 /// Create a test mesh in a temporary directory.

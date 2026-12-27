@@ -160,13 +160,14 @@ it('cancels an in-flight watcher read on unmount', async () => {
   expect(useToastStore.getState().cleanupLoading).toBe(false);
 });
 
-it.each(['removed', 'gone', 'claimed', 'still-blocked', 'queue-read-failed'] as const)('records the actual recovery outcome for %s', async status => {
+it.each(['removed', 'gone', 'claimed', 'used-by-project', 'still-blocked', 'queue-read-failed'] as const)('records the actual recovery outcome for %s', async status => {
   addToast('Worktree', 'Failed', 'warning', action);
   vi.mocked(api.retryWorktreeCleanup).mockResolvedValue({ status, record: status === 'still-blocked' ? entry : null });
   await useBlockedCleanupStore.getState().retry(entry.worktree_path);
   const notification = useToastStore.getState().notifications.find(n => n.action?.path === entry.worktree_path)!;
   expect(needsAttention(notification)).toBe(status === 'still-blocked' || status === 'queue-read-failed');
   if (status === 'claimed') expect(notification.action?.resolution).toContain('live agent');
+  if (status === 'used-by-project') expect(notification.action?.resolution).toContain('a project uses');
   if (status === 'gone') expect(notification.action?.resolution).toBe('No longer awaiting cleanup.');
   if (status === 'removed') expect(notification.action?.resolution).toContain('Removed');
 });

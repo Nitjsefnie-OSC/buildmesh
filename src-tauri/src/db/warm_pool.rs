@@ -248,6 +248,11 @@ pub fn delete_warm_worktree(id: i64) -> SqlResult<()> {
     delete_warm_worktree_inner(&db, id)
 }
 
+pub(crate) fn take_warm_worktree(id: i64) -> SqlResult<bool> {
+    let db = write_conn();
+    Ok(batch_delete_warm_worktrees_by_id(&db, &[id])? > 0)
+}
+
 /// Lock-free `_inner` so the use-site guard in
 /// `services::warm_pool::recheck_after_claim` can drop a row against an
 /// in-memory test connection without taking the global DB writer. The
@@ -567,11 +572,6 @@ pub fn delete_orphaned_claimed_warm_worktrees() -> SqlResult<usize> {
     // a DB read it self-deadlocks against the guard we're holding.
 
     // ---- Phase 2: filesystem teardown, lock-free ----
-    //
-    // The plan carries everything the FS phase needs (no DB lookup
-    // happens here). Failures are intentionally swallowed — a stuck
-    // orphan row is strictly less harmful than blocking the row drop on
-    // a flaky filesystem; the next reconcile pass retries the teardown.
     for (_id, path, tear_down) in &plan {
         if *tear_down {
             tear_down_warm_worktree_path(path);
@@ -682,8 +682,6 @@ fn plan_orphan_cleanup(
 }
 
 /// Phase 2 helper: best-effort teardown of one warm pool worktree path.
-/// Pure FS / subprocess — MUST NOT touch the DB. The caller is responsible
-/// for holding no DB mutex across this call (issue #1228).
 ///
 /// Two-step teardown: `remove_one_worktree` is the polite path that clears
 /// `git worktree remove --force` metadata; if it returns `Err` (test
@@ -693,9 +691,10 @@ fn plan_orphan_cleanup(
 /// first so a real git worktree loses its bookkeeping before the dir
 /// goes (which is what unblocks a future `git worktree add` for the same
 /// slug).
-fn tear_down_warm_worktree_path(path: &str) {
-    if crate::git::worktree::remove_one_worktree(path).is_err()
+pub(super) fn tear_down_warm_worktree_path(path: &str) {
+    if crate::git::worktree::warm::remove_if_still_pooled(path).is_err()
         && std::path::Path::new(path).exists()
+        && crate::git::worktree::warm::is_still_pooled(path) == Ok(true)
     {
         let _ = std::fs::remove_dir_all(path);
     }
@@ -888,6 +887,15 @@ pub(crate) fn list_all_droppable_warm_entries_for_mesh_inner(
          ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map(params![mesh_id], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.collect()
+}
+
+pub(crate) fn list_warm_entries() -> SqlResult<Vec<(i64, String)>> {
+    let db = read_conn()?;
+    let mut stmt = db.prepare("SELECT id, path FROM warm_worktrees")?;
+    let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
     rows.collect()

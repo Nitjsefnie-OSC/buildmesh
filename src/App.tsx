@@ -4,6 +4,7 @@ import type { ProviderErrorPayload } from './types/generated/ProviderErrorPayloa
 import type { ProviderWarningPayload } from './types/generated/ProviderWarningPayload';
 import type { ResumeFailedPayload } from './types/generated/ResumeFailedPayload';
 import type { WorktreeCleanupFailedPayload } from './types/generated/WorktreeCleanupFailedPayload';
+import type { WorktreeKeptPayload } from './types/generated/WorktreeKeptPayload';
 import type { CircuitAgentBlockedPayload } from './types/generated/CircuitAgentBlockedPayload';
 import { reportCircuitInput, watchAgentInputNotifications } from './lib/agentInputNotifications';
 import { isAgentInput } from './lib/notifications';
@@ -316,6 +317,15 @@ function App() {
         );
       },
     );
+    return () => { unlisten.then((fn) => fn()); };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<WorktreeKeptPayload>('worktree-kept-for-project', (event) => {
+      void import('./lib/worktreeCleanupAlerts').then((module) =>
+        module.reportWorktreeKeptForProject(event.payload),
+      );
+    });
     return () => { unlisten.then((fn) => fn()); };
   }, []);
 

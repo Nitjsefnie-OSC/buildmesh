@@ -701,6 +701,20 @@ pub(crate) fn active_paths_with_cache(
     paths
 }
 
+pub(crate) fn read_project_folders() -> Result<Vec<std::path::PathBuf>, String> {
+    let meshes =
+        crate::db::list_meshes().map_err(|e| format!("cannot read the project list: {e}"))?;
+    Ok(meshes
+        .iter()
+        .map(|mesh| crate::git::branches::comparable_folder(&mesh.path))
+        .collect())
+}
+
+pub(crate) fn is_used_by_a_project(folder: &str) -> Result<bool, String> {
+    read_project_folders()
+        .map(|projects| crate::git::branches::is_or_contains_any(folder, &projects))
+}
+
 /// Whether this folder has a repository that a Worktree Node could be cut
 /// from — the question a new mesh's worktree strategy is decided by.
 ///
