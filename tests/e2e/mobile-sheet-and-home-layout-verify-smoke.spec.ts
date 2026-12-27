@@ -364,6 +364,20 @@ test('Escape in the delete dialog keeps the launch settings and their unsaved ch
   await expect(sheet).toHaveCount(0);
 });
 
+test('Start review focuses Cancel and closes on Escape on every opening', async ({ page }) => {
+  await openPhone(page, { theme: 'dark', replies: reviews });
+  const sheet = await openStartReview(page);
+  for (const opening of ['first', 'second']) {
+    if (opening === 'second') await page.getByRole('button', { name: 'Start review…' }).click();
+    await expect(sheet.getByLabel('Review Circuit')).toBeVisible();
+    await expect(sheet.getByLabel('Reviewer launch configuration')).toBeEnabled();
+    await settled(sheet);
+    await expect(byName('button', 'Cancel')(sheet), `the focus after the choices load on the ${opening} opening`).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(sheet, `the sheet after Escape on the ${opening} opening`).toHaveCount(0);
+  }
+});
+
 test('the headings of both launch lists look the same', async ({ page }) => {
   await openPhone(page, { theme: 'dark' });
   const looks = [];

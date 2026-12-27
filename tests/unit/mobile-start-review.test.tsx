@@ -136,3 +136,16 @@ it('aborts closed launch reads and ignores a stale response after reopening', as
   expect(screen.getByRole('option', { name: 'Codex' })).toBeTruthy();
   expect(screen.queryByRole('option', { name: 'Old menu' })).toBeNull();
 });
+
+it('drops the error of a failed load when it opens again', async () => {
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url === '/api/providers' ? response([])
+    : ++reads === 1 ? response({ error: 'Choices unavailable' }, 503) : response([{ circuit_id: null, name: 'Built-in Review Blueprint' }]))));
+  render(<StartReview nodeId={17} onAuthFailed={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Start review…' }));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Choices unavailable');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start review…' }));
+  await screen.findByText('Built-in Review Blueprint');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

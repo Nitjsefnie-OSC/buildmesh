@@ -26,8 +26,6 @@ export function StartReview({ nodeId, onAuthFailed, onBusyChange }: { nodeId: nu
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    setOptions(null);
-    setError('');
     listNodeReviews(nodeId, controller.signal).then((rows) => {
       if (!controller.signal.aborted) {
         setOptions(rows);
@@ -38,7 +36,11 @@ export function StartReview({ nodeId, onAuthFailed, onBusyChange }: { nodeId: nu
       if (isAuthError(e)) onAuthFailed();
       else setError((e as Error).message);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setOptions(null);
+      setError('');
+    };
   }, [open, nodeId, onAuthFailed]);
 
   useEffect(() => {
