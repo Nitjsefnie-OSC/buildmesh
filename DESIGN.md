@@ -237,8 +237,8 @@ Never put one on a control whose panel repeats its own label.
 | `bg-base` | `#0a0a0e` | `#fafafa` | App background, terminal background |
 | `bg-surface` | `#131318` | `#ffffff` | Panels, sidebar, app bar |
 | `bg-overlay` | `#1c1c24` | `#ffffff` | Floating layers (menus, modals) |
-| `bg-card` | `#1a1a21` | `#f5f5f7` | Cards, selected rows |
-| `bg-card-hover` | `#21212a` | `#ebebed` | Hover/pressed state on cards |
+| `bg-card` | `#1a1a21` | `#f5f5f7` | Cards |
+| `bg-card-hover` | `#21212a` | `#ebebed` | Hover/pressed state on cards, rows and quiet controls |
 | `bg-input` | `#0e0e13` | `#ffffff` | Text fields |
 | `bg-selection` | `#1a2a3a` | `#cce8ff` | Active selection fill (omnibar row, lists) |
 | `bg-highlight` | `rgba(0,212,255,0.06)` | `rgba(8,145,178,0.06)` | Cyan wash for highlighted regions |
@@ -265,17 +265,17 @@ not use `text-muted` for information the user needs to act on — that is what
 | Token | Dark | Light | Use |
 |---|---|---|---|
 | `accent-cyan` | `#00d4ff` | `#0891b2` | Brand, focus rings, active states, interactive links |
-| `accent-cyan-strong` | `#00d4ff` | `#155e75` | The cyan **as text** — Circuits trigger-category labels |
+| `accent-cyan-strong` | `#00d4ff` | `#155e75` | The cyan **as text**, such as Circuits trigger-category labels, and as a glyph where `accent-cyan` is under the 3:1 floor |
 | `accent-cyan-dim` / `-glow` | 15% / 8% alpha | same hue | Selected fills, hover washes |
 | `accent-blue` | `#0ea5e9` | `#0284c7` | Pressed/deep step of the accent |
 | `accent-violet` | `#8b5cf6` | `#7c3aed` | AI/agent actions only (spawn, autopilot, rename suggestion) |
 | `accent-violet-strong` | `#c4b5fd` | `#5b21b6` | The violet **as text** — labels and links on agent actions |
 | `accent-green` | `#22c55e` | `#16a34a` | Success / diff-added |
-| `status-success-strong` | `#22c55e` | `#166534` | The green **as text** — Circuits action-category labels |
+| `status-success-strong` | `#22c55e` | `#166534` | The green **as text**, such as Circuits action-category labels, and as a mark on `bg-selection` |
 | `accent-amber` | `#f59e0b` | `#d97706` | Warning / diff-modified / needs attention |
-| `status-warning-strong` | `#f59e0b` | `#92400e` | The amber **as text** — Circuits gate-category labels |
+| `status-warning-strong` | `#f59e0b` | `#92400e` | The amber **as text**, such as Circuits gate-category labels, and as a mark on `bg-selection` |
 | `accent-red` | `#ef4444` | `#dc2626` | Error / diff-deleted / destructive |
-| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** — failure lines on Relay and on Companion action cards, where `status-error` measures 4.44:1 on `bg-card` in the light theme, and the **Cancel task** label in Companion mode |
+| `status-error-strong` | `#ef4444` | `#991b1b` | The red **as text** where `status-error` is under the 4.5:1 floor, such as failure lines on `bg-card` in the light theme (4.44:1), and the **Cancel task** label in Companion mode |
 
 On light backgrounds the accents darken one step (cyan-500 → cyan-600 etc.)
 because the dark-theme hues fall below 3:1 on near-white. Always consume the
@@ -680,6 +680,9 @@ it is updated too.
   `text-text-primary`.
 - **Icon buttons:** square hit area, `text-text-secondary` glyph, hover fill
   `bg-bg-card-hover`; never a bare glyph without an `aria-label` and tooltip.
+  Give a new one inside a mesh header, a Mesh Channel roster row or a Probe row
+  the hover fill `bg-bg-overlay`: those rows hover to `bg-bg-card-hover`
+  themselves.
   Compact desktop targets are at least 24 CSS pixels in each dimension; use
   explicit pixel bounds because the desktop root type scale is 13px.
   Resume/Restart stay visible when available; icons may remain compact.
@@ -830,12 +833,12 @@ asserts both budgets (32px and 56px) when run with `scripts/ui-shot.mjs`.
 What a node row and a mesh row draw at rest is set by the
 [at-rest budgets](#at-rest-budgets): a node row is one line.
 
-A node row carries no mesh tint: the mesh card's colour rail names the mesh,
-and the only filled row is the selected one (`bg-bg-selection`). Hover is
-`bg-bg-card-hover`. The spawn control is neutral and appears once at rest —
-on the selected mesh, on an empty mesh, and on every mesh while none is
-selected — and on hover or keyboard focus elsewhere; it keeps its place in
-the layout while hidden.
+A node row carries no mesh tint: the mesh card's colour rail names the mesh.
+The selected mesh header and the selected node row have the selection fill, and
+the others hover, as [Menus and list rows](#menus-and-list-rows) sets out. The
+spawn control is neutral and appears once at rest — on the selected mesh, on an
+empty mesh, and on every mesh while none is selected — and on hover or keyboard
+focus elsewhere; it keeps its place in the layout while hidden.
 
 A mesh header is one line: colour pill, name, expand chevron, then the tier 1
 marks, with the Channel and spawn controls at the trailing edge
@@ -877,7 +880,8 @@ re-render while scrolling.
 - Rows: `w-full text-left px-3 py-1 text-micro`, hover `bg-bg-card-hover`,
   keyboard/active selection `bg-bg-selection` with a `border-l-accent-cyan`
   caret edge (omnibar). Hover paint is CSS-only and must not fight the
-  keyboard caret.
+  keyboard caret. A selected row takes no hover fill, so it stays stronger than
+  a hovered neighbour.
 - Section labels inside menus: `text-micro`, uppercase, `text-text-muted`.
 - Native-disabled actions in a roving `role="menu"` may stay visible to
   explain unavailable operations, but they are excluded from initial focus
