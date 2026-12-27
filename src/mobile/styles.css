@@ -129,7 +129,7 @@
 .usage-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; overflow-wrap: anywhere; min-width: 0; }
 .usage-card h2 { font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); margin: 0; }
 .usage-card p { font-size: calc(14px * var(--mobile-text-scale, 1)); }
-.usage-card a { color: var(--accent-strong); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); padding: 12px 0; }
+.usage-card a { color: var(--accent-strong); font-size: calc(var(--mobile-type-metadata) * var(--mobile-text-scale, 1)); min-height: 44px; }
 .usage-value { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: calc(14px * var(--mobile-text-scale, 1)); flex-wrap: wrap; }
 .usage-value > span:last-child { font-variant-numeric: tabular-nums; }
 .usage-window { margin-top: 14px; }
@@ -479,6 +479,7 @@ button {
   font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1));
   outline: none;
   min-width: 0;
+  min-height: 44px;
   width: 100%;
 }
 .field:focus {
@@ -504,6 +505,7 @@ button {
   align-items: center;
   gap: 12px;
   width: 100%;
+  min-height: 44px;
   text-align: left;
   color: inherit;
   background: var(--surface);
@@ -865,6 +867,14 @@ button {
   font-size: calc(18px * var(--mobile-text-scale, 1));
   line-height: 1;
   cursor: pointer;
+}
+.toast a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 12px 0;
+  color: inherit;
 }
 .toast.success .toast-dismiss,
 .toast.error .toast-dismiss {
@@ -1560,6 +1570,10 @@ label.settings-switch-row {
   margin-top: 8px;
 }
 .request-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
@@ -1775,7 +1789,7 @@ button:disabled {
 .pulls-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pulls-heading h2 { flex: 1; font-size: calc(var(--mobile-type-text-field) * var(--mobile-text-scale, 1)); }
 .pull-request-card { padding: 16px; margin-block: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow-wrap: anywhere; }
-.pull-request-card a { color: var(--accent-strong); }
+.pull-request-card a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-strong); }
 .pull-request-card p { font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1)); color: var(--text-dim); }
 /* Circuit Run status on the node card: two lines, then an ellipsis. The
    amber tone marks a run that is waiting for the person, not merely running. */
@@ -1799,6 +1813,7 @@ button:disabled {
 .circuit-need p { color: var(--text); }
 .circuit-need .btn-ghost:disabled { background: var(--surface); }
 .circuit-need ul { margin: 0 0 8px; padding-left: 18px; font-size: calc(var(--mobile-type-body) * var(--mobile-text-scale, 1)); color: var(--text-dim); }
+.circuit-run summary { min-height: 44px; align-content: center; }
 .circuit-report { white-space: pre-wrap; }
 
 .filter-chips {
