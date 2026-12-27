@@ -7,6 +7,7 @@
 //! so the command layer never holds a `Repository` handle.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use git2::{BranchType, Oid, Repository};
@@ -143,12 +144,14 @@ pub(crate) fn collect_prune_info_within(
     // don't trip `is_active`, but they *do* appear in this map.
     let mut worktrees: Vec<WorktreeInfo> = Vec::new();
     let mut branch_to_wt_path: HashMap<String, String> = HashMap::new();
+    let mut opened_folder: Option<PathBuf> = None;
 
     if let Some(workdir) = repo.workdir() {
         let path = workdir
             .to_string_lossy()
-            .trim_end_matches(['/', '\\'])
+            .trim_end_matches(std::path::is_separator)
             .to_string();
+        opened_folder = Some(comparable_folder(&path));
         let branch = primitives::head_branch_name(&repo);
         if let Some(ref b) = branch {
             branch_to_wt_path.insert(b.clone(), path.clone());
@@ -163,6 +166,7 @@ pub(crate) fn collect_prune_info_within(
             // so this function stays DB-free.
             is_pool: is_pool_path(&path),
             is_main: !repo.is_worktree(),
+            is_project: false,
             branch,
             path,
         });
@@ -177,8 +181,11 @@ pub(crate) fn collect_prune_info_within(
             let path = wt
                 .path()
                 .to_string_lossy()
-                .trim_end_matches(['/', '\\'])
+                .trim_end_matches(std::path::is_separator)
                 .to_string();
+            if opened_folder.as_ref() == Some(&comparable_folder(&path)) {
+                continue;
+            }
             let branch = Repository::open(wt.path())
                 .ok()
                 .and_then(|r| primitives::head_branch_name(&r));
@@ -190,6 +197,7 @@ pub(crate) fn collect_prune_info_within(
                 is_stale: branch_is_stale(&branch, &local_names),
                 is_pool: is_pool_path(&path),
                 is_main: false,
+                is_project: false,
                 branch,
                 path,
             });
@@ -340,6 +348,49 @@ pub(crate) fn path_is_active(path: &str, active_paths: &[String]) -> bool {
     active_paths
         .iter()
         .any(|p| primitives::normalize_for_compare(p) == norm)
+}
+
+const MAX_LINKS_FOLLOWED: usize = 40;
+
+fn resolve_folder(path: &Path, links_left: usize) -> PathBuf {
+    let path = path.components().as_path();
+    path.ancestors()
+        .filter(|folder| cfg!(windows) || folder.parent().is_some())
+        .find_map(|folder| {
+            let rest = path.strip_prefix(folder).ok()?;
+            let resolved = std::fs::canonicalize(folder).ok().or_else(|| {
+                let links_left = links_left.checked_sub(1)?;
+                let target = std::fs::read_link(folder).ok()?;
+                Some(resolve_folder(&folder.parent()?.join(target), links_left))
+            })?;
+            Some(resolved.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+pub(crate) fn comparable_folder(path: &str) -> PathBuf {
+    let mut host = crate::env::to_host_path(path);
+    if cfg!(windows) {
+        host = host.replace('/', "\\");
+    }
+    let folder = resolve_folder(Path::new(&host), MAX_LINKS_FOLLOWED);
+    match crate::env::wsl_host_path_aliases(&folder)
+        .into_iter()
+        .next()
+    {
+        Some(alias) => PathBuf::from(alias),
+        None if cfg!(windows) => {
+            PathBuf::from(crate::env::canonical_host_path_string(&folder).to_lowercase())
+        }
+        None => folder,
+    }
+}
+
+pub(crate) fn is_or_contains_any(folder: &str, comparable_folders: &[PathBuf]) -> bool {
+    let folder = comparable_folder(folder);
+    comparable_folders
+        .iter()
+        .any(|other| other.starts_with(&folder))
 }
 
 /// A worktree is stale when it points at a branch that no longer exists

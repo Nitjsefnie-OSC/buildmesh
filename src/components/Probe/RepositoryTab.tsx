@@ -105,7 +105,8 @@ function describeRisk(check: WorktreeDeleteCheck): string | null {
   return risks.length > 0 ? risks.join(' and ') : null;
 }
 
-const isUndeletableWorktree = (w: WorktreeInfo) => w.is_active || w.is_pool || w.is_main;
+const isUndeletableWorktree = (w: WorktreeInfo) =>
+  w.is_active || w.is_pool || w.is_main || w.is_project;
 
 const isRecommendedWorktree = (w: WorktreeInfo) => !isUndeletableWorktree(w) && w.is_stale;
 
@@ -1036,6 +1037,8 @@ function RepoBlock({ repo, selected, changedWorktrees, onToggle, onPruneRemote, 
                   title={
                     w.is_main
                       ? 'Main checkout — cannot delete'
+                      : w.is_project
+                      ? 'Used by a project — cannot delete'
                       : w.is_active
                       ? 'Active — cannot delete'
                       : w.is_pool
