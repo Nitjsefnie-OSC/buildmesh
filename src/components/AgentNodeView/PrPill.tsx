@@ -244,7 +244,7 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
             onClick={handleOpen}
             aria-label={`Open pull request #${openPr.number} on GitHub`}
             title={merging ? 'Merge in progress' : openPr.url}
-            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-primary"
+            className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-card-hover hover:text-accent-cyan-strong transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-primary"
           >
             <span className="inline-flex items-center gap-1">
               Open on GitHub
@@ -281,7 +281,7 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
                 onClick={handleCancelConfirm}
                 aria-label={`Cancel merge of pull request #${openPr.number}`}
                 title="Cancel"
-                className="w-full px-3 py-1.5 text-left text-micro text-text-muted hover:bg-bg-base hover:text-text-secondary transition-colors"
+                className="w-full px-3 py-1.5 text-left text-micro text-text-muted hover:bg-bg-card-hover hover:text-text-secondary transition-colors"
               >
                 Cancel
               </button>
@@ -306,7 +306,7 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
               onClick={handleArmConfirm}
               aria-label={`Merge pull request #${openPr.number}`}
               title="Merge pull request (squash & delete branch)"
-              className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors"
+              className="w-full px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-card-hover hover:text-accent-cyan-strong transition-colors"
             >
               Merge (squash &amp; delete branch)
             </button>
@@ -319,7 +319,7 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
             data-testid="pr-spawn-reviewer"
             aria-label={`Spawn reviewer agent for pull request #${openPr.number}`}
             title={merging ? 'Merge in progress' : 'Spawn a reviewer agent for this PR in its own worktree'}
-            className="w-full border-t border-border-subtle px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-base hover:text-accent-cyan transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-primary"
+            className="w-full border-t border-border-subtle px-3 py-1.5 text-left text-micro text-text-primary hover:bg-bg-card-hover hover:text-accent-cyan-strong transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-primary"
           >
             Spawn reviewer agent…
           </button>

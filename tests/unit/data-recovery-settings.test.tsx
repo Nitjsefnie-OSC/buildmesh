@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { invoke } from '@tauri-apps/api/core';
 import { openSettingsPane } from '../utils/settings-panes';
 import { AppSettingsModal } from '../../src/components/AppSettings/AppSettingsModal';
+import { SettingsSection } from '../../src/components/AppSettings/SettingsRow';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 /**
  * Settings > Data & Diagnostics (issue #1537).
@@ -186,6 +188,26 @@ describe('Settings > Data & Diagnostics (issue #1537)', () => {
     ).toBeTruthy();
     expect(within(pane).getByText(/newest 3 automatic snapshots/i)).toBeTruthy();
     expect(within(pane).getByText(/You currently have 2\./)).toBeTruthy();
+  });
+
+  it('fills one action and gives every other button the surface hover', async () => {
+    mockBackend({ info: { pending_restore: true } });
+    const pane = await openPane();
+    await within(pane).findByTestId('settings-data-recovery-cancel-restore');
+    const buttons = within(pane).getAllByRole('button');
+    const filled = buttons.filter(button => button.className.includes('bg-accent-cyan/80'));
+    expect(filled.map(button => button.textContent)).toEqual(['Create snapshot']);
+    const secondary = buttons.filter(button => !filled.includes(button));
+    expect(secondary).toHaveLength(6);
+    secondary.forEach(button => expectSurfaceHover(button));
+  });
+
+  it('takes the heading style of the shared Settings section', async () => {
+    mockBackend();
+    const pane = await openPane();
+    const heading = within(pane).getByRole('heading', { name: 'Data & Diagnostics' });
+    render(<SettingsSection title="Shared section">{null}</SettingsSection>);
+    expect(heading.className).toBe(screen.getByRole('heading', { name: 'Shared section' }).className);
   });
 
   it('runs the quick check and reports a healthy database as healthy', async () => {

@@ -49,6 +49,9 @@ type Busy = 'none' | 'quick' | 'full' | 'snapshot' | 'export' | 'inspect' | 'sta
 const coerceSnapshots = (value: unknown): StateSnapshot[] =>
   Array.isArray(value) ? value : [];
 
+const SECONDARY_BUTTON =
+  'px-4 py-2 text-base text-text-secondary border border-border-strong rounded-md hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-text-secondary';
+
 export function DataRecoverySection() {
   const [info, setInfo] = useState<StateRecoveryInfo | null>(null);
   const [snapshots, setSnapshots] = useState<StateSnapshot[]>([]);
@@ -180,7 +183,7 @@ export function DataRecoverySection() {
   return (
     <div className="pt-6 border-t border-border-subtle space-y-6" data-testid="settings-data-recovery">
       <div>
-        <h3 className="text-lg font-medium text-text-secondary">Data &amp; Diagnostics</h3>
+        <h3 className="text-lg font-semibold text-text-primary">Data &amp; Diagnostics</h3>
         <p className="text-meta text-text-muted mt-1">
           Back up, check, and restore the Meshes, Agent Nodes, Circuits, and preferences Buildmesh
           has stored on this device.
@@ -221,7 +224,7 @@ export function DataRecoverySection() {
             type="button"
             onClick={handleCancelRestore}
             disabled={disabled}
-            className="px-3 py-2 text-base text-text-secondary hover:text-text-primary disabled:opacity-50"
+            className={SECONDARY_BUTTON}
             data-testid="settings-data-recovery-cancel-restore"
           >
             Cancel the staged restore
@@ -241,7 +244,7 @@ export function DataRecoverySection() {
             type="button"
             onClick={handleQuickCheck}
             disabled={disabled}
-            className="px-4 py-2 border border-transparent bg-accent-cyan/80 text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted font-medium text-base rounded-md"
+            className={SECONDARY_BUTTON}
             data-testid="settings-data-recovery-quick-check"
           >
             {busy === 'quick' ? 'Checking…' : 'Run quick check'}
@@ -250,7 +253,7 @@ export function DataRecoverySection() {
             type="button"
             onClick={handleFullCheck}
             disabled={disabled}
-            className="px-4 py-2 border border-transparent bg-accent-cyan/80 text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted font-medium text-base rounded-md"
+            className={SECONDARY_BUTTON}
             data-testid="settings-data-recovery-full-check"
           >
             {busy === 'full' ? 'Checking…' : 'Run full check'}
@@ -289,7 +292,7 @@ export function DataRecoverySection() {
             type="button"
             onClick={handleExport}
             disabled={disabled}
-            className="px-4 py-2 border border-transparent bg-accent-cyan/80 text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted font-medium text-base rounded-md"
+            className={SECONDARY_BUTTON}
             data-testid="settings-data-recovery-export"
           >
             {busy === 'export' ? 'Exporting…' : 'Export a copy…'}
@@ -354,7 +357,7 @@ export function DataRecoverySection() {
             type="button"
             onClick={handleInspect}
             disabled={disabled}
-            className="px-4 py-2 border border-transparent bg-accent-cyan/80 text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted font-medium text-base rounded-md"
+            className={SECONDARY_BUTTON}
             data-testid="settings-data-recovery-inspect"
           >
             {busy === 'inspect' ? 'Reading…' : 'Choose a file…'}
@@ -404,7 +407,7 @@ export function DataRecoverySection() {
           type="button"
           onClick={handleOpenFolder}
           disabled={disabled || !info}
-          className="px-4 py-2 border border-transparent bg-accent-cyan/80 text-on-accent-cyan hover:bg-accent-cyan active:bg-accent-blue disabled:bg-bg-card-hover disabled:text-text-muted font-medium text-base rounded-md"
+          className={SECONDARY_BUTTON}
           data-testid="settings-data-recovery-open-folder"
         >
           {busy === 'open' ? 'Opening…' : 'Open data folder'}

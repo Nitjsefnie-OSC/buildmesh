@@ -563,7 +563,7 @@ function CircuitFlowEditorInner({ circuit, runs, onClose, onSaved }: CircuitFlow
               type="button"
               onClick={handleCancelDiscard}
               data-testid="editor-discard-cancel"
-              className="px-3 py-1 text-meta rounded-md bg-bg-card text-text-secondary hover:bg-border-subtle"
+              className="px-3 py-1 text-meta rounded-md bg-bg-card text-text-secondary hover:bg-bg-card-hover hover:text-text-primary"
             >
               Keep editing
             </button>

@@ -86,7 +86,7 @@ class ThemeBrandingTest {
             assertEquals(0xff00d4ff.toInt(), palette.onSecondaryContainer.toArgb())
             assertEquals(0xff131318.toInt(), palette.surfaceContainer.toArgb())
             assertEquals(0xff1c1c24.toInt(), palette.surfaceContainerHigh.toArgb())
-            assertEquals(0xffef4444.toInt(), palette.onErrorContainer.toArgb())
+            assertEquals(0xfff87171.toInt(), palette.onErrorContainer.toArgb())
             assertEquals(DarkMeshColors.background.toArgb(), MeshColors.background.toArgb())
             assertSystemBarsFollow(light = false)
         }

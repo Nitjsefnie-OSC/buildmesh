@@ -95,7 +95,7 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
       )}
       <button type="button" ref={triggerRef} aria-label={`Edit tags for issue #${issue.number}`} title="Edit tags"
         aria-expanded={open} aria-controls={editorId} onClick={() => setOpen(value => !value)}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-text-secondary hover:text-accent-cyan focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan">
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-text-secondary hover:text-accent-cyan-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan">
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M20 13l-7 7a2 2 0 0 1-3 0l-8-8V2h10l8 8a2 2 0 0 1 0 3Z" /><circle cx="7" cy="7" r="1" />
         </svg>
@@ -122,7 +122,7 @@ export function IssueLabels({ meshId, issue, triggers, repositoryLabels, labelsL
           {busy && <p role="status" className="text-micro text-text-secondary">Saving tags…</p>}
         </div>
       )}
-      {writeError && <p role="alert" className="basis-full text-micro text-accent-red break-words">{writeError}</p>}
+      {writeError && <p role="alert" className="basis-full text-micro text-status-error-strong break-words">{writeError}</p>}
     </div>
   );
 }

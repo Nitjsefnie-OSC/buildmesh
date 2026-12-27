@@ -139,14 +139,14 @@ export function WorktreeCloseDialog() {
         <button
           type="button"
           onClick={() => choose('cancel')}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={() => choose('keep')}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Keep worktree &amp; branch
         </button>

@@ -8,6 +8,7 @@ import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useToastStore } from '../../src/stores/toastStore';
 import type { Mesh } from '../../src/types/generated/Mesh';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 vi.mock('../../src/hooks/useMeshHealth', () => ({
   useMeshHealth: () => ({ health: null, refresh: vi.fn() }),
@@ -56,6 +57,8 @@ describe('starting a temporary mesh', () => {
   it('creates the mesh and one agent on the default provider from a single click', async () => {
     render(<Sidebar />);
     const button = screen.getByRole('button', { name: 'New temporary mesh' });
+    expectSurfaceHover(button);
+    expectSurfaceHover(screen.getByRole('button', { name: 'New mesh' }));
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(useAgentNodeStore.getState().activeNodeId).toBe(70));

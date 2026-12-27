@@ -29,6 +29,7 @@ import type { SpawnOption } from '../../src/lib/groups';
 import type { NodeActivityCluster } from '../../src/lib/nodeActivities';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { Mesh } from '../../src/types/generated/Mesh';
+import { classesOf } from './helpers/hoverStates';
 
 // `@tauri-apps/plugin-opener`'s `openUrl` shells out to the OS. Mock it
 // at file scope so the new "View on GitHub" click test (and any
@@ -563,12 +564,23 @@ describe('MeshItem', () => {
 
   it('applies the selected styling only when selected', async () => {
     const { rerenderWith } = renderMeshItem({ isSelected: false });
-    expect(headerEl().className.split(/\s+/)).not.toContain('bg-bg-card');
+    expect(headerEl().className.split(/\s+/)).not.toContain('bg-bg-selection');
+    expect(headerEl().className.split(/\s+/)).toContain('hover:bg-bg-card-hover');
 
     rerenderWith({ isSelected: true });
     // Polled, not raced: the commit that follows a `rerender` can land a
     // tick late when a sibling's async hook resolves at the same moment.
-    await waitFor(() => expect(headerEl().className.split(/\s+/)).toContain('bg-bg-card'));
+    await waitFor(() => expect(headerEl().className.split(/\s+/)).toContain('bg-bg-selection'));
+    expect(headerEl().className).not.toContain('hover:bg-');
+  });
+
+  it('gives the controls inside the header a hover fill other than the hovered row', () => {
+    renderMeshItem({ nodeClusters: [loneCluster(makeNode())] });
+    const filled = within(headerEl()).getAllByRole('button').filter(button => button.className.includes('hover:bg-'));
+    expect(filled.length).toBeGreaterThan(0);
+    for (const button of filled) {
+      expect(button.className, button.getAttribute('aria-label') ?? '').toContain('hover:bg-bg-overlay');
+    }
   });
 
   it('calls onSelectMesh when the header is clicked', async () => {
@@ -674,10 +686,15 @@ describe('MeshItem', () => {
           })
         : Promise.resolve(cmd === 'get_github_url_for_mesh' ? null : {}),
     );
-    const { props } = renderMeshItem();
+    const { props, rerenderWith } = renderMeshItem();
     const badge = await screen.findByLabelText(/^Mesh health issue/);
     await userEvent.click(badge);
     expect(props.onOpenWorktreesProbe).toHaveBeenCalledWith(3);
+
+    const mark = within(badge).getByText('!');
+    expect(classesOf(mark)).toContain('text-status-warning');
+    rerenderWith({ isSelected: true });
+    await waitFor(() => expect(classesOf(mark)).toContain('text-status-warning-strong'));
   });
 
   // Companion to the drift case above: the badge's predicate is an OR

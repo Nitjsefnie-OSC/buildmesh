@@ -19,6 +19,7 @@ import { useRef } from 'react';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Modal } from '../../src/components/shared/Modal';
 import { ConfirmDialog } from '../../src/components/ConfirmDialog/ConfirmDialog';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 afterEach(cleanup);
 
@@ -87,6 +88,7 @@ describe('Modal visible tab order', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     const keep = screen.getByText('Keep editing');
     const discard = screen.getByText('Discard changes');
+    expectSurfaceHover(keep);
     discard.focus();
     fireEvent.keyDown(discard, { key: 'Tab' });
     expect(document.activeElement).toBe(keep);
@@ -641,6 +643,7 @@ describe('ConfirmDialog inherits the Modal portal (issue #1292)', () => {
         onCancel={onCancel}
       />,
     );
+    expectSurfaceHover(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(getBackdrop());
     expect(onCancel).toHaveBeenCalledTimes(1);
   });

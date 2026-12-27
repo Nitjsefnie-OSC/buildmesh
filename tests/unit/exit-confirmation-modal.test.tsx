@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ExitConfirmationModal } from '../../src/components/ExitConfirmationModal/ExitConfirmationModal';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 describe('ExitConfirmationModal (issue #1501 + #1654 review round 2)', () => {
   it('renders the spec title, body count, and both actions for window-close', () => {
@@ -15,7 +16,7 @@ describe('ExitConfirmationModal (issue #1501 + #1654 review round 2)', () => {
     );
     expect(screen.getByRole('heading', { name: 'Exit Buildmesh?' })).toBeTruthy();
     expect(screen.getByText('You have 2 active agent sessions running.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Keep Working' })).toBeTruthy();
+    expectSurfaceHover(screen.getByRole('button', { name: 'Keep Working' }));
     expect(screen.getByRole('button', { name: 'Exit Buildmesh' })).toBeTruthy();
     expect(screen.getByTestId('exit-confirm-exit')).toBeTruthy();
   });

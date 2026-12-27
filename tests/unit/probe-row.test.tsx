@@ -32,6 +32,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ProbeRow } from '../../src/components/Probe/ProbeRow';
+import { classesOf, hoverFills, SURFACE_HOVER } from './helpers/hoverStates';
 
 const { openUrlMock } = vi.hoisted(() => ({
   openUrlMock: vi.fn<[], Promise<void>>().mockResolvedValue(undefined),
@@ -91,8 +92,16 @@ describe('ProbeRow (#463)', () => {
     expect(links).toHaveLength(1);
     expect(links[0].textContent).toBe('Add widget');
     expect(links[0].className).toMatch(/hover:underline/);
-    expect(links[0].className).toMatch(/hover:text-accent-cyan/);
+    expect(classesOf(links[0])).toContain('hover:text-accent-cyan-strong');
     expect(links[0].querySelector('svg')).toBeNull();
+  });
+
+  it('fills the row on hover and on focus inside it, and keeps its number readable', () => {
+    render(<ProbeRow dataAttr="pr" rowKey={201} number={201} title="Add widget" url="" isExpanded={false} onToggle={noop} />);
+    const row = document.querySelector('[data-pr-row="201"]')!;
+    expect(hoverFills(row)).toEqual([SURFACE_HOVER]);
+    expect(classesOf(row)).toContain('focus-within:bg-bg-card-hover');
+    expect(classesOf(screen.getByText('#201'))).toContain('text-accent-cyan-strong');
   });
 
   // ---- Empty-URL fallback (delegates to SafeLink) ----------------------

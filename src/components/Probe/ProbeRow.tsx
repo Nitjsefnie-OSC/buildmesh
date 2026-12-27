@@ -188,7 +188,7 @@ export function ProbeRow({
       data-issue-row={dataAttr === 'issue' ? rowKey : undefined}
       data-pr-row={dataAttr === 'pr' ? rowKey : undefined}
       data-prompt-row={dataAttr === 'prompt' ? rowKey : undefined}
-      className="relative flex flex-col gap-1 rounded-md transition-colors hover:bg-bg-card focus-within:bg-bg-card"
+      className="group/row relative flex flex-col gap-1 rounded-md transition-colors hover:bg-bg-card-hover focus-within:bg-bg-card-hover"
     >
       {/* Left-edge status stripe. Always rendered so the row never
           reflows horizontally when a flag appears/disappears on
@@ -242,7 +242,7 @@ export function ProbeRow({
                   ▸
                 </span>
               )}
-              {number !== undefined && <span className="text-micro text-accent-cyan font-mono font-medium tabular-nums">
+              {number !== undefined && <span className="text-micro text-accent-cyan-strong font-mono font-medium tabular-nums">
                 #{number}
               </span>}
               {/* Title link. `min-w-0 flex-1` on the link AND `min-w-0`
@@ -253,7 +253,7 @@ export function ProbeRow({
                   into the action buttons. */}
               <SafeLink
                 url={url}
-                className={`text-label text-text-primary font-medium hover:text-accent-cyan hover:underline ml-0.5 min-w-0 flex-1 transition-colors ${dataAttr === 'prompt' ? 'break-words' : 'truncate'}`}
+                className={`text-label text-text-primary font-medium hover:text-accent-cyan-strong hover:underline ml-0.5 min-w-0 flex-1 transition-colors ${dataAttr === 'prompt' ? 'break-words' : 'truncate'}`}
                 title={url ? 'Open on GitHub' : title}
               >
                 {title}

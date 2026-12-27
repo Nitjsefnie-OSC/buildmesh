@@ -14,6 +14,7 @@ import { useMeshStore } from '../../src/stores/meshStore';
 import { useUIStore } from '../../src/stores/uiStore';
 import { emit } from '@tauri-apps/api/event';
 import { useToastStore } from '../../src/stores/toastStore';
+import { classesOf, expectSurfaceHover } from './helpers/hoverStates';
 
 vi.mock('../../src/lib/tauri/preferences', () => ({ listSavedPrompts: vi.fn(), savePrompt: vi.fn(), deleteSavedPrompt: vi.fn() }));
 vi.mock('../../src/lib/tauri/provider', () => ({ getDefaultProvider: vi.fn() }));
@@ -251,6 +252,16 @@ describe('Prompts Probe library', () => {
     expect(create).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Search prompts'), { target: { value: 'nothing-matches' } });
     expect(screen.getByText('No prompts match your search.')).toBeTruthy();
+  });
+
+  it('fills its quiet buttons on hover, with another fill inside the hovered row', async () => {
+    setup();
+    expectSurfaceHover(await screen.findByRole('button', { name: /new prompt/i }));
+    expectSurfaceHover(await screen.findByRole('button', { name: `Actions for ${SAVED.name}` }), 'hover:bg-bg-overlay');
+    fireEvent.click(screen.getByRole('button', { name: SAVED.name }));
+    const customise = within(row()).getByRole('button', { name: 'Customise for this launch' });
+    expectSurfaceHover(customise);
+    expect(classesOf(customise)).toContain('group-hover/row:hover:bg-bg-overlay');
   });
 
   it('launches a fresh agent with Mesh defaults and preserves the focused agent and Mesh', async () => {

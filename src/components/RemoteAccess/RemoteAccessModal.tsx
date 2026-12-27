@@ -596,7 +596,7 @@ export function RemoteAccessModal({ onClose }: RemoteAccessModalProps) {
                   className={`flex-1 whitespace-nowrap px-2 py-2 text-meta font-medium ${
                     activeTab === tab.id
                       ? 'text-accent-cyan border-b-2 border-accent-cyan'
-                      : 'text-text-muted hover:text-text-secondary'
+                      : 'text-text-muted hover:bg-bg-card-hover hover:text-text-primary'
                   }`}
                   type="button"
                 >

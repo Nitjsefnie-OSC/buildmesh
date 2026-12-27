@@ -750,7 +750,7 @@ export function GitPullRequestsTab() {
                                 disabled={!rowsConfirmed}
                                 aria-label={selectedMethodDef.confirmAria(pr.number)}
                                 title={selectedMethodDef.confirmTitle}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-accent-green hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-status-success-strong hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <CheckIcon className="w-3.5 h-3.5" />
                                 <span>{selectedMethodDef.shortLabel}</span>
@@ -783,7 +783,7 @@ export function GitPullRequestsTab() {
                                 disabled={merging !== null || !rowsConfirmed}
                                 aria-label={`Merge pull request #${pr.number}`}
                                 title={rowsConfirmed ? `Merge pull request (${selectedMethodDef.label} & delete branch)` : 'Merge is available once this list has refreshed'}
-                                className="inline-flex items-center p-1.5 rounded-l-md bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                className="inline-flex items-center p-1.5 rounded-l-md bg-accent-cyan/10 text-accent-cyan-strong hover:bg-accent-cyan/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <GitMergeIcon className="w-3.5 h-3.5" />
                               </button>
@@ -800,7 +800,7 @@ export function GitPullRequestsTab() {
                                 aria-expanded={mergeMethodDropdown === pr.number}
                                 aria-label={`Choose merge strategy for pull request #${pr.number}`}
                                 title="Choose merge strategy"
-                                className="inline-flex items-center px-1 py-1.5 rounded-r-md bg-accent-cyan/10 text-accent-cyan/80 hover:bg-accent-cyan/20 hover:text-accent-cyan disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-micro"
+                                className="inline-flex items-center px-1 py-1.5 rounded-r-md bg-accent-cyan/10 text-accent-cyan-strong/80 hover:bg-accent-cyan/20 hover:text-accent-cyan-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-micro"
                               >
                                 ▾
                               </button>
@@ -833,7 +833,7 @@ export function GitPullRequestsTab() {
                               onClick={retryUnknownRow}
                               aria-label={`Retry mergeability check for pull request #${pr.number}`}
                               title="GitHub hasn't reported mergeability — click to retry"
-                              className="px-2 py-1 text-micro rounded-md border border-dashed border-border-subtle text-text-muted hover:text-accent-cyan hover:border-accent-cyan/40 transition-colors"
+                              className="px-2 py-1 text-micro rounded-md border border-dashed border-border-subtle text-text-muted hover:text-accent-cyan-strong hover:border-accent-cyan/40 transition-colors"
                             >
                               Unknown
                             </button>
@@ -910,7 +910,7 @@ export function GitPullRequestsTab() {
                           onClick={() => handleViewChanges(pr)}
                           aria-label={`View changes in PR #${pr.number}`}
                           title="Open the PR's diff in the center overlay"
-                          className="p-1.5 rounded-md text-text-secondary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors"
+                          className="p-1.5 rounded-md text-text-secondary hover:text-accent-cyan-strong hover:bg-accent-cyan/10 transition-colors"
                         >
                           <FileTextIcon className="w-3.5 h-3.5" />
                         </button>
@@ -930,10 +930,10 @@ export function GitPullRequestsTab() {
                     // which was almost certainly accidental anyway).
                     <>
                       {rowError && (
-                        <p role="alert" className="text-micro text-status-error mt-1 max-w-[260px] break-words">{rowError}</p>
+                        <p role="alert" className="text-micro text-status-error-strong mt-1 max-w-[260px] break-words">{rowError}</p>
                       )}
                       {rowSpawnError && (
-                        <p role="alert" className="text-micro text-status-error mt-1 max-w-[260px] break-words">{rowSpawnError}</p>
+                        <p role="alert" className="text-micro text-status-error-strong mt-1 max-w-[260px] break-words">{rowSpawnError}</p>
                       )}
                     </>
                   }

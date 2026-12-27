@@ -15,6 +15,7 @@ import { useBlockedCleanupStore } from '../../src/stores/blockedCleanupStore';
 import * as api from '../../src/lib/tauri';
 import { useToastStore } from '../../src/stores/toastStore';
 import type { PendingWorktreeRemoval } from '../../src/types/generated/PendingWorktreeRemoval';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 vi.mock('../../src/lib/tauri', () => ({
   listPendingWorktreeRemovals: vi.fn(),
@@ -114,6 +115,18 @@ describe('BlockedCleanupDialog (#2139)', () => {
     expect(screen.getByRole('button', { name: /what is holding it/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Retry$/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /keep worktree/i })).toBeTruthy();
+  });
+
+  it('fills every secondary button on hover', () => {
+    openWith([ROW]);
+    useBlockedCleanupStore.setState({
+      blockers: { [ROW.worktree_path]: [{ ...HOLDER, recommended_action: 'release-handles' }] },
+    });
+    render(<BlockedCleanupDialog />);
+
+    const secondary = within(screen.getByRole('dialog')).getAllByRole('button').filter(button => button.textContent !== 'Retry' && button.textContent);
+    expect(secondary.map(button => button.textContent)).toEqual(['Release handles', 'End process', 'Copy path', 'Copy diagnostics', 'What is holding it?', 'Force remove…', 'Keep worktree', 'Close']);
+    secondary.forEach(button => expectSurfaceHover(button));
   });
 
   it('copies the bare path, not the diagnostics block', async () => {

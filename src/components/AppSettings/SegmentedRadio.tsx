@@ -14,8 +14,8 @@ export function SegmentedRadio<T extends string | number>({ id, name, label, opt
         <label key={option.value}
           className={`relative flex min-h-6 min-w-[48px] cursor-pointer items-center justify-center rounded-sm px-3 text-label transition-colors has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-[1.5px] has-[:focus-visible]:outline-accent-cyan has-[:disabled]:cursor-not-allowed ${
             value === option.value
-              ? 'bg-bg-card-hover font-medium text-text-primary'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'bg-bg-selection font-medium text-text-primary'
+              : `text-text-secondary ${disabled ? '' : 'hover:bg-bg-card-hover hover:text-text-primary'}`
           }`}>
           <input type="radio" name={name} value={option.value} checked={value === option.value}
             disabled={disabled} onChange={() => onChange(option.value)}

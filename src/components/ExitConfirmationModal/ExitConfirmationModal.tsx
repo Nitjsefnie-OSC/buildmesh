@@ -98,7 +98,7 @@ export function ExitConfirmationModal({
           type="button"
           onClick={onKeepWorking}
           disabled={exiting}
-          className="px-3 py-1.5 text-meta text-text-primary bg-bg-card border border-border-subtle hover:border-border-default rounded-md transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 text-meta text-text-primary bg-bg-card border border-border-subtle hover:bg-bg-card-hover rounded-md transition-colors disabled:opacity-50 disabled:hover:bg-bg-card"
         >
           Keep Working
         </button>

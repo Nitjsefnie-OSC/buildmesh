@@ -75,6 +75,7 @@ vi.mock('../../src/stores/agentNodeStore', async () => {
 
 import { UpdatePrompt } from '../../src/components/UpdatePrompt/UpdatePrompt';
 import { resetUpdaterStateForTests, useUpdaterStore } from '../../src/stores/updaterStore';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 const fakeUpdate = (): Update => ({
   version: '0.2.0',
@@ -270,6 +271,25 @@ describe('UpdatePrompt (issue #1526 + #1654 review)', () => {
     expect(retry).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Update failed' })).toBeTruthy();
     expect(screen.getByTestId('update-prompt-fallback')).toBeTruthy();
+  });
+});
+
+describe('UpdatePrompt secondary buttons', () => {
+  const summary = { version: '0.2.0', notes: '', message: '' };
+  const update = fakeUpdate();
+
+  it.each([
+    ['available', { kind: 'available', update, summary }, ['Later']],
+    ['downloading', { kind: 'downloading', update, summary, progress: { downloaded: 1, total: 2 } }, ['Hide']],
+    ['installing', { kind: 'installing', update, summary }, ['Hide']],
+    ['ready to install', { kind: 'ready_to_install', update, summary, activeCount: 1, midTurn: ['Fixer'], nonResumable: [] }, ['Later', 'Update now']],
+    ['ready to restart', { kind: 'ready_to_restart', update, summary }, ['Later']],
+    ['failed', { kind: 'failed', failedAt: 'install', update, summary, error: 'broke' }, ['Open GitHub releases', 'Dismiss']],
+  ] as const)('fill on hover while %s', async (_name, phase, secondary) => {
+    resetUpdaterStateForTests();
+    useUpdaterStore.setState({ quietCheckStarted: true, enabledCheckStarted: true, phase: phase as ReturnType<typeof useUpdaterStore.getState>['phase'] });
+    await act(async () => void render(<UpdatePrompt />));
+    for (const name of secondary) expectSurfaceHover(screen.getByText(name));
   });
 });
 

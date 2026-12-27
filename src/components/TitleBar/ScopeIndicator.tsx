@@ -165,8 +165,8 @@ export function MeshPickerRows({ meshes, selectedMeshId, onPicked }: {
             }}
             data-testid={`scope-picker-mesh-${mesh.id}`}
             aria-current={current ? 'true' : undefined}
-            className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors hover:bg-bg-overlay ${
-              current ? 'text-accent-cyan' : 'text-text-primary'
+            className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-meta transition-colors ${
+              current ? 'bg-bg-selection text-accent-cyan-strong' : 'text-text-primary hover:bg-bg-card-hover'
             }`}
           >
             <CheckGlyph className={`h-4 w-4 shrink-0 ${current ? '' : 'invisible'}`} />

@@ -22,6 +22,7 @@ import userEvent from '@testing-library/user-event';
 import { AccountCard } from '../../src/components/AppSettings/AccountCard';
 import type { ProviderAccount } from '../../src/lib/tauri';
 import { isClaudeCompatibleId } from '../../src/lib/providerClassification';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 // `lib/platform` reads `navigator.platform` at import time, which jsdom leaves
 // empty. A mutable module stub pins the platform per test; the copy under test
@@ -317,6 +318,7 @@ describe('AccountCard (issue #537, settings-side credential/editor)', () => {
 
     // Click Remove -> Cancel returns to the plain Remove button, no callback.
     await user.click(screen.getByRole('button', { name: /^remove deepseek$/i }));
+    expectSurfaceHover(screen.getByRole('button', { name: /cancel remove deepseek/i }));
     await user.click(screen.getByRole('button', { name: /cancel remove deepseek/i }));
     expect(onRemove).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /^remove deepseek$/i })).toBeTruthy();
