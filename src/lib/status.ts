@@ -138,7 +138,7 @@ export const STATUS_CONFIG = {
 
 export const STATUS_COLOURS_ON_SELECTION =
   '[--color-status-running:var(--color-accent-cyan-strong)] [--color-status-warning:var(--color-status-warning-strong)] [--color-accent-green:var(--color-status-success-strong)]';
-export const FILE_CHANGE_COLOURS_ON_SELECTION =
+export const FILE_CHANGE_TEXT_COLOURS =
   '[--color-accent-red:var(--color-status-error-strong)] [--color-accent-green:var(--color-status-success-strong)] [--color-accent-amber:var(--color-status-warning-strong)]';
 
 export function getStatusConfig(status: string | undefined | null) {

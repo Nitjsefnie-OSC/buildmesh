@@ -193,13 +193,15 @@ describe('AgentChangesTab (#376)', () => {
     });
     await waitFor(() => expect(fileButton.className).toContain('bg-bg-selection'));
     expect(fileButton.className).not.toContain('hover:bg-');
-    expect(fileButton.className.split(/\s+/)).toEqual(expect.arrayContaining([
-      '[--color-accent-red:var(--color-status-error-strong)]',
-      '[--color-accent-green:var(--color-status-success-strong)]',
-      '[--color-accent-amber:var(--color-status-warning-strong)]',
-    ]));
-    for (const other of screen.getAllByRole('button', { name: /in the center diff overlay/i })) {
-      if (other !== fileButton) expect(other.className.split(/\s+/)).toContain('hover:bg-bg-card-hover');
+    const rows = screen.getAllByRole('button', { name: /in the center diff overlay/i });
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      if (row !== fileButton) expect(row.className.split(/\s+/)).toContain('hover:bg-bg-card-hover');
+      expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining([
+        '[--color-accent-red:var(--color-status-error-strong)]',
+        '[--color-accent-green:var(--color-status-success-strong)]',
+        '[--color-accent-amber:var(--color-status-warning-strong)]',
+      ]));
     }
   });
 

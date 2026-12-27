@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatError } from '../../lib/errorUtils';
-import { changedFileKey, FILE_CHANGE_COLOURS_ON_SELECTION, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
+import { changedFileKey, FILE_CHANGE_TEXT_COLOURS, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri';
 import { sendToAgent } from '../../lib/tauri/agent';
 import {
@@ -260,10 +260,8 @@ function ChangedFileRow({
       onClick={() => onOpenFile(file.path)}
       aria-label={`Open ${file.path} (${meta.label}, ${kind ?? `+${file.additions}, -${file.deletions}`}) in the center diff overlay`}
       title={file.path}
-      className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${
-        selectedFile === file.path
-          ? `bg-bg-selection ${FILE_CHANGE_COLOURS_ON_SELECTION}`
-          : 'hover:bg-bg-card-hover'
+      className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${FILE_CHANGE_TEXT_COLOURS} ${
+        selectedFile === file.path ? 'bg-bg-selection' : 'hover:bg-bg-card-hover'
       }`}
     >
       <span className={`font-bold w-3 flex-shrink-0 ${meta.color}`} title={meta.label}>

@@ -318,7 +318,7 @@ export function GitIssuesTab() {
                             e.stopPropagation();
                             if (firstBlockerUrl) openLink(firstBlockerUrl);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-status-warning/30 bg-status-warning/10 px-1.5 py-px text-micro font-medium text-status-warning hover:bg-status-warning/20 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-md border border-status-warning/30 bg-status-warning/10 px-1.5 py-px text-micro font-medium text-status-warning-strong hover:bg-status-warning/20 transition-colors"
                         >
                           <svg
                             width="10"

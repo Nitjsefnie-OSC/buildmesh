@@ -28,8 +28,29 @@ const fixtures = {
     ...defaultFixtures.get_repo_issues,
     items: [{
       number: 12, title: 'Terminal goes blank after a resize', body: 'Resize the window twice.', url: 'https://github.com/octo/api/issues/12',
-      state: 'open', labels: ['bug'], blocked_by: [], author: 'octocat',
+      state: 'open', labels: ['bug'], blocked_by: [13], author: 'octocat',
+    }, {
+      number: 13, title: 'Keep the scroll position', body: '', url: 'https://github.com/octo/api/issues/13',
+      state: 'open', labels: [], blocked_by: [], author: 'octocat',
     }],
+  },
+  get_repo_pulls: {
+    ...defaultFixtures.get_repo_pulls,
+    items: [{
+      number: 21, title: 'Repaint after a resize', body: 'Repaints the grid.', url: 'https://github.com/octo/api/pull/21',
+      state: 'open', draft: false, head_ref: 'repaint', head_sha: 'a'.repeat(40), head_repo_owner: 'octo',
+      head_repo_clone_url: 'https://github.com/octo/api.git', author: 'octocat', mergeable: true, mergeable_state: 'clean',
+      checks_state: null, review_decision: null,
+    }],
+  },
+  node_changed_files: {
+    files: [
+      { path: 'src/changed.ts', status: 'modified', additions: 3, deletions: 2 },
+      { path: 'src/new.ts', status: 'added', additions: 5, deletions: 0 },
+      { path: 'src/old.ts', status: 'deleted', additions: 0, deletions: 7 },
+    ],
+    total: 3,
+    summary: { total: 3, added: 1, modified: 1, deleted: 1 },
   },
 };
 
@@ -101,6 +122,27 @@ async function expectRowStates(page: Page, theme: Theme, { ground, selected, uns
     .toBeGreaterThan(contrast(await paintedColour(unselected), behind));
 }
 
+async function openProbeTab(page: Page, tab: 'issues' | 'pulls' | 'review') {
+  await page.evaluate(async name => {
+    const { useUIStore } = await import('../../src/stores/uiStore.ts');
+    useUIStore.getState().openProbeTab(name);
+  }, tab);
+}
+
+async function expectTextReadable(row: Locator, theme: Theme, fill: 'cardHover' | 'selection' = 'cardHover') {
+  await row.hover({ position: { x: 6, y: 6 } });
+  await expect(row).toHaveCSS('background-color', COLOURS[theme][fill]);
+  await settled(row);
+  const texts = await row.locator('xpath=.//*[text()[normalize-space()]]').all();
+  expect(texts.length).toBeGreaterThan(0);
+  for (const text of texts) {
+    if (!await text.isVisible()) continue;
+    const content = await text.textContent() ?? '';
+    expect(contrast(await paintedColour(text, 'color'), await paintedColour(text)), content)
+      .toBeGreaterThanOrEqual(/^\s*[▸▾]\s*$/.test(content) ? GLYPH_CONTRAST : TEXT_CONTRAST);
+  }
+}
+
 async function expectGlyphReadable(glyph: Locator, property: 'backgroundColor' | 'color', row: Locator) {
   expect(contrast(await paintedColour(glyph, property), await paintedColour(row))).toBeGreaterThanOrEqual(GLYPH_CONTRAST);
 }
@@ -130,10 +172,13 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(expand).not.toHaveCSS('background-color', COLOURS[theme].cardHover);
 
       await page.locator('#mesh-item-name-1').click();
-      await page.evaluate(async () => {
-        const { useUIStore } = await import('../../src/stores/uiStore.ts');
-        useUIStore.getState().openProbeTab('issues');
-      });
+      const selected = meshHeader(page, 1);
+      const collapse = selected.getByRole('button', { name: 'Hide agents for buildmesh' });
+      await collapse.hover();
+      await expect(collapse).toHaveCSS('background-color', COLOURS[theme].overlay);
+      await expect(selected).toHaveCSS('background-color', COLOURS[theme].selection);
+
+      await openProbeTab(page, 'issues');
       const row = page.locator('[data-issue-row="12"]');
       for (const control of ['spawn-default', 'spawn-dropdown-toggle']) {
         const button = row.getByTestId(control);
@@ -155,9 +200,58 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(picker).toHaveCSS('background-color', COLOURS[theme].overlay);
     });
 
+    test('text stays readable on a hovered Probe row', async ({ page }) => {
+      await openApp(page, theme);
+      await page.locator('#mesh-item-name-1').click();
+      await openProbeTab(page, 'issues');
+      const issue = page.locator('[data-issue-row="12"]');
+      await expect(issue.locator('[data-blocked-by]')).toBeVisible();
+      await expectTextReadable(issue, theme);
+      const title = issue.getByRole('link', { name: 'Terminal goes blank after a resize' });
+      await title.hover();
+      await settled(title);
+      expect(contrast(await paintedColour(title, 'color'), await paintedColour(title))).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+
+      await openProbeTab(page, 'pulls');
+      const pull = page.locator('[data-pr-row="21"]');
+      await pull.getByRole('button', { name: 'Merge pull request #21' }).click();
+      const confirm = pull.getByRole('button', { name: /confirm squash merge/i });
+      await expect(confirm).toBeVisible();
+      await expectTextReadable(pull, theme);
+      await page.evaluate(() => {
+        const mock = (window as unknown as { __BUILDMESH_MOCK__: { on: (command: string, response: () => never) => void } }).__BUILDMESH_MOCK__;
+        mock.on('merge_pr', () => { throw new Error('The merge was refused.'); });
+      });
+      await confirm.click();
+      await expect(pull.getByRole('alert')).toContainText('The merge was refused.');
+      await expectTextReadable(pull, theme);
+    });
+
+    test('text stays readable on a hovered and on the selected changed file', async ({ page }) => {
+      await openApp(page, theme);
+      await page.locator('#mesh-item-name-1').click();
+      await page.locator('#node-item-name-1').click();
+      await openProbeTab(page, 'review');
+      const files = page.getByRole('button', { name: /in the center diff overlay/ });
+      await expect(files).toHaveCount(3);
+      for (const file of await files.all()) await expectTextReadable(file, theme);
+      for (const file of await files.all()) {
+        await file.click();
+        await expectTextReadable(file, theme, 'selection');
+      }
+    });
+
     test('the selected roster row is stronger than a hovered one', async ({ page }) => {
       await openApp(page, theme);
       await page.getByRole('button', { name: 'Open the Channel for buildmesh', exact: true }).click();
+      const header = meshHeader(page, 1);
+      const channel = header.getByRole('button', { name: 'Open the Channel for buildmesh', exact: true });
+      await expect(channel).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#mesh-item-name-1').hover();
+      await settled(channel);
+      await expect(header).toHaveCSS('background-color', COLOURS[theme].selection);
+      await expect(channel).toHaveCSS('background-color', COLOURS[theme].cardHover);
+
       const roster = page.getByRole('complementary', { name: 'Mesh team' });
       const member = (name: string) => roster.getByRole('button', { name: `Conversation with ${name}`, exact: true });
       const listItem = (id: number) => page.getByTestId(`chat-roster-node-${id}`);

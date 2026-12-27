@@ -98,7 +98,7 @@ object DarkMeshColors : MeshPalette {
     override val accentStrong = Color(0xff00d4ff)
     override val greenStrong = Color(0xff22c55e)
     override val amberStrong = Color(0xfff59e0b)
-    override val redStrong = Color(0xffef4444)
+    override val redStrong = Color(0xfff87171)
     override val attentionRing = amber.copy(alpha = 0.40f)
     override val approveBorder = green.copy(alpha = 0.50f)
     override val rejectBorder = red.copy(alpha = 0.50f)

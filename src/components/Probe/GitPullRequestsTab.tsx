@@ -750,7 +750,7 @@ export function GitPullRequestsTab() {
                                 disabled={!rowsConfirmed}
                                 aria-label={selectedMethodDef.confirmAria(pr.number)}
                                 title={selectedMethodDef.confirmTitle}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-accent-green hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-micro font-medium rounded-md bg-accent-green/15 text-status-success-strong hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                               >
                                 <CheckIcon className="w-3.5 h-3.5" />
                                 <span>{selectedMethodDef.shortLabel}</span>
@@ -833,7 +833,7 @@ export function GitPullRequestsTab() {
                               onClick={retryUnknownRow}
                               aria-label={`Retry mergeability check for pull request #${pr.number}`}
                               title="GitHub hasn't reported mergeability — click to retry"
-                              className="px-2 py-1 text-micro rounded-md border border-dashed border-border-subtle text-text-muted hover:text-accent-cyan hover:border-accent-cyan/40 transition-colors"
+                              className="px-2 py-1 text-micro rounded-md border border-dashed border-border-subtle text-text-muted hover:text-accent-cyan-strong hover:border-accent-cyan/40 transition-colors"
                             >
                               Unknown
                             </button>
@@ -930,10 +930,10 @@ export function GitPullRequestsTab() {
                     // which was almost certainly accidental anyway).
                     <>
                       {rowError && (
-                        <p role="alert" className="text-micro text-status-error mt-1 max-w-[260px] break-words">{rowError}</p>
+                        <p role="alert" className="text-micro text-status-error-strong mt-1 max-w-[260px] break-words">{rowError}</p>
                       )}
                       {rowSpawnError && (
-                        <p role="alert" className="text-micro text-status-error mt-1 max-w-[260px] break-words">{rowSpawnError}</p>
+                        <p role="alert" className="text-micro text-status-error-strong mt-1 max-w-[260px] break-words">{rowSpawnError}</p>
                       )}
                     </>
                   }
