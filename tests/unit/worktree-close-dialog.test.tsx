@@ -15,6 +15,7 @@ import { nodeIdentity } from '../../src/lib/nodeIdentity';
 import type { WorktreeCloseSafety } from '../../src/lib/worktreeClose';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { GitStatus } from '../../src/types/generated/GitStatus';
+import { expectSurfaceHover } from './helpers/hoverStates';
 
 // The dialog reads the uncommitted file list through the shared git-status
 // hook; stub it so these tests don't reach for a Tauri backend and can drive
@@ -82,6 +83,8 @@ describe('WorktreeCloseDialog (#643)', () => {
     expect(screen.getByRole('button', { name: /^cancel$/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /keep worktree/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /remove anyway/i })).toBeTruthy();
+    expectSurfaceHover(screen.getByRole('button', { name: /^cancel$/i }));
+    expectSurfaceHover(screen.getByRole('button', { name: /keep worktree/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
     await actionPromise;
