@@ -24,7 +24,7 @@ pub(super) static DRAIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// and reported at most once per *unchanged* blocker: the drain backs off
 /// instead of retrying a block it cannot clear, and the user hears about a
 /// stuck worktree once instead of on every drain.
-pub fn process_pending_removals() -> Vec<BlockedCleanup> {
+pub fn process_pending_removals() -> DrainedCleanups {
     drain_pending_removals(now_epoch_ms(), backoff_secs)
 }
 
@@ -204,11 +204,20 @@ pub(super) fn record_blocked_cleanups(
     blocked
 }
 
+/// A worktree cleanup that is still blocked, together with the evidence the UI
+/// needs to make it actionable (issue #2139): the queue row after the failed
+/// attempt, and whether this blocker is being reported for the first time.
 pub struct BlockedCleanup {
     pub removal: PendingWorktreeRemoval,
     /// `false` when the user has already been told about this exact blocker —
     /// the drain still retries (with backoff), it just does not warn again.
     pub notify: bool,
+}
+
+#[derive(Default)]
+pub struct DrainedCleanups {
+    pub blocked: Vec<BlockedCleanup>,
+    pub kept_for_a_project: Vec<PendingWorktreeRemoval>,
 }
 
 /// The backoff schedule for automatic worktree-removal retries, in seconds.
@@ -364,6 +373,8 @@ pub enum CleanupRetryOutcome {
     /// tombstone was dequeued and the directory was left alone (issue #653).
     ClaimedByLiveSpawn,
     UsedByProject,
+    /// The queue row or the claim guard could not be read, so nothing was
+    /// attempted. Distinct from `Gone`, which is a definite "nothing queued".
     QueueReadFailed,
 }
 
@@ -668,10 +679,7 @@ pub(super) fn process_removals(
 /// tests inject a fixed clock and a zero backoff so they can run a *real*
 /// second drain immediately instead of either waiting out the first window or
 /// simulating the bookkeeping half by hand (issue #2139 review round 1).
-pub(crate) fn drain_pending_removals(
-    now: i64,
-    backoff: impl Fn(i64) -> i64,
-) -> Vec<BlockedCleanup> {
+pub(crate) fn drain_pending_removals(now: i64, backoff: impl Fn(i64) -> i64) -> DrainedCleanups {
     drain_pending_removals_with(now, backoff, &BlockerRecovery::production())
 }
 
@@ -679,14 +687,14 @@ pub(super) fn drain_pending_removals_with(
     now: i64,
     backoff: impl Fn(i64) -> i64,
     recovery: &BlockerRecovery,
-) -> Vec<BlockedCleanup> {
+) -> DrainedCleanups {
     let _guard = DRAIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     let pending = match db::list_pending_worktree_removals() {
         Ok(p) => p,
         Err(e) => {
             tracing::error!("could not read pending worktree removals: {}", e);
-            return Vec::new();
+            return DrainedCleanups::default();
         }
     };
 
@@ -734,20 +742,8 @@ pub(super) fn drain_pending_removals_with(
         keep_if_a_project_uses,
     );
 
-    let mut reported = record_blocked_cleanups(processed.failures, now, backoff);
-    reported.extend(
-        processed
-            .kept_for_a_project
-            .into_iter()
-            .map(|removal| BlockedCleanup {
-                removal: removal.with_failure(
-                    crate::git::worktree::OP_USED_BY_PROJECT,
-                    "a project uses this folder",
-                    now,
-                    0,
-                ),
-                notify: true,
-            }),
-    );
-    reported
+    DrainedCleanups {
+        blocked: record_blocked_cleanups(processed.failures, now, backoff),
+        kept_for_a_project: processed.kept_for_a_project,
+    }
 }

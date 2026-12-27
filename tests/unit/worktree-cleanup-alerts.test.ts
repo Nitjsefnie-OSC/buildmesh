@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   blockedCleanupToastMessage,
   reportBlockedWorktreeCleanup,
+  reportWorktreeKeptForProject,
 } from '../../src/lib/worktreeCleanupAlerts';
 import { useToastStore } from '../../src/stores/toastStore';
 import type { WorktreeCleanupFailedPayload } from '../../src/types/generated/WorktreeCleanupFailedPayload';
@@ -62,7 +63,7 @@ describe('blocked worktree cleanup alerts (#2139)', () => {
   });
 
   it('says a worktree was kept for a project and offers nothing to resolve', () => {
-    reportBlockedWorktreeCleanup({ ...PAYLOAD, operation: 'used-by-project' });
+    reportWorktreeKeptForProject({ node_name: PAYLOAD.node_name, worktree_path: PAYLOAD.worktree_path });
 
     const { toasts, notifications } = useToastStore.getState();
     expect(toasts).toHaveLength(1);

@@ -10,6 +10,19 @@ use serde::Serialize;
 use tauri::command;
 use ts_rs::TS;
 
+/// Payload of the `worktree-cleanup-failed` Tauri event. Emitted by
+/// [`crate::services::agent_node::process_pending_removals`] when a
+/// background-drained worktree delete (issue #613 deferred removal) fails and
+/// the blocker is new information — the row stays in `pending_worktree_removals`
+/// and the UI opens a dialog offering Copy path / Copy diagnostics / Retry /
+/// Keep worktree (issue #2139).
+///
+/// Carries everything the user needs to act: the node's identity, the full
+/// worktree path, which removal step failed and why (the OS error), how many
+/// attempts have been made, when the last one ran, and when the next automatic
+/// retry may run. The pre-#2139 payload carried only the error string, which is
+/// why the toast could hide both the path and the reason.
+///
 /// Generated to `src/types/generated/WorktreeCleanupFailedPayload.ts`; the
 /// TS half is imported by `src/App.tsx`.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -18,15 +31,26 @@ pub struct WorktreeCleanupFailedPayload {
     pub node_name: String,
     pub worktree_path: String,
     pub error: String,
+    /// Stable identifier of the removal step that failed (`git::worktree`
+    /// operation vocabulary), e.g. `rename-worktree-to-staging`.
     pub operation: String,
+    /// Failed attempts so far, including this one.
     #[ts(as = "i32")]
     pub attempt_count: i64,
+    /// Epoch milliseconds of the attempt that just failed.
     #[ts(as = "i32")]
     pub last_attempt_at: i64,
     /// Epoch milliseconds before which the drain will not retry (the backoff).
     /// A user-initiated retry ignores it.
     #[ts(as = "i32")]
     pub retry_not_before: i64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "WorktreeKeptPayload.ts")]
+pub struct WorktreeKeptPayload {
+    pub node_name: String,
+    pub worktree_path: String,
 }
 
 /// The `create_agent_node` invoke payload. Tauri IPC commands carry every
@@ -316,7 +340,17 @@ pub async fn delete_agent_node(
 pub fn drain_pending_removals(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let _ = crate::commands::run_blocking("drain_pending_removals", move || {
-            for blocked in services::agent_node::process_pending_removals() {
+            let drained = services::agent_node::process_pending_removals();
+            for kept in drained.kept_for_a_project {
+                let _ = app.emit_ipc(
+                    "worktree-kept-for-project",
+                    WorktreeKeptPayload {
+                        node_name: kept.node_name,
+                        worktree_path: kept.worktree_path,
+                    },
+                );
+            }
+            for blocked in drained.blocked {
                 if !blocked.notify {
                     continue;
                 }
@@ -376,6 +410,8 @@ pub enum WorktreeCleanupRetry {
     /// alone and the tombstone was dequeued.
     Claimed,
     UsedByProject,
+    /// The queue row or the claim guard could not be read. Nothing was
+    /// attempted; the row is untouched.
     QueueReadFailed,
 }
 

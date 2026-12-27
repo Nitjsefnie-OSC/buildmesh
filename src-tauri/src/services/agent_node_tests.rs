@@ -289,7 +289,7 @@ fn blocked_cleanup_warns_once_and_suppresses_the_unchanged_blocker() {
     let (blocker, path) = enqueue_blocked_cleanup(&td, "wt-blocked");
     let zero_backoff = |_attempts: i64| 0i64;
 
-    let first = drain_pending_removals(1_000, zero_backoff);
+    let first = drain_pending_removals(1_000, zero_backoff).blocked;
     assert_eq!(first.len(), 1, "one blocked cleanup reported");
     assert!(
         first[0].notify,
@@ -309,7 +309,7 @@ fn blocked_cleanup_warns_once_and_suppresses_the_unchanged_blocker() {
     // A real second drain, a second later in injected time. The backoff the
     // first pass wrote is due (zero-length window), the blocker is
     // unchanged, so it is attempted again and stays silent.
-    let second = drain_pending_removals(2_000, zero_backoff);
+    let second = drain_pending_removals(2_000, zero_backoff).blocked;
     assert_eq!(second.len(), 1, "the cleanup is still blocked");
     assert!(
         second[0].removal.retry_due(2_000),
@@ -354,7 +354,7 @@ fn a_cleanup_inside_its_backoff_window_is_not_attempted() {
     )
     .unwrap();
 
-    let blocked = process_pending_removals();
+    let blocked = process_pending_removals().blocked;
 
     assert!(
         blocked.is_empty(),
@@ -569,7 +569,7 @@ fn drain_removes_a_worktree_held_only_by_a_watcher() {
         "the fixture must block the rename aside, as the field failure does"
     );
 
-    let blocked = drain_pending_removals(1_000, |_attempts| 0);
+    let blocked = drain_pending_removals(1_000, |_attempts| 0).blocked;
 
     assert!(
         blocked.is_empty(),
@@ -621,7 +621,7 @@ fn drain_removes_a_worktree_whose_holder_has_already_exited() {
         assess_in_place: &crate::worktree_blockers::assess_in_place_removal,
     };
 
-    let blocked = drain_pending_removals_with(1_000, |_attempts| 0, &recovery);
+    let blocked = drain_pending_removals_with(1_000, |_attempts| 0, &recovery).blocked;
 
     assert!(
         blocked.is_empty(),
@@ -654,7 +654,7 @@ fn drain_leaves_a_worktree_alone_while_a_process_runs_inside_it() {
     fs::create_dir_all(&held).unwrap();
     let child = sleeper_in(&held);
 
-    let blocked = drain_pending_removals(1_000, |_attempts| 0);
+    let blocked = drain_pending_removals(1_000, |_attempts| 0).blocked;
 
     let [cleanup] = &blocked[..] else {
         panic!("the occupied worktree must stay blocked");
@@ -877,7 +877,7 @@ fn closing_an_agent_keeps_a_worktree_that_a_project_uses() {
         fs::write(worktree.join("local.env"), "ignored\n").unwrap();
 
         close(node.id, true).unwrap();
-        let reported = drain_pending_removals(1_000, |_attempts| 0);
+        let drained = drain_pending_removals(1_000, |_attempts| 0);
 
         assert_eq!(
             read_file(&worktree, "untracked.txt").as_deref(),
@@ -890,26 +890,25 @@ fn closing_an_agent_keeps_a_worktree_that_a_project_uses() {
             "{name}"
         );
         assert_worktree_and_branch_are_kept(&root_repo, name);
-        let [kept] = &reported[..] else {
-            panic!("{name}: the user is told once, got {}", reported.len());
+        let [kept] = &drained.kept_for_a_project[..] else {
+            panic!("{name}: the user is told once");
         };
-        assert!(kept.notify, "{name}");
-        assert_eq!(Path::new(&kept.removal.worktree_path), worktree);
-        assert_eq!(kept.removal.node_name, name);
-        assert_eq!(
-            kept.removal.last_operation.as_deref(),
-            Some("used-by-project")
-        );
+        assert_eq!(Path::new(&kept.worktree_path), worktree);
+        assert_eq!(kept.node_name, name);
+        assert!(drained.blocked.is_empty(), "{name}: told as a failure");
         assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
 
         crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
-        let reported = drain_pending_removals(2_000, |_attempts| 0);
+        let drained = drain_pending_removals(2_000, |_attempts| 0);
 
         assert!(
             worktree.join("untracked.txt").exists(),
             "{name}: deleting the project deleted its folder"
         );
-        assert!(reported.is_empty(), "{name}: told a second time");
+        assert!(
+            drained.kept_for_a_project.is_empty() && drained.blocked.is_empty(),
+            "{name}: told a second time"
+        );
     }
 }
 
@@ -960,11 +959,12 @@ fn a_project_folder_that_cannot_be_restored_stays_queued_and_is_reported_as_bloc
     fs::create_dir(format!("{path}.removing-in-place")).unwrap();
     db::create_mesh("project", &path).unwrap();
 
-    let reported = drain_pending_removals(1_000, |_attempts| 0);
+    let drained = drain_pending_removals(1_000, |_attempts| 0);
 
     assert!(worktree.join("file.txt").exists());
-    assert_eq!(reported.len(), 1);
-    assert!(reported[0].notify);
+    assert!(drained.kept_for_a_project.is_empty());
+    assert_eq!(drained.blocked.len(), 1);
+    assert!(drained.blocked[0].notify);
     let [row] = &list_blocked_worktree_cleanups().unwrap()[..] else {
         panic!("the cleanup stays queued");
     };
@@ -993,10 +993,10 @@ fn no_worktree_is_deleted_when_the_projects_cannot_be_read() {
         .execute("UPDATE meshes SET path = x'00'", [])
         .unwrap();
 
-    let reported = drain_pending_removals(1_000, |_attempts| 0);
+    let drained = drain_pending_removals(1_000, |_attempts| 0);
 
     assert!(worktree.join("file.txt").exists(), "the drain deleted it");
-    assert!(reported.is_empty());
+    assert!(drained.kept_for_a_project.is_empty() && drained.blocked.is_empty());
 
     let retried = retry_pending_worktree_removal(&path);
 
@@ -1132,9 +1132,9 @@ fn a_worktree_that_no_project_uses_is_removed_beside_other_projects() {
         db::create_mesh(&folder, &folder).unwrap();
     }
 
-    let reported = drain_pending_removals(1_000, |_attempts| 0);
+    let drained = drain_pending_removals(1_000, |_attempts| 0);
 
-    assert!(reported.is_empty());
+    assert!(drained.kept_for_a_project.is_empty() && drained.blocked.is_empty());
     assert!(!worktree.exists(), "{path} is still there");
     assert!(root_repo.find_worktree("wt-unused").is_err());
     assert!(root_repo

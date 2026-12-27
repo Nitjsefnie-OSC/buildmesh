@@ -30,7 +30,6 @@ pub const OP_DELETE_STAGING: &str = "delete-staged-worktree";
 pub const OP_PRUNE_ADMIN_ENTRY: &str = "prune-worktree-admin-entry";
 pub const OP_DELETE_IN_PLACE: &str = "delete-worktree-in-place";
 pub const OP_KEEP_FOR_PROJECT: &str = "keep-worktree-for-project";
-pub const OP_USED_BY_PROJECT: &str = "used-by-project";
 
 const IN_PLACE_DELETE_ATTEMPTS: u32 = 5;
 
