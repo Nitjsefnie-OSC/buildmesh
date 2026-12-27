@@ -44,6 +44,15 @@ function gapsBetween(boxes: { top: number; bottom: number }[]) {
   return boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
 }
 
+async function expectLabelsApart(sheet: Locator) {
+  const labels = await sheet.locator('label').evaluateAll(all => all.map(label => {
+    const text = document.createRange();
+    text.selectNodeContents(label.firstChild!);
+    return Math.round(label.lastElementChild!.getBoundingClientRect().top - text.getBoundingClientRect().bottom);
+  }));
+  expect(labels, 'the gap between a label and its control').toEqual(labels.map(() => 6));
+}
+
 const openMenu = async (page: Page) => {
   await page.getByTestId(`mesh-spawn-${mesh.id}-menu`).click();
   return page.getByRole('dialog', { name: 'Choose a launch configuration' });
@@ -104,6 +113,7 @@ for (const { name, replies, cancel = 'Cancel', open, focused } of sheets) {
     await settled(sheet);
     await expect(focused(sheet), 'the control that has the focus when the sheet opens').toBeFocused();
     expect(await sheet.evaluate(element => element.scrollTop), 'the sheet should open at its top').toBe(0);
+    await expectLabelsApart(sheet);
 
     for (const size of [{ width: 390, height: 844 }, SHORT]) {
       await page.setViewportSize(size);
@@ -166,12 +176,7 @@ for (const { name, replies, act, shows } of reviewStates) {
     await settled(sheet);
     const parts = await Promise.all((await sheet.locator('h2, label, p').all()).map(edges));
     expect(gapsBetween(parts)).toEqual(parts.slice(1).map(() => 12));
-    const labels = await sheet.locator('label').evaluateAll(all => all.map(label => {
-      const text = document.createRange();
-      text.selectNodeContents(label.firstChild!);
-      return Math.round(label.lastElementChild!.getBoundingClientRect().top - text.getBoundingClientRect().bottom);
-    }));
-    expect(labels, 'the gap between a label and its control').toEqual(labels.map(() => 6));
+    await expectLabelsApart(sheet);
     const buttons = await Promise.all(['Cancel', 'Start review'].map(button => edges(byName('button', button)(sheet))));
     expect(buttons[1].left - buttons[0].right, 'the gap between the two buttons').toBe(8);
   });
@@ -314,6 +319,14 @@ for (const theme of ['dark', 'light'] as Theme[]) {
     }));
     expect(starts).toHaveLength(5);
     expect(starts).toEqual(starts.map(({ text }) => ({ text, left: 8 })));
+
+    await page.setViewportSize({ width: 800, height: 844 });
+    await settled(list);
+    const row = await edges(boxes['a mesh row']);
+    const destinations = await Promise.all((await page.locator('.mobile-nav button').all()).map(edges));
+    expect([row.left, row.right], 'the wide list and the navigation should share their side edges')
+      .toEqual([destinations[0].left, destinations.at(-1)!.right]);
+    await page.setViewportSize({ width: 390, height: 844 });
 
     const radius = (target: Locator) => target.evaluate(element => getComputedStyle(element).borderTopLeftRadius);
     expect(await radius((await openMenu(page)).and(page.locator('.sheet'))), 'the sheet radius').toBe('12px');

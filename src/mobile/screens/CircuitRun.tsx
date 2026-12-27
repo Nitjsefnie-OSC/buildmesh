@@ -282,19 +282,21 @@ export function NodeCircuitRunPanel({
       {readError && <p className="health-note">Could not refresh this run: {readError}</p>}
       {openDecision && (
         <Sheet label={decisionTitle(openDecision)} onClose={() => setDecision(null)} dismissible={!busy}>
-          <h3>{decisionTitle(openDecision)}</h3>
-          {openDecision.kind === 'cancel' && <p>The run stops and its helper agents are closed. Your implementation agent stays open.</p>}
-          {openDecision.kind === 'approve' && <p>The run continues past this gate as soon as you confirm.</p>}
-          {openDecision.kind === 'record' && openDecision.action === 'completed' && openDecision.need.ends_review && !openDecision.need.starts_next_review && (
-            <p>{lastRoundGuidance(openDecision.need.review_again)}</p>
-          )}
-          {(openDecision.kind === 'record' || openDecision.kind === 'recover') && (
-            <label>
-              {needsEvidence ? 'Your decision and the evidence for it' : 'What did you do or check? (optional)'}
-              <textarea className="field" rows={3} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-            </label>
-          )}
-          {error && <p role="alert" className="inline-error">{error}</p>}
+          <div className="sheet-form">
+            <h3>{decisionTitle(openDecision)}</h3>
+            {openDecision.kind === 'cancel' && <p>The run stops and its helper agents are closed. Your implementation agent stays open.</p>}
+            {openDecision.kind === 'approve' && <p>The run continues past this gate as soon as you confirm.</p>}
+            {openDecision.kind === 'record' && openDecision.action === 'completed' && openDecision.need.ends_review && !openDecision.need.starts_next_review && (
+              <p>{lastRoundGuidance(openDecision.need.review_again)}</p>
+            )}
+            {(openDecision.kind === 'record' || openDecision.kind === 'recover') && (
+              <label>
+                {needsEvidence ? 'Your decision and the evidence for it' : 'What did you do or check? (optional)'}
+                <textarea className="field" rows={3} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+              </label>
+            )}
+            {error && <p role="alert" className="inline-error">{error}</p>}
+          </div>
           <div className="sheet-actions">
             <button className="btn-ghost" disabled={busy} onClick={() => setDecision(null)}>Back</button>
             <button

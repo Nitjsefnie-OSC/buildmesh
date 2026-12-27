@@ -742,7 +742,7 @@ button {
   flex-direction: column;
   gap: 12px;
 }
-.sheet-form > :is(h2, p) {
+.sheet-form > :is(h2, h3, p) {
   margin: 0;
 }
 .sheet-form label {
@@ -1697,7 +1697,7 @@ button:disabled {
 @media (min-width: 720px) {
   [data-testid="node-list"] {
     width: 100%;
-    max-width: 720px;
+    max-width: 712px;
     margin: 0 auto;
   }
   .mobile-nav {

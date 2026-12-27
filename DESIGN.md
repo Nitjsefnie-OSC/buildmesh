@@ -897,10 +897,11 @@ A mobile sheet that offers Cancel ends in one `.sheet-actions` row: Cancel
 first ("Back" in a Circuit Run decision), then the primary action, in equal
 widths 8px apart; long labels wrap inside their button. Without a primary
 action, Cancel fills the row. The row sticks to the bottom of the scrolling
-sheet, so Cancel stays in reach under a long list. A sheet that only lists
-actions or composes text has no Cancel; a tap on its backdrop or Escape
-dismisses it. Labelled fields, as in Start review, go in a `.sheet-form`
-column: 12px between its parts and 6px between a label and its control.
+sheet, so Cancel stays in reach under a long list. Two sheets have no Cancel, a
+mesh's More actions and the terminal's Compose; a tap on the backdrop or Escape
+dismisses them. Labelled fields, as in Start review and a Circuit Run decision,
+go in a `.sheet-form` column: 12px between its parts and 6px between a label and
+its control.
 
 Keep a viewport gutter around dialogs. Long dialogs need a bounded height,
 a non-scrolling title/close row, and one explicitly owned body scroller.
