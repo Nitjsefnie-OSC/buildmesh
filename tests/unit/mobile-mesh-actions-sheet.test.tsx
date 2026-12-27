@@ -14,7 +14,9 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { Modal } from '../../src/components/shared/Modal';
 import { MeshActionsSheet } from '../../src/mobile/components/nodeList/MeshActionsSheet';
+import { Sheet } from '../../src/mobile/ui';
 import type { Mesh } from '../../src/mobile/api';
 
 /**
@@ -163,7 +165,10 @@ describe('MeshActionsSheet keyboard contract', () => {
     expect(document.activeElement).toBe(last);
   });
 
-  it('closes on Escape', () => {
+  it.each([
+    ['in the sheet', () => screen.getByRole('dialog')],
+    ['on the page body', () => document.body],
+  ])('closes on Escape pressed %s', (_place, target) => {
     const onClose = vi.fn();
     render(
       <MeshActionsSheet
@@ -173,8 +178,47 @@ describe('MeshActionsSheet keyboard contract', () => {
         onOpenIssues={noop}
       />,
     );
-    const dialog = screen.getByRole('dialog');
-    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.keyDown(target(), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Escape to a dialog opened from inside the sheet', () => {
+    const closeSheet = vi.fn();
+    const closeDialog = vi.fn();
+    const view = (dialogOpen: boolean) => (
+      <Sheet label="Settings" onClose={closeSheet}>
+        <button>Delete</button>
+        {dialogOpen && <Modal ariaLabel="Delete?" onClose={closeDialog}><button>Cancel</button></Modal>}
+      </Sheet>
+    );
+    const { rerender } = render(view(false));
+    rerender(view(true));
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Delete?' }), { key: 'Escape' });
+    expect(closeSheet, 'the sheet below the dialog').not.toHaveBeenCalled();
+    expect(closeDialog, 'the dialog').toHaveBeenCalledTimes(1);
+
+    rerender(view(false));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(closeSheet, 'the sheet after the dialog has closed').toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape while it is not dismissible, and keeps it from the sheet below', () => {
+    const closeBelow = vi.fn();
+    const closeTop = vi.fn();
+    const view = (dismissible: boolean) => (
+      <>
+        <Sheet label="Below" onClose={closeBelow}><button>Below</button></Sheet>
+        <Sheet label="Top" onClose={closeTop} dismissible={dismissible}><button>Top</button></Sheet>
+      </>
+    );
+    const { rerender } = render(view(false));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(closeTop).not.toHaveBeenCalled();
+    expect(closeBelow).not.toHaveBeenCalled();
+
+    rerender(view(true));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(closeTop, 'the top sheet once it is dismissible').toHaveBeenCalledTimes(1);
+    expect(closeBelow).not.toHaveBeenCalled();
   });
 });
