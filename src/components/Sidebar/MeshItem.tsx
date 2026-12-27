@@ -27,7 +27,7 @@ import { useFlyoutPosition } from '../../hooks/useFlyoutPosition';
 import { TOP_LAYER_STYLE } from '../../lib/topLayer';
 import { useContextMenu } from '../../hooks/useContextMenu';
 import { focusWithoutScroll, useSubmenu } from '../../hooks/useSubmenu';
-import { getNodeStatusConfig, needsAgentAttention, signalCapabilitiesForNode } from '../../lib/status';
+import { getNodeStatusConfig, needsAgentAttention, signalCapabilitiesForNode, STATUS_COLOURS_ON_SELECTION } from '../../lib/status';
 import { NodeCluster } from './NodeCluster';
 import type { NodeActivityCluster } from '../../lib/nodeActivities';
 import { NodeCreationForm } from './NodeCreationForm';
@@ -515,7 +515,7 @@ function MeshItemView({
           contextMenu.openAt(e);
         }}
         className={`group/mesh rounded-lg p-1 cursor-pointer transition-colors ${
-          isSelected ? 'bg-bg-card' : 'hover:bg-bg-card-hover'
+          isSelected ? 'bg-bg-selection' : 'hover:bg-bg-card-hover'
         }`}
       >
         <div className="flex items-stretch gap-[2px]">
@@ -604,7 +604,7 @@ function MeshItemView({
                   aria-label={`Mesh health issue for ${mesh.name}`}
                   className="grid min-h-[24px] min-w-[24px] shrink-0 place-items-center rounded-md hover:bg-bg-overlay"
                 >
-                  <span aria-hidden="true" className="rounded-md bg-status-warning/15 px-1.5 text-micro font-bold leading-[18px] text-status-warning">!</span>
+                  <span aria-hidden="true" className={`rounded-md bg-status-warning/15 px-1.5 text-micro font-bold leading-[18px] ${isSelected ? 'text-status-warning-strong' : 'text-status-warning'}`}>!</span>
                 </button>
               )}
               {syncFailed && (
@@ -628,7 +628,7 @@ function MeshItemView({
             <div className="flex min-w-0 max-w-full flex-[1_1_auto] items-center gap-[2px]">
               {members.length > 0 && !expanded && (
                 <span data-mesh-status-line className="flex min-w-0 items-center gap-1 px-1">
-                  <span role="img" aria-label={dotSummary} className="inline-flex min-w-0 items-center gap-[3px] overflow-hidden">
+                  <span role="img" aria-label={dotSummary} className={`inline-flex min-w-0 items-center gap-[3px] overflow-hidden ${isSelected ? STATUS_COLOURS_ON_SELECTION : ''}`}>
                     {members.map((node) => {
                       const config = getNodeStatusConfig(node, signalCapabilitiesForNode(node, providerList));
                       return (

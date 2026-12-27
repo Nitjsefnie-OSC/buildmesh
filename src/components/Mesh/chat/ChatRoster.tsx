@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { focusAgentNode } from '../../../lib/focusAgentNode';
-import { getNodeStatusConfig, nodeInputRequest } from '../../../lib/status';
+import { getNodeStatusConfig, nodeInputRequest, STATUS_COLOURS_ON_SELECTION } from '../../../lib/status';
 import { shortAge } from '../../../lib/meshChatDigest';
 import {
   COMPANION_MEMBER_KEY, memberReadKey, memberUnreadCount, messageEvent,
@@ -45,7 +45,7 @@ interface ChatRosterProps {
   memberReadAt: Record<string, number> | undefined;
 }
 
-const rowBase = 'flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-bg-card-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent-cyan';
+const rowBase = 'flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent-cyan';
 
 function UnreadBadge({ count, testId }: { count: number; testId: string }) {
   if (count === 0) return null;
@@ -82,7 +82,7 @@ export function ChatRoster({
         <button type="button" aria-label={companionUnread > 0 ? `Conversation with Companion, ${companionUnread} unread` : 'Conversation with Companion'}
           aria-pressed={companionSelected}
           onClick={() => onSelect(companionSelected ? { kind: 'all' } : { kind: 'companion' })}
-          className={`${rowBase} ${companionSelected ? 'bg-bg-card' : ''}`}>
+          className={`${rowBase} ${companionSelected ? 'bg-bg-selection' : 'hover:bg-bg-card-hover'}`}>
           <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center text-label text-accent-violet-strong ${companionBusy ? 'animate-pulse' : ''}`}>✦</span>
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
@@ -103,7 +103,7 @@ export function ChatRoster({
         const unread = memberUnreadCount(messages, memberReadAt?.[memberReadKey(node.id)] ?? readAt,
           message => message.nodeId === node.id);
         if (terminal) {
-          return <li key={node.id} data-testid={`chat-roster-node-${node.id}`} className={`group/row relative rounded-md ${selected ? 'bg-bg-card' : ''}`}>
+          return <li key={node.id} data-testid={`chat-roster-node-${node.id}`} className={`group/row relative rounded-md ${selected ? 'bg-bg-selection' : ''}`}>
             <div title={`${node.name} — ${status.title}. Terminal nodes cannot receive messages.`}
               className="flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 pr-8 text-left">
               <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0 opacity-70"><StatusGlyphCore shape={status.glyph} className={status.color} /></svg>
@@ -132,13 +132,13 @@ export function ChatRoster({
             </div>}
           </li>;
         }
-        return <li key={node.id} data-testid={`chat-roster-node-${node.id}`} className={`group/row relative rounded-md ${selected ? 'bg-bg-card' : ''}`}>
+        return <li key={node.id} data-testid={`chat-roster-node-${node.id}`} className={`group/row relative rounded-md ${selected ? 'bg-bg-selection' : ''}`}>
           <button type="button" aria-label={unread > 0 ? `Conversation with ${node.name}, ${unread} unread` : `Conversation with ${node.name}`}
             aria-pressed={selected}
             title={`${node.name} — ${status.title}`}
             onClick={() => onSelect(selected ? { kind: 'all' } : { kind: 'node', nodeId: node.id })}
-            className={`${rowBase} pr-8`}>
-            <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0"><StatusGlyphCore shape={status.glyph} className={status.color} /></svg>
+            className={`${rowBase} pr-8 ${selected ? '' : 'hover:bg-bg-card-hover'}`}>
+            <svg aria-hidden viewBox="0 0 24 24" className={`h-5 w-5 shrink-0 ${selected ? STATUS_COLOURS_ON_SELECTION : ''}`}><StatusGlyphCore shape={status.glyph} className={status.color} /></svg>
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate text-label font-medium text-text-primary">{node.name}</span>
