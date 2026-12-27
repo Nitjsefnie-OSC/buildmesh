@@ -22,7 +22,7 @@ export function ConfirmDialog({ title, message, confirmLabel = 'Delete', onConfi
           ref={cancelRef}
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Cancel
         </button>

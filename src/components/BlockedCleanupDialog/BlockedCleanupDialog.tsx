@@ -32,7 +32,7 @@ import { addToast } from '../../stores/toastStore';
 import type { BlockingProcess } from '../../types/generated/BlockingProcess';
 
 const ROW_BUTTON =
-  'shrink-0 px-2 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors';
+  'shrink-0 px-2 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors';
 
 function holderName(process: BlockingProcess): string {
   return `${process.name ?? 'process'} (pid ${process.pid})`;
@@ -192,21 +192,21 @@ export function BlockedCleanupDialog() {
                 <button
                   type="button"
                   onClick={() => void copy(entry.worktree_path, 'Path')}
-                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
                 >
                   Copy path
                 </button>
                 <button
                   type="button"
                   onClick={() => void copy(formatCleanupDiagnostics(entry, processes), 'Diagnostics')}
-                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
                 >
                   Copy diagnostics
                 </button>
                 <button
                   type="button"
                   onClick={() => void diagnose(entry.worktree_path)}
-                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+                  className="px-2 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
                 >
                   What is holding it?
                 </button>
@@ -220,14 +220,14 @@ export function BlockedCleanupDialog() {
                 <button
                   type="button"
                   onClick={() => void requestForceRemove(entry.worktree_path)}
-                  className="px-3 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+                  className="px-3 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
                 >
                   Force remove…
                 </button>
                 <button
                   type="button"
                   onClick={() => void dismiss(entry.worktree_path)}
-                  className="px-3 py-1 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+                  className="px-3 py-1 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
                 >
                   Keep worktree
                 </button>
@@ -243,7 +243,7 @@ export function BlockedCleanupDialog() {
         <button
           type="button"
           onClick={close}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Close
         </button>

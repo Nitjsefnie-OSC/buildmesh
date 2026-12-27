@@ -327,7 +327,7 @@ export function AccountCard({
               <button
                 onClick={() => setConfirmingRemove(false)}
                 disabled={busy}
-                className="px-3 py-1 bg-bg-card text-text-secondary text-meta rounded-md hover:bg-bg-card/70 disabled:opacity-50"
+                className="px-3 py-1 bg-bg-card text-text-secondary text-meta rounded-md hover:bg-bg-card-hover hover:text-text-primary disabled:opacity-50 disabled:hover:bg-bg-card disabled:hover:text-text-secondary"
                 aria-label={`Cancel remove ${account.name}`}
               >
                 No

@@ -123,7 +123,7 @@ function AvailablePrompt({
         <button
           type="button"
           onClick={onDismiss}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Later
         </button>
@@ -185,7 +185,7 @@ function ProgressPrompt({
         <button
           type="button"
           onClick={onHide}
-          className="px-3 py-1.5 text-micro text-text-secondary border border-border-subtle rounded-md hover:text-text-primary transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary border border-border-subtle rounded-md hover:text-text-primary hover:bg-bg-card-hover transition-colors"
           data-testid="update-prompt-hide"
         >
           Hide
@@ -227,13 +227,13 @@ function ReadyToInstallPrompt({
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" onClick={onDismiss} className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors" data-testid="update-prompt-later">
+        <button type="button" onClick={onDismiss} className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors" data-testid="update-prompt-later">
           Later
         </button>
         <button
           type="button"
           onClick={() => void onInstallNow()}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
           data-testid="update-prompt-install-now"
         >
           Update now
@@ -279,7 +279,7 @@ function ReadyPrompt({
         <button
           type="button"
           onClick={onDismiss}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
           data-testid="update-prompt-later"
         >
           Later
@@ -334,7 +334,7 @@ function FailedPrompt({
           href={RELEASE_FALLBACK_URL}
           target="_blank"
           rel="noreferrer"
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
           data-testid="update-prompt-fallback"
         >
           Open GitHub releases
@@ -342,7 +342,7 @@ function FailedPrompt({
         <button
           type="button"
           onClick={onDismiss}
-          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary border border-border-subtle rounded-md transition-colors"
+          className="px-3 py-1.5 text-micro text-text-secondary hover:text-text-primary hover:bg-bg-card-hover border border-border-subtle rounded-md transition-colors"
         >
           Dismiss
         </button>

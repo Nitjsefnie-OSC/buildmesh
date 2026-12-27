@@ -513,7 +513,7 @@ export function RemoteAccessPane() {
                     </button>
                     <button
                       onClick={() => setConfirmingRevokeId(null)}
-                      className="px-4 py-2 bg-bg-card text-text-secondary text-base rounded-md hover:bg-border-subtle"
+                      className="px-4 py-2 bg-bg-card text-text-secondary text-base rounded-md hover:bg-bg-card-hover hover:text-text-primary"
                     >
                       Cancel
                     </button>
