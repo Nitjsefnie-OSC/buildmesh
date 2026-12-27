@@ -99,12 +99,20 @@ pub(super) fn remove_recovering(
 
 pub(super) enum ProjectUse {
     Unused,
+    CleanupEnded,
     Kept,
     NotRestored(crate::git::worktree::WorktreeRemovalFailure),
 }
 
-fn keep_if_a_project_uses(path: &str) -> Result<ProjectUse, String> {
-    if !crate::git::project::is_used_by_a_project(path)? {
+pub(super) fn keep_if_a_project_uses(path: &str) -> Result<ProjectUse, String> {
+    let used = crate::git::project::is_used_by_a_project(path)?;
+    let queued = db::get_pending_worktree_removal(path)
+        .map_err(|e| format!("cannot read the queued cleanup: {e}"))?;
+    if queued.is_none() {
+        tracing::info!("worktree cleanup for {path} is no longer queued; leaving the folder");
+        return Ok(ProjectUse::CleanupEnded);
+    }
+    if !used {
         return Ok(ProjectUse::Unused);
     }
     let dismissed = dismiss_pending_worktree_removal(path);
@@ -295,6 +303,7 @@ pub fn retry_pending_worktree_removal(path: &str) -> CleanupRetryOutcome {
     }
 
     let removed = match keep_if_a_project_uses(path) {
+        Ok(ProjectUse::CleanupEnded) => return CleanupRetryOutcome::Gone,
         Ok(ProjectUse::Kept) => return CleanupRetryOutcome::UsedByProject,
         Ok(ProjectUse::NotRestored(failure)) => Err(failure),
         Ok(ProjectUse::Unused) => remove_recovering(path, &BlockerRecovery::production()),
@@ -592,6 +601,7 @@ pub(super) fn process_removals(
             }
             Ok(false) => {
                 let removed = match keep_if_a_project_uses(&removal.worktree_path) {
+                    Ok(ProjectUse::CleanupEnded) => continue,
                     Ok(ProjectUse::Kept) => {
                         processed.kept_for_a_project.push(removal);
                         continue;

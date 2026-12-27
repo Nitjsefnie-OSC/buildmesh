@@ -2246,6 +2246,22 @@ mod tests {
     }
 
     #[test]
+    fn the_teardown_of_an_orphan_keeps_the_folder_of_a_project_that_was_deleted_meanwhile() {
+        let _db = crate::db::test_support::isolated();
+        let (_root, folders) = claimed_folders(["linked", "plain"]);
+
+        for folder in &folders {
+            let path = folder.to_string_lossy();
+            let project = crate::db::create_mesh(&path, &path).unwrap();
+            crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+
+            crate::db::warm_pool::tear_down_warm_worktree_path(&path);
+
+            assert!(folder.join("untracked.txt").exists(), "{path}");
+        }
+    }
+
+    #[test]
     fn delete_orphaned_claimed_deletes_no_folder_when_the_projects_cannot_be_read() {
         let _db = crate::db::test_support::isolated();
         let (_root, [linked, plain]) = claimed_folders(["linked", "plain"]);

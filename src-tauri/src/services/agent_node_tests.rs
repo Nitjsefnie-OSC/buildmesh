@@ -1031,6 +1031,95 @@ fn retry_keeps_a_worktree_that_a_project_uses() {
     assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
 }
 
+fn drain_while(root: &TempDir, root_repo: &git2::Repository, during_first_removal: impl Fn(&str)) {
+    let (first, first_path) = enqueue_worktree(root, root_repo, "wt-first");
+    let (second, second_path) = enqueue_worktree(root, root_repo, "wt-second");
+    fs::write(second.join("untracked.txt"), "untracked\n").unwrap();
+
+    let processed = process_removals(
+        db::list_pending_worktree_removals().unwrap(),
+        |path| {
+            if path == first_path {
+                during_first_removal(&second_path);
+            }
+            crate::git::worktree::remove_one_worktree_and_branch_detailed(path)
+        },
+        db::delete_pending_worktree_removal,
+        db::warm_pool_claims_path,
+        keep_if_a_project_uses,
+    );
+
+    assert_eq!(
+        read_file(&second, "untracked.txt").as_deref(),
+        Some("untracked\n")
+    );
+    assert_worktree_and_branch_are_kept(root_repo, "wt-second");
+    assert!(processed.failures.is_empty());
+    assert!(processed.kept_for_a_project.is_empty());
+    assert!(!first.exists());
+}
+
+#[test]
+fn a_running_drain_keeps_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+
+    drain_while(&root, &root_repo, |second| {
+        let project = db::create_mesh("project", second).unwrap();
+        crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+    });
+
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+}
+
+#[test]
+fn a_running_drain_keeps_a_worktree_that_the_user_keeps_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+
+    drain_while(&root, &root_repo, |second| {
+        assert!(dismiss_pending_worktree_removal(second).cancelled);
+    });
+
+    assert!(list_blocked_worktree_cleanups().unwrap().is_empty());
+}
+
+#[test]
+fn a_running_drain_reports_nothing_for_a_project_folder_whose_cleanup_ended_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+
+    drain_while(&root, &root_repo, |second| {
+        db::create_mesh("project", second).unwrap();
+        assert!(dismiss_pending_worktree_removal(second).cancelled);
+    });
+}
+
+#[test]
+fn a_running_drain_keeps_a_worktree_whose_queue_entry_cannot_be_read() {
+    let _db = crate::db::test_support::isolated();
+    let root = TempDir::new();
+    let root_repo = init_repo(root.path());
+    let set_name = |value: &str| {
+        let sql = format!(
+            "UPDATE pending_worktree_removals SET node_name = {value} \
+             WHERE worktree_path LIKE '%wt-second'"
+        );
+        assert_eq!(db::write_conn().execute(&sql, []).unwrap(), 1);
+    };
+
+    drain_while(&root, &root_repo, |_| set_name("x'00'"));
+
+    set_name("'wt-second'");
+    let [row] = &list_blocked_worktree_cleanups().unwrap()[..] else {
+        panic!("the cleanup stays queued");
+    };
+    assert_eq!(row.attempt_count, 0);
+}
+
 #[test]
 fn a_worktree_that_no_project_uses_is_removed_beside_other_projects() {
     let _db = crate::db::test_support::isolated();

@@ -417,6 +417,7 @@ pub async fn list_meshes() -> Result<Vec<Mesh>, String> {
 /// out of scope.
 pub fn delete_mesh_inner(mesh_id: i64) -> Result<(), String> {
     let projects = crate::git::project::read_project_folders()?;
+    services::mesh::release_worktrees_used_by(mesh_id)?;
     services::temporary_mesh::discard_files(mesh_id)?;
     let pool_paths = db::list_warm_paths_for_mesh_droppable(mesh_id).map_err(|e| e.to_string())?;
     // Mesh deletion cascades its agent rows directly in SQLite, so the

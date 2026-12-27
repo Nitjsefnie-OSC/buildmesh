@@ -1766,7 +1766,8 @@ checkouts; the default change does not move them.
 
 When a project uses a pre-spawned worktree, or a folder inside it, the pool does
 not delete, move or reset that worktree and does not give it to a node. This
-also holds when you delete the Mesh that owns the pool.
+also holds when you delete the Mesh that owns the pool, and after you delete the
+project that uses it.
 
 Buildmesh adds an in-repository worktree container to Git's local
 `info/exclude`, keeping it out of `git status` without changing the committed

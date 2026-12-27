@@ -2225,3 +2225,91 @@ fn a_claim_does_not_hand_out_an_entry_that_leaves_the_pool_once_it_is_marked() {
 
     assert!(file_in(&path, "file.txt").is_some());
 }
+
+fn open_and_delete_as_a_project(folder: &str) {
+    let project = db::create_mesh("project", folder).unwrap();
+    crate::commands::mesh::delete_mesh_inner(project.id).unwrap();
+}
+
+#[test]
+fn a_running_drain_keeps_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-drain-stale-list");
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    std::fs::write(Path::new(&opened).join("untracked.txt"), "untracked\n").unwrap();
+    let listed = db::list_all_droppable_warm_entries_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    open_and_delete_as_a_project(&opened);
+
+    let dropped = drop_entries(listed, "test");
+
+    assert_eq!(
+        file_in(&opened, "untracked.txt").as_deref(),
+        Some("untracked")
+    );
+    assert!(!Path::new(&unused).exists());
+    assert_eq!(dropped, 1);
+}
+
+#[test]
+fn a_running_refresh_does_not_reset_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-refresh-stale-list");
+    let (_, unused) = pool.entry("unused");
+    let (_, opened) = pool.entry("opened");
+    std::fs::write(Path::new(&opened).join("file.txt"), "edited\n").unwrap();
+    let repo = git2::Repository::open(pool.folder.path()).unwrap();
+    let new_sha =
+        crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
+    let listed = db::list_available_warm_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    open_and_delete_as_a_project(&opened);
+
+    let refreshed = refresh_warm_entries(
+        &new_sha.to_string(),
+        listed,
+        crate::git::worktree::warm::reset_if_still_pooled,
+        db::mark_warm_worktree_refreshing,
+        db::mark_warm_worktree_available,
+    );
+
+    assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
+    assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
+    assert_eq!(refreshed, 1);
+}
+
+#[test]
+fn a_running_reconcile_keeps_the_folder_of_a_project_that_is_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-reconcile-stale-list");
+    let (id, opened) = pool.entry("opened");
+    let listed = db::WarmReconcileEntry {
+        path: opened.clone(),
+        ..entry(id, true)
+    };
+    open_and_delete_as_a_project(&opened);
+
+    reconcile_warm_entries(
+        vec![listed],
+        crate::git::worktree::warm::remove_if_still_pooled,
+        db::delete_warm_worktree,
+    );
+
+    assert!(file_in(&opened, "file.txt").is_some());
+}
+
+#[test]
+fn a_failed_setup_keeps_the_folder_of_a_project_that_was_deleted_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-setup-stale-row");
+    let (_, opened) = pool.entry("opened");
+
+    run_pool_setup_with(&pool.mesh.path, Some("npm ci"), &opened, |_, _, _| {
+        open_and_delete_as_a_project(&opened);
+        Err("exit code 1".to_string())
+    })
+    .unwrap_err();
+
+    assert!(file_in(&opened, "file.txt").is_some());
+}

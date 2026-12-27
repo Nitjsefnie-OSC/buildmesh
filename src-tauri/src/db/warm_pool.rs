@@ -682,7 +682,7 @@ fn plan_orphan_cleanup(
 }
 
 /// Phase 2 helper: best-effort teardown of one warm pool worktree path.
-fn tear_down_warm_worktree_path(path: &str) {
+pub(super) fn tear_down_warm_worktree_path(path: &str) {
     if crate::git::worktree::warm::remove_if_still_pooled(path).is_err()
         && std::path::Path::new(path).exists()
         && crate::git::worktree::warm::is_still_pooled(path) == Ok(true)
@@ -878,6 +878,15 @@ pub(crate) fn list_all_droppable_warm_entries_for_mesh_inner(
          ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map(params![mesh_id], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.collect()
+}
+
+pub(crate) fn list_warm_entries() -> SqlResult<Vec<(i64, String)>> {
+    let db = read_conn()?;
+    let mut stmt = db.prepare("SELECT id, path FROM warm_worktrees")?;
+    let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
     rows.collect()
