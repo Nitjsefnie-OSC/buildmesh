@@ -278,6 +278,7 @@ fn claim_entry(mesh_id: i64, pool_changed: impl Fn()) -> Result<Option<ClaimedWa
         Ok(None) => return Ok(None),
         Err(e) => return Err(format!("warm_pool claim db error: {}", e)),
     };
+    pool_changed();
 
     // Stale-row guard: a previous crash might have left a row marked
     // `available` whose on-disk directory is gone (the worker wrote the row
@@ -314,6 +315,7 @@ fn claim_entry(mesh_id: i64, pool_changed: impl Fn()) -> Result<Option<ClaimedWa
         Err(e) => {
             db::mark_warm_worktree_available(claimed.id, claimed.base_sha.as_deref())
                 .map_err(|returned| format!("{e}; cannot return pool claim: {returned}"))?;
+            pool_changed();
             return Err(e);
         }
     }
@@ -329,7 +331,6 @@ fn claim_entry(mesh_id: i64, pool_changed: impl Fn()) -> Result<Option<ClaimedWa
     // delete the live agent's worktree. Cancelling now closes that gap.
     let _ = db::delete_pending_worktree_removal(&claimed.path);
 
-    pool_changed();
     Ok(Some(ClaimedWarmEntry {
         id: claimed.id,
         path: claimed.path,
@@ -592,7 +593,7 @@ pub fn drain_stale_location_entries(
     let dropped = drop_entries(stale, "stale-location drain");
     if dropped > 0 {
         tracing::info!(
-            "warm_pool: drained {} stale-location entries for mesh {} (effective dir changed)",
+            "warm_pool: dropped {} stale-location entries from the pool of mesh {} (effective dir changed)",
             dropped,
             mesh.id
         );
@@ -1628,7 +1629,7 @@ pub fn drain_excess_warm_entries(
     let dropped = drop_entries(candidates, "drain");
     if dropped > 0 {
         tracing::info!(
-            "warm_pool: drained {} excess entries for mesh {} (target={}, was {})",
+            "warm_pool: dropped {} excess entries from the pool of mesh {} (target={}, was {})",
             dropped,
             mesh.id,
             target,
@@ -1666,8 +1667,10 @@ pub fn refresh_stale_warm_worktrees(mesh: &db::WarmPoolMeshRow) -> Result<usize,
     )
     .map_err(|e| e.to_string())?
     .to_string();
-    let entries = db::list_available_warm_for_mesh(mesh.id)
+    let mut entries = db::list_available_warm_for_mesh(mesh.id)
         .map_err(|e| format!("warm_pool: freshness list for mesh {}: {}", mesh.id, e))?;
+    let projects = crate::git::project::read_project_folders()?;
+    entries.retain(|entry| !crate::git::branches::is_or_contains_any(&entry.path, &projects));
     Ok(refresh_warm_entries(
         &new_sha,
         entries,
