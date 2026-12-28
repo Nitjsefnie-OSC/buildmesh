@@ -133,17 +133,21 @@ pub(crate) fn mark_warm_worktree_available_inner(
 /// is invisible to `claim_warm_entry_for_mesh` until the freshness pass flips
 /// it back to `available` via `mark_warm_worktree_available`. Symmetric with
 /// `mark_warm_worktree_available` (which is what restores it).
-pub fn mark_warm_worktree_refreshing(id: i64) -> SqlResult<()> {
+pub fn mark_warm_worktree_refreshing(id: i64) -> SqlResult<bool> {
     let db = write_conn();
     mark_warm_worktree_refreshing_inner(&db, id)
 }
 
-pub(crate) fn mark_warm_worktree_refreshing_inner(conn: &Connection, id: i64) -> SqlResult<()> {
-    conn.execute(
-        "UPDATE warm_worktrees SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
-        params![WarmWorktreeStatus::Refreshing.as_str(), id],
+pub(crate) fn mark_warm_worktree_refreshing_inner(conn: &Connection, id: i64) -> SqlResult<bool> {
+    let updated = conn.execute(
+        "UPDATE warm_worktrees SET status = ?1, updated_at = datetime('now') WHERE id = ?2 AND status = ?3",
+        params![
+            WarmWorktreeStatus::Refreshing.as_str(),
+            id,
+            WarmWorktreeStatus::Available.as_str(),
+        ],
     )?;
-    Ok(())
+    Ok(updated > 0)
 }
 
 /// List every `available` warm entry for a mesh — the candidates the
@@ -249,8 +253,11 @@ pub fn delete_warm_worktree(id: i64) -> SqlResult<()> {
 }
 
 pub(crate) fn take_warm_worktree(id: i64) -> SqlResult<bool> {
-    let db = write_conn();
-    Ok(batch_delete_warm_worktrees_by_id(&db, &[id])? > 0)
+    let deleted = write_conn().execute(
+        "DELETE FROM warm_worktrees WHERE id = ?1 AND status != ?2",
+        params![id, WarmWorktreeStatus::Claimed.as_str()],
+    )?;
+    Ok(deleted > 0)
 }
 
 /// Lock-free `_inner` so the use-site guard in
