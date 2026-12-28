@@ -29,6 +29,7 @@ import {
   type LaunchConfigurationReorderCoordinator,
 } from '../../lib/launchConfigurationOrder';
 import { ProviderIcon } from './ProviderIcon';
+import { EscapeCancelsDrag } from '../shared/EscapeCancelsDrag';
 import { LaunchConfigurationEditor, cloneConfiguration } from './LaunchConfigurationEditor';
 
 export interface LaunchConfigurationApi {
@@ -142,6 +143,7 @@ function HarnessConfigurationSection({
         <h4 className="launch-config-group-title">{group.harnessName}</h4>
       </header>
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+        <EscapeCancelsDrag />
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <ul className="launch-config-list">
             {group.configurations.map((value) => (

@@ -14,6 +14,7 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { ProviderIcon } from '../Providers/ProviderIcon';
+import { EscapeCancelsDrag } from '../shared/EscapeCancelsDrag';
 import * as api from '../../lib/tauri';
 import type {
   ProviderAccount,
@@ -232,6 +233,7 @@ export function HarnessCard({
         <p className="text-base text-text-muted">No proxied providers attached.</p>
       ) : (
         <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+          <EscapeCancelsDrag />
           <SortableContext
             items={pairings.map((p) => p.provider_id)}
             strategy={verticalListSortingStrategy}
