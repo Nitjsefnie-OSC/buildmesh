@@ -288,6 +288,15 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await paintedContrast(currentMesh)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
     });
 
+    test('the open Settings section is stronger than a hovered one', async ({ page }) => {
+      await openApp(page, theme);
+      await openSettingsFromTitleBar(page);
+      const sections = page.getByRole('tablist', { name: 'Settings sections' });
+      const open = sections.getByRole('tab', { selected: true });
+      await expectRowStates(page, theme, { ground: sections, selected: open, unselected: sections.getByRole('tab', { name: 'Autopilot' }) });
+      expect(await paintedContrast(open)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+    });
+
     test('a dialog Cancel fills on hover', async ({ page }) => {
       await openApp(page, theme);
       await page.locator('#mesh-item-name-1').click();

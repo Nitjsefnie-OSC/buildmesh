@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { invoke } from '@tauri-apps/api/core';
 
 import { AccountCard } from '../../src/components/AppSettings/AccountCard';
+import { AppSettingsModal } from '../../src/components/AppSettings/AppSettingsModal';
 import { SegmentedRadio } from '../../src/components/AppSettings/SegmentedRadio';
 import { ChatRoster, type ChatView } from '../../src/components/Mesh/chat/ChatRoster';
 import { HeaderPillButton } from '../../src/components/TitleBar/HeaderPillButton';
@@ -48,6 +50,22 @@ describe('selected rows keep the selection fill and take no hover fill', () => {
     const option = (testId: string) => screen.getByTestId(testId).closest('label')!;
     expectRowStates(option('b'), option('a'));
     expect(classesOf(option('a'))).toContain('hover:text-text-primary');
+  });
+
+  it('in the list of Settings sections', () => {
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      switch (command) {
+        case 'get_app_preferences': return { default_provider: null, provider_pairings: [] };
+        case 'get_coordinator_status': return { enabled: false, has_token: false };
+        case 'get_network_status': return { lan_exposure_enabled: false, exposed_interfaces: [] };
+        default: return [];
+      }
+    });
+    render(<AppSettingsModal onClose={vi.fn()} />);
+    const section = (name: string) => screen.getByRole('tab', { name });
+    expectRowStates(section('General'), section('Providers'));
+    fireEvent.click(section('Providers'));
+    expectRowStates(section('Providers'), section('General'));
   });
 
   it('and a disabled segmented radio offers no hover at all', () => {
