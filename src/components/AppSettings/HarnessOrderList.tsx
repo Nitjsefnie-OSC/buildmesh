@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ProviderIcon } from '../Providers/ProviderIcon';
+import { EscapeCancelsDrag } from '../shared/EscapeCancelsDrag';
 import type { ProviderInfo } from '../../lib/tauri';
 import { getOrderableHarnesses } from './harnessOrder';
 
@@ -145,6 +146,7 @@ export function HarnessOrderList({
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <EscapeCancelsDrag />
       <SortableContext items={rows.map(p => p.id)} strategy={verticalListSortingStrategy}>
         <div className="space-y-2">
           {rows.map(p => (

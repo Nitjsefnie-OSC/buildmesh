@@ -103,6 +103,9 @@ suite installs a stub for it in `tests/setup/vitest.setup.ts`.
   runs; Escape during IME composition is ignored. Registration happens in a
   layout effect, so a surface that mounts from a store update intercepts
   Escape before it paints.
+  `EscapeCancelsDrag` (`src/components/shared/`) sits inside the `DndContext` of
+  a sortable list in a dialog. While an entry is picked up it holds the top of
+  the stack, so Escape cancels the move and the dialog stays open.
 
 ## Settings fields
 

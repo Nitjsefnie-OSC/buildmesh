@@ -14,6 +14,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { AccountCard } from './AccountCard';
+import { EscapeCancelsDrag } from '../shared/EscapeCancelsDrag';
 import { DRAG_HANDLE_CLASS, reorderIds } from './HarnessOrderList';
 import type { ProviderAccount } from '../../lib/tauri/provider';
 
@@ -116,6 +117,7 @@ export function AccountOrderList({
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <EscapeCancelsDrag />
       <SortableContext
         items={accounts.map(account => account.id)}
         strategy={verticalListSortingStrategy}
