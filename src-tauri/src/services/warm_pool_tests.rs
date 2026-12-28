@@ -268,7 +268,7 @@ fn refresh_skips_an_already_fresh_entry() {
         },
         |id| {
             log.lock().unwrap().push(format!("refreshing:{}", id));
-            Ok(())
+            Ok(true)
         },
         |id, sha| {
             log.lock()
@@ -300,7 +300,7 @@ fn refresh_resets_a_stale_entry_and_stamps_new_sha() {
         },
         |id| {
             log.lock().unwrap().push(format!("refreshing:{}", id));
-            Ok(())
+            Ok(true)
         },
         |id, sha| {
             log.lock()
@@ -332,7 +332,7 @@ fn refresh_restores_old_sha_when_reset_fails() {
         "newsha",
         vec![warm(9, Some("oldsha"))],
         |_p, _s| Err("reset blew up".to_string()),
-        |_id| Ok(()),
+        |_id| Ok(true),
         |id, sha| {
             restored.lock().unwrap().push((id, sha.map(str::to_string)));
             Ok(())
@@ -357,7 +357,7 @@ fn refresh_does_not_count_when_flip_back_fails() {
         "newsha",
         vec![warm(5, Some("oldsha"))],
         |_p, _s| Ok(()),                                // reset succeeds
-        |_id| Ok(()),                                   // mark refreshing succeeds
+        |_id| Ok(true),                                 // mark refreshing succeeds
         |_id, _sha| Err(rusqlite::Error::InvalidQuery), // flip-back fails
     );
     assert_eq!(
@@ -380,7 +380,7 @@ fn refresh_treats_null_base_sha_as_stale() {
             reset_calls.lock().unwrap().push(p.to_string());
             Ok(())
         },
-        |_id| Ok(()),
+        |_id| Ok(true),
         |_id, _sha| Ok(()),
     );
     assert_eq!(n, 1, "a NULL-sha entry must be refreshed");
@@ -2326,6 +2326,71 @@ fn a_running_refresh_does_not_reset_the_folder_of_a_project_that_is_deleted_mean
     assert_eq!(file_in(&opened, "file.txt").as_deref(), Some("edited"));
     assert_eq!(file_in(&unused, "file.txt").as_deref(), Some("new"));
     assert_eq!(refreshed, 1);
+}
+
+#[test]
+fn a_running_drain_keeps_an_entry_that_a_spawn_claims_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-drain-claimed");
+    pool.entry("first");
+    pool.entry("second");
+    let listed = db::list_all_droppable_warm_entries_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    let claimed = claim_entry(pool.mesh.id, || {}).unwrap().unwrap();
+
+    let dropped = drop_entries(listed.clone(), "test");
+
+    for (id, path) in &listed {
+        assert_eq!(Path::new(path).exists(), *id == claimed.id, "{path}");
+    }
+    assert_eq!(
+        pool_statuses(pool.mesh.id),
+        [(claimed.id, "claimed".to_string())]
+    );
+    assert_eq!(dropped, 1);
+}
+
+#[test]
+fn a_running_refresh_leaves_an_entry_that_a_spawn_claims_meanwhile() {
+    let _db = crate::db::test_support::isolated();
+    let pool = PoolFixture::new("pool-refresh-claimed");
+    pool.entry("first");
+    pool.entry("second");
+    let repo = git2::Repository::open(pool.folder.path()).unwrap();
+    let new_sha =
+        crate::env::test_helpers::commit_file(&repo, pool.folder.path(), "file.txt", "new\n");
+    let listed = db::list_available_warm_for_mesh(pool.mesh.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    let claimed = claim_entry(pool.mesh.id, || {}).unwrap().unwrap();
+    std::fs::write(Path::new(&claimed.path).join("file.txt"), "by the agent\n").unwrap();
+    let paths: Vec<(i64, String)> = listed.iter().map(|e| (e.id, e.path.clone())).collect();
+
+    let refreshed = refresh_warm_entries(
+        &new_sha.to_string(),
+        listed,
+        crate::git::worktree::warm::reset_if_still_pooled,
+        db::mark_warm_worktree_refreshing,
+        db::mark_warm_worktree_available,
+    );
+
+    for (id, path) in &paths {
+        let expected = if *id == claimed.id {
+            "by the agent"
+        } else {
+            "new"
+        };
+        assert_eq!(file_in(path, "file.txt").as_deref(), Some(expected));
+    }
+    let available: Vec<i64> = db::list_available_warm_for_mesh(pool.mesh.id)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.id)
+        .collect();
+    assert!(
+        !available.contains(&claimed.id),
+        "offered to a second agent"
+    );
+    assert_eq!((available.len(), refreshed), (1, 1));
 }
 
 #[test]

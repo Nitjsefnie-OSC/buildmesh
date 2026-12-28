@@ -1704,7 +1704,7 @@ fn refresh_warm_entries(
     new_sha: &str,
     entries: Vec<db::WarmWorktree>,
     reset: impl Fn(&str, &str) -> Result<(), String>,
-    set_refreshing: impl Fn(i64) -> db::SqlResult<()>,
+    set_refreshing: impl Fn(i64) -> db::SqlResult<bool>,
     set_available: impl Fn(i64, Option<&str>) -> db::SqlResult<()>,
 ) -> usize {
     let mut refreshed = 0usize;
@@ -1721,13 +1721,17 @@ fn refresh_warm_entries(
         // reset is in flight. If even this flip fails, skip the entry — better
         // to leave it claimable at its old SHA than to reset a row we couldn't
         // mark.
-        if let Err(e) = set_refreshing(entry.id) {
-            tracing::warn!(
-                "warm_pool: failed to mark row {} refreshing (skipping): {}",
-                entry.id,
-                e
-            );
-            continue;
+        match set_refreshing(entry.id) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) => {
+                tracing::warn!(
+                    "warm_pool: failed to mark row {} refreshing (skipping): {}",
+                    entry.id,
+                    e
+                );
+                continue;
+            }
         }
         match reset(&entry.path, new_sha) {
             Ok(()) => match set_available(entry.id, Some(new_sha)) {
