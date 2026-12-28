@@ -302,7 +302,7 @@ export function Sidebar() {
         max={SIDEBAR_BOUNDS.MAX_WIDTH}
         onResize={setWidth}
         onMouseDown={event => handleMouseDown(event, panelRef.current?.getBoundingClientRect().width || width)}
-        className={`absolute top-0 -right-1 w-2.5 h-full cursor-col-resize z-10 after:absolute after:inset-y-0 after:left-1 after:w-0.5 after:transition-colors ${
+        className={`absolute top-0 -right-[6px] w-[10px] h-full cursor-col-resize z-10 after:absolute after:inset-y-0 after:left-1 after:w-0.5 after:transition-colors ${
           isResizing ? 'after:bg-accent-cyan/60' : 'after:bg-transparent hover:after:bg-accent-cyan/40'
         }`}
       />

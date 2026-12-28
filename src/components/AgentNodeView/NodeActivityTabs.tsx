@@ -179,7 +179,7 @@ export function NodeActivityTabs({ rootId, members, utilities, selectedId, showi
                     event.preventDefault(); event.stopPropagation(); close(tab);
                   }
                 }}
-                className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-status-error-bg hover:text-status-error">&times;</button>}
+                className="ml-auto flex h-6 w-6 shrink-0 self-start items-center justify-center rounded-sm text-text-muted hover:bg-status-error-bg hover:text-status-error">&times;</button>}
             </div>;
         })}
       </div>
