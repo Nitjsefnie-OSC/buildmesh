@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { processGroupAlive } from './process-alive.mjs';
 
 const USAGE = `Usage: node scripts/companion-eval.mjs [options]
 Runs short Companion requests against a simulated fleet with your Claude Code
@@ -146,13 +148,18 @@ export class Claude {
     this.child.stdin.end();
     if (await this.closedWithin(this.grace)) return;
     this.killTree();
-    await this.closedWithin(this.grace);
+    await Promise.all([this.closedWithin(this.grace), this.groupGoneWithin(this.grace)]);
     this.child.stdout.destroy();
   }
   async closedWithin(limit) {
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(() => resolve(false), limit); });
     try { return await Promise.race([this.closed.then(() => true), late]); } finally { clearTimeout(timer); }
+  }
+  async groupGoneWithin(limit) {
+    if (!this.child.pid || process.platform === 'win32') return;
+    const deadline = performance.now() + limit;
+    while (processGroupAlive(this.child.pid) && performance.now() < deadline) await delay(5);
   }
   killTree() {
     if (!this.child.pid) return;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { processAlive } from '../../scripts/process-alive.mjs';
+import { processAlive, processGroupAlive } from '../../scripts/process-alive.mjs';
 
 const linuxOnly = { skip: process.platform !== 'linux' && 'reads /proc' };
 const noSuchProcess = () => { throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); };
@@ -41,5 +41,31 @@ test('an exited process that its parent never reaped is not alive', { ...linuxOn
     while (processAlive(pid) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
     assert.equal(processAlive(pid), false);
     assert.doesNotThrow(() => process.kill(pid, 0));
+  } finally { parent.kill(); }
+});
+
+test('a process group is alive until its last running member exits', { skip: process.platform === 'win32' && 'uses POSIX process groups', timeout: 30000 }, async () => {
+  const leader = spawn('sh', ['-c', 'sleep 25 & echo $!'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  const exited = once(leader, 'exit');
+  const [line] = await once(leader.stdout, 'data');
+  try {
+    await exited;
+    assert.equal(processAlive(leader.pid), false);
+    assert.equal(processGroupAlive(leader.pid), true);
+  } finally { process.kill(Number(String(line).trim()), 'SIGKILL'); }
+  const deadline = Date.now() + 10000;
+  while (processGroupAlive(leader.pid) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
+  assert.equal(processGroupAlive(leader.pid), false);
+});
+
+test('a process group holding only an unreaped process is not alive', { ...linuxOnly, timeout: 30000 }, async () => {
+  const parent = spawn('sh', ['-c', 'setsid sleep 0.5 & echo $!; exec sleep 25'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    const [line] = await once(parent.stdout, 'data');
+    const group = Number(String(line).trim());
+    const deadline = Date.now() + 10000;
+    while (processAlive(group) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
+    assert.doesNotThrow(() => process.kill(-group, 0));
+    assert.equal(processGroupAlive(group), false);
   } finally { parent.kill(); }
 });
