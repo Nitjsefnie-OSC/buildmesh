@@ -1,5 +1,5 @@
 import { formatError } from '../../lib/errorUtils';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, ModalCloseButton } from '../shared/Modal';
 import { MeshColorPicker } from './MeshColorPicker';
 import { MeshCreateExplainer } from './MeshCreateExplainer';
@@ -247,7 +247,7 @@ export function MeshCreateModal({ onClose, defaultColor, temporaryClone = false 
   // A failure is announced by the panel's `role="alert"`, and the focus is
   // moved onto it so the keyboard user stays inside the dialog and lands on
   // the message with the recovery actions right below it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (failure) failureRef.current?.focus();
   }, [failure]);
 

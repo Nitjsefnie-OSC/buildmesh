@@ -718,6 +718,31 @@ describe('a failed repository creation (issue #2794)', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
+  it('has the focus on the failure at the moment it appears', async () => {
+    render(<MeshCreateModal onClose={() => {}} />);
+    await chooseFolder();
+    routeInvoke({
+      create_mesh: () => {
+        throw new Error(ACCESS_DENIED);
+      },
+    });
+    const focusedOnArrival: boolean[] = [];
+    const observer = new MutationObserver(() => {
+      const alert = screen.queryByRole('alert');
+      if (!alert || focusedOnArrival.length > 0) return;
+      focusedOnArrival.push(alert.contains(document.activeElement));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    const submit = screen.getByRole('button', { name: /^create mesh$/i });
+    submit.focus();
+    fireEvent.click(submit);
+    await screen.findByRole('alert');
+    observer.disconnect();
+
+    expect(focusedOnArrival).toEqual([true]);
+  });
+
   it('does not start a second creation while one is in flight', async () => {
     let resolveCreate: (value: unknown) => void = () => {};
 
