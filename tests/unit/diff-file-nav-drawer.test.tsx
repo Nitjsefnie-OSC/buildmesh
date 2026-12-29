@@ -1,8 +1,8 @@
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DiffFileNavDrawer } from '../../src/components/AgentNodeView/DiffFileNavDrawer';
 import type { GitStatus } from '../../src/lib/tauri/git';
-import { changedFileList } from './helpers/changedFileList';
 
 function makeFiles(count: number): GitStatus[] {
   return Array.from({ length: count }, (_unused, index) => ({
@@ -13,20 +13,29 @@ function makeFiles(count: number): GitStatus[] {
   }));
 }
 
+function renderDrawer(files: GitStatus[], props: Partial<ComponentProps<typeof DiffFileNavDrawer>> = {}) {
+  render(
+    <DiffFileNavDrawer
+      files={files}
+      visibleFiles={files}
+      windowNote={null}
+      error={null}
+      currentFilePath=""
+      onSelectFile={() => {}}
+      query=""
+      onQueryChange={() => {}}
+      {...props}
+    />,
+  );
+}
+
 describe('DiffFileNavDrawer (#2929)', () => {
   it('lists the changed files with their badge and line counts', async () => {
     const files: GitStatus[] = [
       { path: 'src/app.ts', status: 'modified', additions: 3, deletions: 1 },
       { path: 'README.md', status: 'added', additions: 7, deletions: 0 },
     ];
-    render(
-      <DiffFileNavDrawer
-        fetchFiles={vi.fn().mockResolvedValue(changedFileList(files))}
-        currentFilePath="src/app.ts"
-        onSelectFile={() => {}}
-        refreshKey={0}
-      />,
-    );
+    renderDrawer(files, { currentFilePath: 'src/app.ts' });
 
     const rows = await screen.findAllByTestId('diff-file-nav-row');
     expect(rows).toHaveLength(2);
@@ -42,14 +51,7 @@ describe('DiffFileNavDrawer (#2929)', () => {
       { path: 'logo.png', status: 'untracked', additions: 0, deletions: 0, binary: true },
       { path: 'latest', status: 'modified', additions: 1, deletions: 1, symlink: true },
     ];
-    render(
-      <DiffFileNavDrawer
-        fetchFiles={vi.fn().mockResolvedValue(changedFileList(files))}
-        currentFilePath=""
-        onSelectFile={() => {}}
-        refreshKey={0}
-      />,
-    );
+    renderDrawer(files);
 
     const rows = await screen.findAllByTestId('diff-file-nav-row');
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -62,28 +64,14 @@ describe('DiffFileNavDrawer (#2929)', () => {
     const files: GitStatus[] = [
       { path: 'src/app.ts', status: 'modified', additions: 1, deletions: 0 },
     ];
-    render(
-      <DiffFileNavDrawer
-        fetchFiles={vi.fn().mockResolvedValue(changedFileList(files))}
-        currentFilePath=""
-        onSelectFile={onSelectFile}
-        refreshKey={0}
-      />,
-    );
+    renderDrawer(files, { onSelectFile });
 
     fireEvent.click(await screen.findByTestId('diff-file-nav-row'));
     expect(onSelectFile).toHaveBeenCalledWith('src/app.ts');
   });
 
   it('renders a bounded DOM for a 20k-file changeset', async () => {
-    render(
-      <DiffFileNavDrawer
-        fetchFiles={vi.fn().mockResolvedValue(changedFileList(makeFiles(20_000)))}
-        currentFilePath=""
-        onSelectFile={() => {}}
-        refreshKey={0}
-      />,
-    );
+    renderDrawer(makeFiles(20_000));
 
     await waitFor(() => {
       expect(screen.getAllByTestId('diff-file-nav-row').length).toBeGreaterThan(0);
@@ -100,14 +88,7 @@ describe('DiffFileNavDrawer (#2929)', () => {
   });
 
   it('discloses the data window and keeps the DOM bounded for a truncated changeset', async () => {
-    render(
-      <DiffFileNavDrawer
-        fetchFiles={vi.fn().mockResolvedValue(changedFileList(makeFiles(1_000), 20_000))}
-        currentFilePath=""
-        onSelectFile={() => {}}
-        refreshKey={0}
-      />,
-    );
+    renderDrawer(makeFiles(1_000), { windowNote: 'Showing 1000 of 20000' });
 
     await waitFor(() => {
       expect(screen.getAllByTestId('diff-file-nav-row').length).toBeGreaterThan(0);

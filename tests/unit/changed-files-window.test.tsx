@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, renderHook, screen, act, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { changedFilesRefetchInterval } from '../../src/lib/changedFilesRefetch';
 import { useChangedFiles } from '../../src/hooks/useChangedFiles';
 import { ChangedFilesSection } from '../../src/components/FileTree/ChangedFilesSection';
-import { DiffFileNavDrawer } from '../../src/components/AgentNodeView/DiffFileNavDrawer';
+import { CenterDiffOverlay } from '../../src/components/AgentNodeView/CenterDiffOverlay';
+import { resetPathInvalidatedCacheForTests } from '../../src/lib/pathInvalidatedCache';
 import { AgentChangedFilesList } from '../../src/components/Probe/AgentChangedFilesList';
 import { changedFileList } from './helpers/changedFileList';
 import type { GitStatus } from '../../src/lib/tauri';
@@ -95,6 +96,7 @@ describe('the changed-file refetch window', () => {
 
 describe('surfaces that show a window', () => {
   beforeEach(() => {
+    resetPathInvalidatedCacheForTests();
     vi.mocked(invoke).mockReset();
   });
 
@@ -127,14 +129,16 @@ describe('surfaces that show a window', () => {
   });
 
   it('says which window the diff navigation drawer shows', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_git_status') return Promise.resolve(changedFileList(FILES, 5));
+      return Promise.resolve(cmd === 'diff_file_against_head' ? { files: [] } : {});
+    });
     render(
-      <DiffFileNavDrawer
-        fetchFiles={() => Promise.resolve(changedFileList(FILES, 5))}
-        currentFilePath=""
-        onSelectFile={() => {}}
-        refreshKey={0}
+      <CenterDiffOverlay
+        diff={{ view: 'file', filePath: 'src/app.ts', rootPath: '/repo', nodeId: null, meshId: 1, source: 'head' }}
       />
     );
+    fireEvent.click(await screen.findByTestId('diff-file-nav-toggle'));
 
     expect(await screen.findByText(/Showing 2 of 5/)).toBeTruthy();
   });

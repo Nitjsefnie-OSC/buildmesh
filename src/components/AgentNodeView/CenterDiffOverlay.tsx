@@ -43,11 +43,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   diffFileAgainstHead,
   diffNodeFileAgainstBase,
-  getGitStatus,
-  nodeChangedFiles,
   stageFile,
   revertFile,
-  type ChangedFileList,
   type DiffResult,
   type FileDiff,
 } from '../../lib/tauri';
@@ -60,13 +57,15 @@ import {
 import { useMeshStore } from '../../stores/meshStore';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useToastStore } from '../../stores/toastStore';
+import { useAgentChangedFiles } from '../../hooks/useAgentChangedFiles';
+import { useChangedFiles } from '../../hooks/useChangedFiles';
 import { useGitPathInvalidation } from '../../hooks/useGitPathInvalidation';
 import { invalidateWorktreeChanges } from '../../hooks/invalidateWorktreeChanges';
 import { Diff } from '../Diff/Diff';
 import { buildDiffClipboardText } from '../Diff/diffPatchText';
 import { PrDiffView } from './PrDiffView';
 import { DiffOverlayShell } from './DiffOverlayShell';
-import { DiffFileNavDrawer } from './DiffFileNavDrawer';
+import { ChangesetNavigation } from './ChangesetNavigation';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { LoadingState } from '../shared/Spinner';
 import { NodeIdentityBranch } from '../shared/NodeIdentityMeta';
@@ -99,9 +98,9 @@ export function CenterDiffOverlay({ diff }: CenterDiffOverlayProps) {
   // source. The per-source bodies (which call a differing number of hooks)
   // live in their own components below — see the Rules-of-Hooks note above.
   if (diff.source === 'pr') {
-    return <CenterPrDiff diff={diff} closeDiff={closeDiff} parentLabel={parentLabel} identity={identity} />;
+    return <CenterPrDiff key={`${diff.meshId}:${diff.prNumber}`} diff={diff} closeDiff={closeDiff} parentLabel={parentLabel} identity={identity} />;
   }
-  return <CenterHeadBaseDiff diff={diff} closeDiff={closeDiff} parentLabel={parentLabel} identity={identity} />;
+  return <CenterHeadBaseDiff key={`${diff.source}:${diff.nodeId}:${diff.rootPath}`} diff={diff} closeDiff={closeDiff} parentLabel={parentLabel} identity={identity} />;
 }
 
 interface DiffBranchProps<D extends DiffContext> {
@@ -193,20 +192,12 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   // signal that the live refresh is failing. Cleared on the next
   // successful refresh.
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
-  // Issue #1374 (item 3) — Quick File Navigation Drawer. Closed by
-  // default so the diff gets the full center workspace on first paint;
-  // the user opens it to hop between files without leaving the overlay.
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const openDiff = useUIStore((s) => s.openDiff);
   // Issue #1374 — destructive Revert needs an explicit confirmation
   // (Revert discards uncommitted work for tracked files, outright
   // deletes untracked files). Stage is non-destructive (the file's
   // working copy is unchanged) so it does NOT need a confirm gate.
   const [revertConfirmFilePath, setRevertConfirmFilePath] = useState<string | null>(null);
-  // `version` bumps after a successful stage/revert so the drawer
-  // refetches — the drawer's mount-time fetch is otherwise stale until
-  // the user manually closes + reopens it (issue #1374 review feedback).
-  const [drawerVersion, setDrawerVersion] = useState(0);
 
   // Issue #1181 — per-file diffs also go through `run_blocking`, and rapid
   // file switching in
@@ -328,7 +319,6 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
       const path = diff.filePath;
       stageFile(diff.rootPath, path)
         .then(() => {
-          setDrawerVersion((v) => v + 1);
           invalidateWorktreeChanges(diff.rootPath);
           addToast('Review', `Staged ${path}`, 'success');
         })
@@ -362,7 +352,6 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     setRevertConfirmFilePath(null);
     revertFile(diff.rootPath, path)
       .then((restored) => {
-        setDrawerVersion((v) => v + 1);
         invalidateWorktreeChanges(diff.rootPath);
         addToast(
           'Review',
@@ -379,23 +368,14 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
       });
   }, [revertConfirmFilePath, diff.rootPath, addToast]);
 
-  // Issue #1374 — bulk file-list fetch for the Quick File Navigation
-  // Drawer. Base diffs use `node_changed_files` (per-node cancel-aware,
-  // see `commands/diff.rs`); head diffs use `get_git_status` for the
-  // session's working tree. `drawerVersion` is a dep so a successful
-  // Stage/Revert bumps it and forces the drawer to refetch — the
-  // previous shape had the drawer showing stale M/A/D badges until the
-  // user manually closed + reopened it (issue #1374 review feedback).
-  const fetchAllFiles = useCallback((): Promise<ChangedFileList> => {
-    return diff.source === 'base' && diff.nodeId !== null
-      ? nodeChangedFiles(diff.nodeId)
-      : getGitStatus(diff.rootPath);
-    // `drawerVersion` is intentionally NOT a dep: it's never read here.
-    // The refetch on Stage/Revert is driven by the parent passing
-    // `refreshKey={drawerVersion}` to this overlay, which re-mounts the
-    // drawer subtree (issue #1374). Re-keying the callback on
-    // `drawerVersion` would just churn its identity for nothing.
-  }, [diff.source, diff.nodeId, diff.rootPath]);
+  const [query, setQuery] = useState('');
+  const baseNodeId = diff.source === 'base' ? diff.nodeId : null;
+  const baseList = useAgentChangedFiles(baseNodeId, baseNodeId === null ? null : diff.rootPath);
+  const headList = useChangedFiles(baseNodeId === null ? diff.rootPath : null);
+  const list = baseNodeId === null ? headList : baseList;
+  const listFiles = list.files === null || (list.files.length === 0 && (list.loading || list.error))
+    ? null
+    : list.files;
 
   // Jump-to-file: update `activeDiffFile` in the UI store so the overlay
   // body re-fetches the new file's diff via the existing `fetchDiff`
@@ -446,34 +426,16 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
           duplicating the localStorage write. */}
       {(viewMode, setViewMode) =>
         (
-          <div className="h-full flex min-h-0">
-            {/* Issue #1374 (item 3) — collapsible Quick File Navigation
-                Drawer. Sits as a left-edge side panel inside the body;
-                closed by default so the diff gets the full width. The
-                toggle button sits at the top of the panel so the user
-                always has a place to collapse it back. */}
-            {drawerOpen && (
-              <DiffFileNavDrawer
-                fetchFiles={fetchAllFiles}
-                currentFilePath={diff.filePath}
-                onSelectFile={jumpToFile}
-                refreshKey={drawerVersion}
-              />
-            )}
-            <div className="flex-1 min-w-0 flex flex-col min-h-0">
-              <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border-subtle bg-bg-surface shrink-0">
-                <button
-                  type="button"
-                  data-testid="diff-file-nav-toggle"
-                  onClick={() => setDrawerOpen((v) => !v)}
-                  aria-pressed={drawerOpen}
-                  aria-label={drawerOpen ? 'Hide file navigation' : 'Show file navigation'}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-micro text-text-secondary hover:text-accent-cyan hover:bg-bg-card transition-colors border border-border-subtle"
-                >
-                  {drawerOpen ? '◂ Hide files' : '▸ Show files'}
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-auto">
+          <ChangesetNavigation
+            files={listFiles}
+            windowNote={list.truncated ? `Showing ${list.files?.length} of ${list.total}` : null}
+            error={list.error ? formatError(list.error) : null}
+            onRetry={list.refresh}
+            currentPath={diff.filePath}
+            onSelectFile={jumpToFile}
+            query={query}
+            onQueryChange={setQuery}
+          >
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">
                     <p className="max-w-full break-words">{error}</p>
@@ -516,9 +478,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   onLoadLargeFile={loadLargeFile}
                 />
                 </>}
-              </div>
-            </div>
-          </div>
+          </ChangesetNavigation>
         )
       }
       </DiffOverlayShell>

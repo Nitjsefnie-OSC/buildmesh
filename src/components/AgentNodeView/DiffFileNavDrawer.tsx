@@ -1,66 +1,39 @@
-import { useEffect, useState } from 'react';
-import { formatError } from '../../lib/errorUtils';
-import type { ChangedFileList as ChangedFileListData, GitStatus } from '../../lib/tauri';
+import { changesetPathCount, type ChangesetFile } from '../../lib/changesetNavigation';
 import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
 import { ChangedFileList } from '../shared/ChangedFileList';
+import { PathFilter } from '../shared/PathFilter';
 import { splitPath } from '../Diff/diffFormat';
 
 const ROW_HEIGHT = 26;
 
 export interface DiffFileNavDrawerProps {
-  /** Bulk file-list endpoint. Base diffs use the agent-node endpoint,
-   *  head diffs use the worktree-status endpoint — the parent picks
-   *  based on `diff.source` and the file list shape is identical. */
-  fetchFiles: () => Promise<ChangedFileListData>;
+  files: ChangesetFile[] | null;
+  visibleFiles: ChangesetFile[];
+  windowNote: string | null;
+  error: string | null;
+  onRetry?: () => void;
   /** Currently-viewed file path — highlighted in the list so the user
    *  can see at a glance which file the diff body is rendering. */
   currentFilePath: string;
   /** Called when the user clicks a row. The parent updates
    *  `activeDiffFile` in the UI store so the diff body re-fetches. */
   onSelectFile: (path: string) => void;
-  /** Bumped by the parent after a successful Stage/Revert so the
-   *  drawer refetches (a counter the parent increments rather than a
-   *  state setter avoids the re-render churn of passing a callback
-   *  that captures `files`). Issue #1374 review feedback — without
-   *  this, the drawer's M/A/D badges went stale after every
-   *  quick action. */
-  refreshKey: number;
+  query: string;
+  onQueryChange: (query: string) => void;
 }
 
 export function DiffFileNavDrawer({
-  fetchFiles,
+  files,
+  visibleFiles,
+  windowNote,
+  error,
+  onRetry,
   currentFilePath,
   onSelectFile,
-  refreshKey,
+  query,
+  onQueryChange,
 }: DiffFileNavDrawerProps) {
-  const [list, setList] = useState<ChangedFileListData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // One-shot fetch on mount + whenever the parent swaps `fetchFiles`
-  // (i.e. lens changes: base→head, mesh A→mesh B, node X→node Y) OR
-  // bumps `refreshKey` (parent re-staged or reverted a file). The
-  // previous request is "cancelled" by the `cancelled` flag — a stale
-  // `.then` from an earlier fetch can't overwrite a newer one (same
-  // pattern as `CenterHeadBaseDiff.fetchDiff`, see #1181).
-  useEffect(() => {
-    let cancelled = false;
-    setList(null);
-    setError(null);
-    fetchFiles()
-      .then((fetched) => {
-        if (cancelled) return;
-        setList(fetched);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setError(formatError(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchFiles, refreshKey]);
-
   return (
     <aside
       data-testid="diff-file-nav"
@@ -69,36 +42,59 @@ export function DiffFileNavDrawer({
     >
       <div className="px-3 py-2 border-b border-border-subtle text-micro uppercase tracking-wide text-text-muted font-medium">
         Changed files
-        {list && list.files.length < list.total && (
+        {windowNote && (
           <span className="block normal-case tracking-normal text-text-muted">
-            Showing {list.files.length} of {list.total}
+            {windowNote}
           </span>
         )}
       </div>
-      {error ? (
+      {files !== null && files.length > 0 && (
+        <div className="shrink-0 border-b border-border-subtle px-3 py-1.5">
+          <PathFilter
+            query={query}
+            onQueryChange={onQueryChange}
+            matching={changesetPathCount(visibleFiles)}
+            total={changesetPathCount(files)}
+          />
+        </div>
+      )}
+      {error && (
         <div
           role="alert"
           data-testid="diff-file-nav-error"
-          className="px-3 py-2 text-micro text-accent-red"
+          className="shrink-0 px-3 py-2 text-micro text-accent-red wrap-anywhere"
         >
           {error}
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-2 block min-h-[24px] rounded-md border border-border-default px-2 text-text-primary hover:bg-bg-card-hover"
+            >
+              Retry files
+            </button>
+          )}
         </div>
-      ) : list === null ? (
-        <div className="flex items-center justify-center py-6">
-          <LoadingState label="Loading files…" />
-        </div>
-      ) : list.files.length === 0 ? (
+      )}
+      {files === null ? (
+        !error && (
+          <div className="flex items-center justify-center py-6">
+            <LoadingState label="Loading files…" />
+          </div>
+        )
+      ) : visibleFiles.length === 0 ? (
         <div
           data-testid="diff-file-nav-empty"
           className="px-3 py-2 text-micro text-text-muted italic"
         >
-          No changes
+          {files.length === 0 ? 'No changes' : 'No files match this filter'}
         </div>
       ) : (
         <ChangedFileList
-          files={list.files}
+          files={visibleFiles}
           estimatedRowHeight={ROW_HEIGHT}
           selectedPath={currentFilePath}
+          resetKey={query}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
           spacerTag="ul"
           rowTag="li"
@@ -123,13 +119,15 @@ function DrawerRow({
   isCurrent,
   onSelect,
 }: {
-  file: GitStatus;
+  file: ChangesetFile;
   isCurrent: boolean;
   onSelect: () => void;
 }) {
   const meta = fileDiffStatusMeta(file.status);
   const kind = fileKindWord(file);
   const { dir, name } = splitPath(file.path);
+  const moved = file.previous_path && file.previous_path !== file.path ? file.previous_path : null;
+  const counts = kind ?? `+${file.additions}, -${file.deletions}`;
   return (
     <button
       type="button"
@@ -137,6 +135,7 @@ function DrawerRow({
       data-testid="diff-file-nav-row"
       data-path={file.path}
       aria-current={isCurrent ? 'true' : undefined}
+      aria-label={`${file.path} (${meta.label}${moved ? ` from ${moved}` : ''}, ${counts})`}
       className={`w-full text-left px-3 py-1.5 flex items-center gap-2 text-micro font-mono transition-colors border-b border-border-subtle ${
         isCurrent
           ? 'bg-accent-cyan/10 text-text-primary'
@@ -150,9 +149,15 @@ function DrawerRow({
       >
         {meta.letter}
       </span>
-      <span className="flex-1 truncate min-w-0" title={file.path}>
-        {dir && <span className="text-text-muted">{dir}</span>}
-        <span className="text-text-primary">{name}</span>
+      <span
+        dir="rtl"
+        className="flex-1 truncate min-w-0 text-left"
+        title={moved ? `${moved} → ${file.path}` : file.path}
+      >
+        <bdi dir="ltr">
+          {dir && <span className="text-text-muted">{dir}</span>}
+          <span className="text-text-primary">{name}</span>
+        </bdi>
       </span>
       {kind && <span className="text-text-muted flex-shrink-0">{kind}</span>}
       {!kind && file.additions > 0 && (
