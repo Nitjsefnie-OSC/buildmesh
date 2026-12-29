@@ -62,7 +62,8 @@ function useOpenPullsSync(): void {
 function Row({ row, merges, spawn }: { row: PullRow; merges: MergeRows; spawn: ReturnType<typeof useFeedRowSpawn<string>> }) {
   const { pr, meshId, meshIds } = row;
   const nodes = useAllAgentNodes();
-  const node = nodesOnPullRequest(pr, meshIds, nodes)[0];
+  const onBranch = nodesOnPullRequest(pr, meshIds, nodes);
+  const node = onBranch.find(item => item.mesh_id === meshId) ?? onBranch[0];
   const providers = useProviderList();
   const getDefaultReviewerProvider = useMeshStore(state => state.getDefaultReviewerProvider);
   const viewed = useOpenPulls(state => state.viewed[pr.url]);
@@ -79,7 +80,7 @@ function Row({ row, merges, spawn }: { row: PullRow; merges: MergeRows; spawn: R
   };
   return <li data-testid={`relay-pull-${row.repo}#${pr.number}`} data-ready={ready || undefined}
     className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-subtle py-1">
-    <span className="min-w-0 max-w-full @4xl/relay:w-56 @4xl/relay:shrink-0"><RelaySource meshId={meshId} nodeId={node?.id} name={node?.name} /></span>
+    <span className="min-w-0 max-w-full @4xl/relay:w-56 @4xl/relay:shrink-0"><RelaySource meshId={node?.mesh_id ?? meshId} nodeId={node?.id} name={node?.name} /></span>
     <SafeLink url={pr.url} external title={`Open ${name} on GitHub: ${pr.title}`}
       className="min-w-[12rem] flex-1 truncate text-label text-text-primary underline decoration-border-strong underline-offset-2 hover:decoration-text-secondary">
       #{pr.number} {pr.title}

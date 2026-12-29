@@ -231,6 +231,15 @@ describe('Open pull requests in Relay', () => {
     await act(() => loadOpenPulls());
     expect(rowKeys()).toEqual(['web#7']);
     expect(screen.getByRole('button', { name: /1 open pull request/ }).textContent).toContain('1 repository could not be read');
+    const reasons = [...new Set(failures.map(failure => failure.error))].join('; ');
+    expect(screen.getByText(`octo/web could not be read: ${reasons}`)).toBeTruthy();
+  });
+
+  it('names the Mesh the agent is in when Meshes share the repository', async () => {
+    await desk([repo('web', [1, 2], [ready])]);
+    expect(within(row('web#7')).getByRole('button', { name: 'fix-nav' })).toBeTruthy();
+    expect(within(row('web#7')).getByTitle('Open the Channel for web')).toBeTruthy();
+    expect(within(row('web#7')).queryByTitle('Open the Channel for api')).toBeNull();
   });
 
   it('drops a pull request merged from another surface', async () => {

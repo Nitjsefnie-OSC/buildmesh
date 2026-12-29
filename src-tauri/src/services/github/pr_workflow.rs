@@ -279,19 +279,22 @@ pub(crate) fn merge_pr_blocking(
 
     let client = GitHubClient::new().map_err(|e| e.to_string())?;
     client
-        .merge_pull_request(
-            &owner,
-            &repo,
-            pr_number,
-            &method,
-            expected_head.as_deref(),
-        )
-        .map_err(|error| match error {
-            GitHubError::Api(409, _) if expected_head.is_some() => {
-                "This pull request has new commits since it was listed. View it again before merging.".to_string()
-            }
-            error => error.to_string(),
-        })
+        .merge_pull_request(&owner, &repo, pr_number, &method, expected_head.as_deref())
+        .map_err(|error| merge_failure(&error))
+}
+
+fn merge_failure(error: &GitHubError) -> String {
+    match error {
+        GitHubError::Api(409, reason)
+            if reason
+                .to_ascii_lowercase()
+                .contains("head branch was modified") =>
+        {
+            "This pull request has new commits since it was listed. View it again before merging."
+                .to_string()
+        }
+        error => error.to_string(),
+    }
 }
 
 /// Sync core for [`get_current_branch`](crate::commands::pr::get_current_branch).
@@ -412,3 +415,7 @@ pub(crate) fn parse_pr_url(url: &str) -> Option<(String, String, i64)> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "pr_workflow_tests.rs"]
+mod tests;

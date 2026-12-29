@@ -40,6 +40,7 @@ function merge(previous: RepoOpenPulls[], incoming: RepoOpenPulls[], scope: Scop
       if (mesh_ids.length > 0) next.set(entry.repo === null ? keyOf({ ...entry, mesh_ids }) : keyOf(entry), { ...entry, mesh_ids });
     }
   }
+  const failures = new Map<string, Set<string>>();
   for (const entry of incoming) {
     const last = entry.error === null ? undefined : previous.find(held => held.repo !== null
       && (entry.repo === null ? held.mesh_ids.includes(entry.mesh_ids[0]) : keyOf(held) === keyOf(entry)));
@@ -47,7 +48,8 @@ function merge(previous: RepoOpenPulls[], incoming: RepoOpenPulls[], scope: Scop
     const shown = last && !stillRead ? { ...entry, repo: last.repo, items: last.items } : entry;
     const key = keyOf(shown);
     const mesh_ids = [...new Set([...(next.get(key)?.mesh_ids ?? []), ...shown.mesh_ids])].sort((a, b) => a - b);
-    next.set(key, { ...shown, mesh_ids });
+    if (shown.error !== null) failures.set(key, (failures.get(key) ?? new Set()).add(shown.error));
+    next.set(key, { ...shown, mesh_ids, error: shown.error && [...failures.get(key)!].join('; ') });
   }
   return [...next.values()];
 }
