@@ -229,6 +229,29 @@ describe('Relay desk', () => {
     await waitFor(() => expect(backend.relaySend).toHaveBeenCalledWith('Use @types/node', [{ kind: 'node', meshId: 1, nodeId: 10 }]));
   });
 
+  it('drafts an offered answer to the node that asked, also when the answer would continue the name of another node', async () => {
+    seedAgentNodes([
+      makeAgentNode({ id: 10, mesh_id: 1, position: 0, name: 'nav', provider: 'claude', status: 'awaiting_input' }),
+      makeAgentNode({ id: 11, mesh_id: 1, position: 1, name: 'nav bar', provider: 'claude', status: 'running' }),
+    ]);
+    backend.rollup = rollup({ needsYou: [{ ...question, nodeName: 'nav', choices: ['bar first'] }] });
+    await desk();
+    fireEvent.click(within(screen.getByTestId('rollup-card-needs-you/10')).getByRole('button', { name: 'bar first' }));
+    expect(screen.getByTestId('relay-composer-hint').textContent).toBe('Sends directly to api / nav');
+
+    send();
+    await waitFor(() => expect(backend.relaySend).toHaveBeenCalledWith('bar first', [{ kind: 'node', meshId: 1, nodeId: 10 }]));
+  });
+
+  it('keeps the draft and says why when the node of an offered answer is gone', async () => {
+    seedAgentNodes([]);
+    await desk();
+    type('half a thought');
+    fireEvent.click(within(screen.getByTestId('rollup-card-needs-you/10')).getByRole('button', { name: 'Existing parser' }));
+    expect(composer().value).toBe('half a thought');
+    expect(screen.getByText(/cannot be addressed by name/)).toBeTruthy();
+  });
+
   it('drafts a Companion diagnosis for a stalled node and sends nothing by itself', async () => {
     await desk();
     fireEvent.click(within(screen.getByTestId('rollup-card-stalled/20')).getByRole('button', { name: /Ask Companion to diagnose/ }));

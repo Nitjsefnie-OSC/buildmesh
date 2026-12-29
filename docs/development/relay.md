@@ -325,8 +325,11 @@ Companion. An unknown mention or command is refused with a message; nothing is
 sent.
 
 **Reply** on a timeline row, in the briefing and on a Needs You line without
-offered answers calls `draftReply`. It edits the draft through `addressNode` in
-`relayRouting.ts`, which refuses a node whose tag would resolve to another node.
+offered answers calls `draftReply`, and an offered answer calls `draftAnswer`.
+Both write the draft through `addressNode` in `relayRouting.ts`. It checks the
+finished draft: where the text would continue the name of another node
+(`@api/nav bar is broken` with a node `nav bar`), a comma sets it apart, and a
+node whose tag would still resolve to another one is refused.
 
 ## Commands, routes and events
 

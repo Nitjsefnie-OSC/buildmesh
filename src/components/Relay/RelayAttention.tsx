@@ -33,9 +33,9 @@ function UrgentCard({ card, tone, now }: { card: RollupCard; tone: 'needs-you' |
       : 'bg-bg-card-hover text-text-secondary ring-border-default'}`}>{SIGNAL_LABEL[card.signal]}</span>
     <p className="min-w-[12rem] flex-1 truncate text-meta text-text-primary" title={card.text}>{card.text}</p>
     <div className="flex flex-wrap items-center gap-1.5">
-      {needsYou && (card.choices ?? []).map(choice =>
+      {needsYou && card.nodeId !== undefined && (card.choices ?? []).map(choice =>
         <button key={choice} type="button" title="Draft this answer in the composer" className={quietButton}
-          onClick={() => draftAnswer(card, choice)}>{choice}</button>)}
+          onClick={() => draftAnswer(card.nodeId!, choice)}>{choice}</button>)}
       {needsYou && card.nodeId !== undefined && (card.choices ?? []).length === 0 &&
         <button type="button" disabled={sending} className={`${quietButton} disabled:text-text-muted`} onClick={() => draftReply(card.nodeId!)}>Draft a reply</button>}
       {!needsYou &&
