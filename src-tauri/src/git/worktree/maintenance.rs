@@ -107,7 +107,11 @@ pub(crate) fn ensure_runtime_file_excluded(project_root: &Path, file_host_path: 
     let Ok(relative) = file.strip_prefix(&workdir) else {
         return;
     };
-    let relative = relative.to_string_lossy().replace('\\', "/");
+    let relative = relative
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
     if relative.is_empty() {
         return;
     }
@@ -122,10 +126,14 @@ pub(crate) fn ensure_runtime_file_excluded(project_root: &Path, file_host_path: 
     if repo.is_path_ignored(&relative).unwrap_or(false) {
         return;
     }
-    let pattern = relative
+    let mut pattern = relative
+        .replace('\\', "\\\\")
         .replace('[', "\\[")
         .replace('*', "\\*")
         .replace('?', "\\?");
+    if pattern.starts_with(['#', '!']) {
+        pattern.insert(0, '\\');
+    }
     append_repo_exclude(&repo, &pattern, "# buildmesh: harness runtime file");
 }
 
