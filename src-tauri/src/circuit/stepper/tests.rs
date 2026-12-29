@@ -3301,6 +3301,129 @@ fn circuit_late_session_identity_lifts_the_fast_fail_without_a_report() {
     );
 }
 
+const STEP_BUDGET_MS: i64 = 1_800_000;
+
+fn stop(node_id: &str, agent_node_id: i64) -> Effect {
+    Effect::StopAgent {
+        node_id: node_id.into(),
+        agent_node_id,
+    }
+}
+
+fn budget_poll(run: &mut RunView, now_ms: i64) -> Transition {
+    let attempt = run.step("work").unwrap().attempt;
+    advance(
+        run,
+        &CircuitEvent::WaitObserved {
+            node_id: "work".into(),
+            attempt,
+            now_ms,
+            progress: Some(format!("report-{now_ms}")),
+            observed: true,
+            explicit_budget: true,
+            reason: String::new(),
+            timeout_ms: STEP_BUDGET_MS,
+        },
+    )
+}
+
+fn budgeted_run(max_retries: i32) -> RunView {
+    let mut run = retry_run(max_retries);
+    advance(&mut run, &CircuitEvent::Triggered);
+    advance(&mut run, &tick(5));
+    run.attach_agent_node("work", 11);
+    run
+}
+
+#[test]
+fn circuit_step_budget_ends_a_spawn_attempt_that_keeps_reporting() {
+    let mut run = budgeted_run(2);
+    for now_ms in (0..STEP_BUDGET_MS).step_by(600_000) {
+        assert!(budget_poll(&mut run, now_ms).effects.is_empty());
+        assert_eq!(status_of(&run, "work"), StepStatus::Running);
+        assert_eq!(run.evidence_deadline_ms("work"), Some(STEP_BUDGET_MS));
+    }
+    run.context = CircuitContext::from_json(&run.context.to_json().unwrap()).unwrap();
+    assert!(budget_poll(&mut run, STEP_BUDGET_MS - 1).effects.is_empty());
+
+    let expired = budget_poll(&mut run, STEP_BUDGET_MS + 70_000);
+    assert_eq!(expired.effects, vec![stop("work", 11)]);
+    let failure = expired
+        .step_writes
+        .iter()
+        .find(|write| write.node_id == "work" && write.status == StepStatus::Failed)
+        .expect("the timeout is recorded on the attempt");
+    assert_eq!(failure.attempt, 1);
+    let error = failure.error.clone().flatten().unwrap();
+    assert!(error.contains("ran for 31 minutes"), "{error}");
+    assert!(error.contains("step budget is 30 minutes"), "{error}");
+    assert_eq!(run.state, RunState::Running);
+    assert_eq!(status_of(&run, "work"), StepStatus::Queued);
+    assert_eq!(run.step("work").unwrap().attempt, 2);
+
+    advance(&mut run, &tick(5));
+    run.attach_agent_node("work", 12);
+    assert!(budget_poll(&mut run, 2_000_000).effects.is_empty());
+    assert!(budget_poll(&mut run, 2_000_000 + STEP_BUDGET_MS - 1)
+        .effects
+        .is_empty());
+    let expired = budget_poll(&mut run, 2_000_000 + STEP_BUDGET_MS);
+    assert_eq!(expired.effects, vec![stop("work", 12)]);
+}
+
+#[test]
+fn circuit_step_budget_fails_a_run_without_a_retry_gate() {
+    let mut run = linear_run();
+    advance(&mut run, &CircuitEvent::Triggered);
+    advance(&mut run, &tick(5));
+    run.attach_agent_node("spawn", 11);
+    let poll = |run: &mut RunView, now_ms| {
+        advance(
+            run,
+            &CircuitEvent::WaitObserved {
+                node_id: "spawn".into(),
+                attempt: 1,
+                now_ms,
+                progress: Some(format!("report-{now_ms}")),
+                observed: true,
+                explicit_budget: true,
+                reason: String::new(),
+                timeout_ms: STEP_BUDGET_MS,
+            },
+        )
+    };
+    poll(&mut run, 0);
+    let expired = poll(&mut run, STEP_BUDGET_MS);
+    assert_eq!(expired.effects, vec![stop("spawn", 11)]);
+    assert_eq!(run.state, RunState::Failed);
+    assert_eq!(status_of(&run, "spawn"), StepStatus::Failed);
+}
+
+#[test]
+fn circuit_step_budget_does_not_run_while_a_person_is_asked_or_the_run_is_paused() {
+    let mut run = budgeted_run(2);
+    budget_poll(&mut run, 0);
+    run.context.set("node.work.human_wait", "1");
+    assert!(budget_poll(&mut run, 600_000).effects.is_empty());
+    assert!(budget_poll(&mut run, 86_400_000).effects.is_empty());
+    assert_eq!(run.evidence_deadline_ms("work"), None);
+    run.context.set("node.work.human_wait", "0");
+    assert!(budget_poll(&mut run, 86_500_000).effects.is_empty());
+    assert_eq!(
+        run.evidence_deadline_ms("work"),
+        Some(86_500_000 + STEP_BUDGET_MS)
+    );
+
+    advance(&mut run, &CircuitEvent::Paused);
+    advance(&mut run, &CircuitEvent::Resumed);
+    assert!(budget_poll(&mut run, 99_000_000).effects.is_empty());
+    assert_eq!(status_of(&run, "work"), StepStatus::Running);
+    assert_eq!(
+        budget_poll(&mut run, 99_000_000 + STEP_BUDGET_MS).effects,
+        vec![stop("work", 11)]
+    );
+}
+
 #[test]
 fn circuit_explicit_step_budget_takes_precedence_over_the_fast_fail() {
     // #1219: an authored per-step budget is the authority on when to give
@@ -8373,6 +8496,7 @@ fn effect_persistence_is_the_only_node_and_kind_map() {
             label: Some("triaged".into()),
             comment: None,
         },
+        stop("stop", 9),
     ];
 
     for effect in &cases {
@@ -8426,6 +8550,7 @@ fn effect_persistence_is_the_only_node_and_kind_map() {
     assert!(!cases[2].allowed_while_completing());
     assert_eq!(cases[6].step_node_id(), None);
     assert_eq!(cases[6].dispatch_error_step(), None);
+    assert!(cases[8].allowed_while_completing());
 }
 
 fn cloud_review_at_send() -> RunView {

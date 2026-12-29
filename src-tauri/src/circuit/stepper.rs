@@ -509,12 +509,30 @@ impl RunView {
             .is_some_and(|gap| gap_settlement(self, node_id, gap).is_some())
     }
 
+    fn waits_for_person(&self, node_id: &str) -> bool {
+        self.has_human_wait(node_id)
+            || self.context.get(&format!("node.{node_id}.classification")) == Some("blocked")
+    }
+
+    fn budgeted_agent(&self, node_id: &str) -> Option<i64> {
+        let explicit = self
+            .context
+            .get(&format!("{}.explicit_budget", wait_prefix(node_id)))
+            == Some("1");
+        let spawns = matches!(
+            self.graph.node(node_id).map(|node| &node.kind),
+            Some(CircuitNodeKind::SpawnAgentNode { .. })
+        );
+        (explicit && spawns)
+            .then(|| self.step(node_id)?.agent_node_id)
+            .flatten()
+    }
+
     pub fn evidence_deadline_ms(&self, node_id: &str) -> Option<i64> {
         let step = self.step(node_id)?;
         if self.state != RunState::Running
             || step.status != StepStatus::Running
-            || self.has_human_wait(node_id)
-            || self.context.get(&format!("node.{node_id}.classification")) == Some("blocked")
+            || self.waits_for_person(node_id)
         {
             return None;
         }
@@ -528,9 +546,14 @@ impl RunView {
         {
             return None;
         }
+        let start_key = if self.budgeted_agent(node_id).is_some() {
+            "began_ms"
+        } else {
+            "since_ms"
+        };
         let start = self
             .context
-            .get(&format!("{prefix}.since_ms"))?
+            .get(&format!("{prefix}.{start_key}"))?
             .parse::<i64>()
             .ok()?;
         let timeout = self
@@ -1054,6 +1077,15 @@ fn describe_window(ms: i64) -> String {
     }
 }
 
+fn describe_elapsed(ms: i64) -> String {
+    const MINUTE_MS: i64 = 60_000;
+    describe_window(if ms < MINUTE_MS {
+        ms
+    } else {
+        ms / MINUTE_MS * MINUTE_MS
+    })
+}
+
 /// Run-context key prefix for a step's wait bookkeeping.
 fn wait_prefix(node_id: &str) -> String {
     format!("node.{node_id}.wait")
@@ -1401,6 +1433,10 @@ pub enum Effect {
         node_id: String,
         target_node_id: Option<String>,
     },
+    StopAgent {
+        node_id: String,
+        agent_node_id: i64,
+    },
     Notify {
         message: String,
     },
@@ -1477,7 +1513,8 @@ impl Effect {
             } => EffectPersistence::AgentStatus { node_id, status },
             Self::ContinueAgentTurn { node_id, .. }
             | Self::NudgeIdleAgent { node_id, .. }
-            | Self::CloseAgentNode { node_id, .. } => EffectPersistence::Unjournaled {
+            | Self::CloseAgentNode { node_id, .. }
+            | Self::StopAgent { node_id, .. } => EffectPersistence::Unjournaled {
                 node_id: Some(node_id),
             },
             Self::Notify { .. } => EffectPersistence::Unjournaled { node_id: None },
@@ -1523,7 +1560,10 @@ impl Effect {
     pub fn allowed_while_completing(&self) -> bool {
         matches!(
             self,
-            Self::Notify { .. } | Self::SetNodeStatus { .. } | Self::CloseAgentNode { .. }
+            Self::Notify { .. }
+                | Self::SetNodeStatus { .. }
+                | Self::CloseAgentNode { .. }
+                | Self::StopAgent { .. }
         )
     }
 
@@ -2378,6 +2418,25 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                     .set(&format!("{prefix}.explicit_budget"), explicit_value);
                 t.context_changed = true;
             }
+            let began_key = format!("{prefix}.began_ms");
+            let held_key = format!("{prefix}.held");
+            let waits_for_person = run.waits_for_person(node_id);
+            let was_held = run.context.get(&held_key) == Some("1");
+            if waits_for_person != was_held {
+                run.context
+                    .set(&held_key, if waits_for_person { "1" } else { "0" });
+                t.context_changed = true;
+            }
+            let began = run
+                .context
+                .get(&began_key)
+                .and_then(|s| s.parse::<i64>().ok())
+                .filter(|_| same_attempt && (waits_for_person || !was_held))
+                .unwrap_or_else(|| {
+                    run.context.set(&began_key, now_ms.to_string());
+                    t.context_changed = true;
+                    *now_ms
+                });
             let ever_observed = run.context.get(&format!("{prefix}.observed")) == Some("1");
             let elapsed = if reset {
                 0
@@ -2402,6 +2461,25 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                         "{UNOBSERVED_AGENT_REASON}. Recheck evidence after inspecting the agent."
                     ),
                 );
+                return t;
+            }
+            if let Some(agent_node_id) = run.budgeted_agent(node_id).filter(|_| expired) {
+                t.effects.push(Effect::StopAgent {
+                    node_id: node_id.clone(),
+                    agent_node_id,
+                });
+                fail_step(
+                    run,
+                    &mut t,
+                    node_id,
+                    format!(
+                        "Step timeout: the agent ran for {}, and the step budget is {}. Its process was stopped, and its worktree keeps the partial work.",
+                        describe_elapsed(now_ms.saturating_sub(began)),
+                        describe_window(*timeout_ms)
+                    ),
+                );
+                cascade_after_completion(run, &mut t);
+                finish_run_if_done(run, &mut t);
                 return t;
             }
             if expired {

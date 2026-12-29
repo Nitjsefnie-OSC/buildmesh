@@ -72,6 +72,7 @@ pub(super) trait EffectHost {
         still_current: &dyn Fn() -> Result<bool, String>,
     ) -> Result<bool, String>;
     fn agent_alive(&self, agent_id: i64) -> bool;
+    fn stop_agent(&self, agent_id: i64) -> Result<(), String>;
     fn millis_since_last_output(&self, agent_id: i64) -> Option<u128>;
     fn stalled_background_task(&self, node: &AgentNode) -> Option<String>;
     /// The revision of the agent's current turn in this run (see
@@ -159,6 +160,10 @@ impl EffectHost for AppEffectHost<'_> {
 
     fn agent_alive(&self, agent_id: i64) -> bool {
         crate::agent::process::PROCESS_REGISTRY.is_alive(&agent_id)
+    }
+
+    fn stop_agent(&self, agent_id: i64) -> Result<(), String> {
+        crate::agent::process::kill_agent_blocking(agent_id)
     }
 
     fn millis_since_last_output(&self, agent_id: i64) -> Option<u128> {
@@ -1159,6 +1164,16 @@ fn dispatch_effects_with(
                 )?;
                 if let Some(step) = view.step_mut(&spawn_step_id) {
                     step.agent_node_id = None;
+                }
+            }
+            Effect::StopAgent { agent_node_id, .. } => {
+                if let Err(error) = host.stop_agent(*agent_node_id) {
+                    tracing::warn!(
+                        "circuits: run {} could not stop agent {} after its step budget ran out: {}",
+                        active.run.id,
+                        agent_node_id,
+                        error
+                    );
                 }
             }
             Effect::Notify { message } => {

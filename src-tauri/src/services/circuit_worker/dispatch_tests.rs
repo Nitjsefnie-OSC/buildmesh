@@ -24,6 +24,8 @@ pub struct FakeHost {
     pub notifications: RefCell<Vec<(i64, String, String)>>,
     pub pr_ready: RefCell<Vec<(i64, i64)>>,
     pub attention: RefCell<Vec<i64>>,
+    pub stopped: RefCell<Vec<i64>>,
+    pub stop_error: RefCell<Option<String>>,
     pub spawn_error: RefCell<Option<String>>,
     live_retry: RefCell<Option<LiveRetry>>,
     pub write_override: RefCell<Option<Result<bool, String>>>,
@@ -124,6 +126,12 @@ impl EffectHost for FakeHost {
 
     fn agent_alive(&self, _agent_id: i64) -> bool {
         self.alive.get()
+    }
+
+    fn stop_agent(&self, agent_id: i64) -> Result<(), String> {
+        self.note_external();
+        self.stopped.borrow_mut().push(agent_id);
+        self.stop_error.borrow().clone().map_or(Ok(()), Err)
     }
 
     fn millis_since_last_output(&self, _agent_id: i64) -> Option<u128> {
@@ -1174,6 +1182,37 @@ fn notify_effect_emits_only_while_the_gate_is_open() {
         &[(open.run_id, "shipped".into(), "info".into(),)]
     );
     assert_eq!(effect_rows(open.run_id), 0);
+}
+
+#[test]
+fn stop_agent_effect_stops_the_process_of_a_run_that_just_failed() {
+    for (state, stop_error, expected) in [
+        ("failed", None, vec![77]),
+        ("failed", Some("no such process".to_string()), vec![77]),
+        ("cancelled", None, vec![]),
+    ] {
+        let mut world = Scratch::new().start(
+            one_node("work", spawn_kind()),
+            vec![running_step("work", None)],
+            &[],
+            CircuitContext::new(),
+            Some(state),
+        );
+        world.view.state = RunState::Failed;
+        let host = FakeHost::default();
+        *host.stop_error.borrow_mut() = stop_error;
+        let pass = dispatch(
+            &mut world,
+            &host,
+            &[Effect::StopAgent {
+                node_id: "work".into(),
+                agent_node_id: 77,
+            }],
+        );
+        assert!(pass.outcomes.is_empty());
+        assert_eq!(host.stopped.borrow().as_slice(), expected.as_slice());
+        assert_eq!(effect_rows(world.run_id), 0);
+    }
 }
 
 #[test]

@@ -209,8 +209,6 @@ pub enum CircuitNodeKind {
         /// the `WaitObserved.timeout_ms` the stepper enforces; the
         /// orchestrator also carries it via
         /// `ExplicitSpawnOverrides::timeout_seconds` for launch logging.
-        /// Process-level enforcement (cancelling stuck spawns) is still
-        /// a follow-up.
         #[serde(default)]
         #[ts(as = "Option<i32>")]
         timeout_seconds: Option<u32>,
