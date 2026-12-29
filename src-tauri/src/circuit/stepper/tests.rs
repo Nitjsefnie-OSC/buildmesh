@@ -3302,6 +3302,31 @@ fn circuit_late_session_identity_lifts_the_fast_fail_without_a_report() {
 }
 
 #[test]
+fn circuit_step_budget_ends_a_spawn_attempt_that_keeps_reporting() {
+    let mut run = retry_run(2);
+    advance(&mut run, &CircuitEvent::Triggered);
+    advance(&mut run, &tick(5));
+    run.attach_agent_node("work", 11);
+    for now_ms in [0, 900_000, 1_800_000] {
+        advance(
+            &mut run,
+            &CircuitEvent::WaitObserved {
+                node_id: "work".into(),
+                attempt: 1,
+                now_ms,
+                progress: Some(format!("report-{now_ms}")),
+                observed: true,
+                explicit_budget: true,
+                reason: String::new(),
+                timeout_ms: 1_800_000,
+            },
+        );
+    }
+    assert_eq!(run.step("work").unwrap().attempt, 2);
+    assert_eq!(status_of(&run, "work"), StepStatus::Queued);
+}
+
+#[test]
 fn circuit_explicit_step_budget_takes_precedence_over_the_fast_fail() {
     // #1219: an authored per-step budget is the authority on when to give
     // up, so an unobserved agent on a 30-minute budget waits it out
