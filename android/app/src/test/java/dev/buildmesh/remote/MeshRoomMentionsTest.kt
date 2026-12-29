@@ -120,6 +120,20 @@ class MeshRoomMentionsTest {
         assertEquals(listOf(api), tagOnly.recipients)
     }
 
+    @Test fun prependMentionKeepsTextThatWouldContinueTheNameOfAnotherNode() {
+        val nav = nodeTarget(4, "nav")
+        val navBar = nodeTarget(5, "nav bar")
+        val nested = targets + nav + navBar
+        for (text in listOf("bar is broken", "Bar", "bar, then stop")) {
+            for (target in listOf(nav, navBar)) {
+                val alone = resolveMessageTargets(prependMention(text, target, nested), nested)
+                assertEquals(listOf(target) to text, alone.recipients to alone.body)
+                val behind = resolveMessageTargets(prependMention("@api $text", target, nested), nested)
+                assertEquals(listOf(api, target) to text, behind.recipients to behind.body)
+            }
+        }
+    }
+
     @Test fun prependMentionAddsTheTagOnceAndKeepsLeadingTags() {
         assertEquals("@api ", prependMention("", MentionTarget("1", "node", 1, "api", "running"), targets))
         assertEquals("@api fix the build", prependMention("fix the build", MentionTarget("1", "node", 1, "api", "running"), targets))

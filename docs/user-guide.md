@@ -689,7 +689,9 @@ add `@Companion` explicitly when the assistant should join in. The footer
 under the message box shows who will receive the message. Mentions in
 the middle of a sentence stay part of the text; leading tags are stripped
 before delivery. Use **Reply** beside a node's report to insert its `@` tag
-automatically. Enter sends the message and Shift+Enter adds a line.
+automatically. When your text would read as part of another node's name, a
+comma is put between the tag and the text; it is not sent. Enter sends the
+message and Shift+Enter adds a line.
 
 ### Images and files in chat
 

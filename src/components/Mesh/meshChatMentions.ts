@@ -153,6 +153,15 @@ export function resolveMessageTargets(
   return { tagged, recipients, body: unescapeMentions(text.slice(pos).trim()) };
 }
 
+export function joinDraft(head: string, text: string, targets: MentionTarget[]): string {
+  const spans = scanMentionSpans(head, targets);
+  const joined = [' ', ', '].map(separator => `${head}${separator}${text}`);
+  return joined.find(draft => {
+    const found = scanMentionSpans(draft, targets);
+    return spans.every((span, i) => found[i]?.end === span.end);
+  }) ?? joined[0];
+}
+
 export function prependMention(
   draft: string,
   target: Pick<MentionTarget, 'id' | 'name'>,
@@ -165,5 +174,6 @@ export function prependMention(
   const remainder = draft.slice(pos);
   const prefix = draft.slice(0, pos);
   const sep = prefix.length > 0 && !/\s$/.test(prefix) ? ' ' : '';
-  return `${prefix}${sep}@${target.name}${remainder.trim() ? ` ${remainder}` : ' '}`;
+  const tags = `${prefix}${sep}@${target.name}`;
+  return remainder.trim() ? joinDraft(tags, remainder, targets) : `${tags} `;
 }

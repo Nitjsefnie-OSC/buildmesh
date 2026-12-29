@@ -185,6 +185,15 @@ describe('prependMention', () => {
   it('inserts a separating space after a bare leading tag', () => {
     expect(prependMention('@api', { id: '3', name: 'web worker' }, targets)).toBe('@api @web worker ');
   });
+  it.each(['bar is broken', 'Bar', 'bar, then stop'])('keeps %j as text when it would continue the name of another node', text => {
+    const nav = nodeTarget(4, 'nav');
+    const navBar = nodeTarget(5, 'nav bar');
+    const nested = [...targets, nav, navBar];
+    for (const target of [nav, navBar]) {
+      expect(resolveMessageTargets(prependMention(text, target, nested), nested)).toMatchObject({ recipients: [target], body: text });
+      expect(resolveMessageTargets(prependMention(`@api ${text}`, target, nested), nested)).toMatchObject({ recipients: [api, target], body: text });
+    }
+  });
   it('is idempotent when the target is already tagged', () => {
     expect(prependMention('@api fix it', { id: '1', name: 'api' }, targets)).toBe('@api fix it');
   });
