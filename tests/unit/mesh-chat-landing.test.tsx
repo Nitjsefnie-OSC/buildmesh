@@ -480,6 +480,21 @@ describe('questions', () => {
     expect(sendRoomMessage).toHaveBeenCalledWith(1, 'Use @fix-terminal-blank', [{ kind: 'node', nodeId: 3 }]);
   });
 
+  it.each(['', '@nav '])('sends an answer to the node that asked over the draft %j when it would continue the name of another node', async draft => {
+    watch();
+    render(<MeshChat />);
+    await askQuestion('2026-12-14T10:00:00Z', ['bar first']);
+    act(() => seedAgentNodes(nodes({
+      2: { name: 'nav bar' },
+      3: { name: 'nav', status: 'awaiting_input', lifecycle: question(3, '2026-12-14T10:00:00Z', ['bar first']) },
+    })));
+    fireEvent.change(inputBox(), { target: { value: draft } });
+    fireEvent.click(within(await within(log()).findByTestId('chat-question-3')).getByRole('button', { name: 'bar first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sendRoomMessage).toHaveBeenCalledTimes(1));
+    expect(sendRoomMessage).toHaveBeenCalledWith(1, 'bar first', [{ kind: 'node', nodeId: 3 }]);
+  });
+
   it('visibly links a reply to the question it answers', async () => {
     watch();
     render(<MeshChat />);

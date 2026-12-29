@@ -817,6 +817,15 @@ fun resolveMessageTargets(
     return ResolvedTargets(tagged, recipients, text.substring(pos).trim())
 }
 
+fun joinDraft(head: String, text: String, targets: List<MentionTarget>): String {
+    val spans = scanMentionSpans(head, targets)
+    val joined = listOf(" ", ", ").map { "$head$it$text" }
+    return joined.firstOrNull { draft ->
+        val found = scanMentionSpans(draft, targets)
+        spans.withIndex().all { (index, span) -> found.getOrNull(index)?.end == span.end }
+    } ?: joined[0]
+}
+
 fun prependMention(draft: String, target: MentionTarget, targets: List<MentionTarget>): String {
     if (resolveMessageTargets(draft, targets).tagged.any { it.id == target.id }) return draft
     if (draft.trim().isEmpty()) return "@${target.name} "
@@ -825,8 +834,8 @@ fun prependMention(draft: String, target: MentionTarget, targets: List<MentionTa
     val remainder = draft.substring(pos)
     val prefix = draft.substring(0, pos)
     val separator = if (prefix.isNotEmpty() && !prefix.last().isWhitespace()) " " else ""
-    val tail = if (remainder.trim().isNotEmpty()) " $remainder" else " "
-    return "$prefix$separator@${target.name}$tail"
+    val tags = "$prefix$separator@${target.name}"
+    return if (remainder.trim().isNotEmpty()) joinDraft(tags, remainder, targets) else "$tags "
 }
 
 private val CODE_EXTENSIONS = setOf(

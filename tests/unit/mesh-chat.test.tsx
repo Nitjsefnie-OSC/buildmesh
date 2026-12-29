@@ -255,6 +255,23 @@ describe('MeshChat send routing', () => {
     expect((input as HTMLTextAreaElement).value).toBe('@diff-panel-refactor sync up');
   });
 
+  it('retries the failed node when the message would continue the name of another node', async () => {
+    seedAgentNodes([
+      makeAgentNode({ id: 5, mesh_id: 1, position: 0, name: 'nav', provider: 'claude' }),
+      makeAgentNode({ id: 6, mesh_id: 1, position: 1, name: 'nav bar', provider: 'claude' }),
+      makeAgentNode({ id: 7, mesh_id: 1, position: 2, name: 'api', provider: 'claude' }),
+    ]);
+    backend.failNode(5, 'Node disconnected');
+    render(<MeshChat />);
+    const input = inputBox();
+    type(input, '@nav @api bar is broken');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Node disconnected'));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(sendRoomMessage).toHaveBeenCalledTimes(2));
+    expect(sendRoomMessage).toHaveBeenLastCalledWith(1, 'bar is broken', [{ kind: 'node', nodeId: 5 }]);
+  });
+
   it('applies a partial-failure draft written while the chat was closed', async () => {
     backend.failNode(3, 'Node disconnected');
     const release = backend.holdNextSend();

@@ -18,7 +18,7 @@ import { isDocumentHidden, onDocumentVisible } from '../../lib/documentVisibilit
 import { useUIStore } from '../../stores/uiStore';
 import {
   COMPANION_MENTION_TARGET, buildMentionTargets, escapeLiteralMentions, filterMentionTargets, findMentionTrigger,
-  insertMention, prependMention, resolveMessageTargets, type MentionTarget,
+  insertMention, joinDraft, prependMention, resolveMessageTargets, type MentionTarget,
 } from './meshChatMentions';
 import type { Mesh } from '../../types/generated/Mesh';
 import type { RoomRecipient } from '../../types/generated/RoomRecipient';
@@ -318,7 +318,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
       } else if (failed.length === submitted.recipients.length || quickAsk !== undefined) {
         update({ error: failed.length === 1 ? failed[0].message : failed.map(f => `${f.name}: ${f.message}`).join('; ') });
       } else {
-        replaceDraft(`${failed.map(f => `@${f.name}`).join(' ')} ${body}`);
+        replaceDraft(joinDraft(failed.map(f => `@${f.name}`).join(' '), body, mentionTargets));
         update({ error: failed.map(f => `${f.name}: ${f.message}`).join('; ') });
       }
     } catch (cause) {
@@ -331,7 +331,7 @@ function Conversation({ mesh }: { mesh: Mesh }) {
     if (!replyNode) return;
     const current = (input.current?.value ?? draft).trim();
     const answer = escapeLiteralMentions(choice.replace(/`/g, ''), mentionTargets);
-    const next = prependMention(current ? `${current} ${answer}` : answer, { id: String(replyNode.id), name: replyNode.name }, mentionTargets);
+    const next = prependMention(current ? joinDraft(current, answer, mentionTargets) : answer, { id: String(replyNode.id), name: replyNode.name }, mentionTargets);
     replaceDraft(next);
     setCaret(next.length);
     setDismissedStart(null);

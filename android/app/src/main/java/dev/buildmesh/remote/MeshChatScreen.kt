@@ -288,7 +288,7 @@ fun MeshChatScreen(
         val target = message.nodeId?.let { targetFor(it) } ?: return
         val current = draft.trim()
         val answer = choice.replace("`", "")
-        setDraft(prependMention(if (current.isEmpty()) answer else "$current $answer", target, mentionTargets))
+        setDraft(prependMention(if (current.isEmpty()) answer else joinDraft(current, answer, mentionTargets), target, mentionTargets))
         dismissedStart = null
     }
 
@@ -312,7 +312,7 @@ fun MeshChatScreen(
                     failed.size == submitted.recipients.size || quickAsk != null ->
                         error = if (failed.size == 1) failed[0].second else failed.joinToString("; ") { "${it.first}: ${it.second}" }
                     else -> {
-                        setDraft(failed.joinToString(" ") { "@${it.first}" } + " " + submitted.body)
+                        setDraft(joinDraft(failed.joinToString(" ") { "@${it.first}" }, submitted.body, mentionTargets))
                         error = failed.joinToString("; ") { "${it.first}: ${it.second}" }
                     }
                 }
