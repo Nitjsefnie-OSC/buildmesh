@@ -19,9 +19,14 @@ const fixtures = {
   },
 };
 
-async function open(page: Page, width: number, scale = 100) {
+const companionTask = {
+  id: 'task-1', revision: 1, generation: 1, prompt: 'Stop the idle nodes', relay: false, status: 'running',
+  steps: ['Read fleet', 'Found 2 idle nodes'], confirmation: null, response: null, error: null, navigation: null,
+};
+
+async function open(page: Page, width: number, scale = 100, overrides = {}) {
   await page.setViewportSize({ width, height: 900 });
-  await page.addInitScript(buildInitScript(fixtures));
+  await page.addInitScript(buildInitScript({ ...fixtures, ...overrides }));
   await page.addInitScript(value => localStorage.setItem('buildmesh.text-scale', String(value)), scale);
   await page.goto('/');
   await expect(page.getByRole('separator', { name: 'Resize row 1 of 2' })).toBeVisible();
@@ -29,6 +34,11 @@ async function open(page: Page, width: number, scale = 100) {
 
 async function expectTarget(target: Locator) {
   await expect(target).toBeVisible();
+  const size = await target.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect();
+    return Math.min(width, height);
+  });
+  expect(size, `${target}`).toBeGreaterThanOrEqual(24);
   const reached = await target.evaluate(async element => {
     await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => undefined)));
     const box = element.getBoundingClientRect();
@@ -96,4 +106,41 @@ for (const width of [900, 1440]) {
     });
     expect(gap).toBeCloseTo(8, 0);
   });
+}
+
+test('the close button of an activity tab leaves the underline of the tab in view', async ({ page }) => {
+  await open(page, 1440);
+  await page.evaluate(async () => {
+    const { useNodeActivityStore } = await import('../../src/stores/nodeActivityStore.ts');
+    useNodeActivityStore.getState().openUtility(1, 1, 'terminal');
+  });
+  const close = page.getByRole('button', { name: /^Close Terminal/ });
+  const tab = page.getByRole('tab', { selected: true }).filter({ has: close });
+  const box = (await close.boundingBox())!;
+  const tabBox = (await tab.boundingBox())!;
+  expect(box.y + box.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 1);
+
+  const underline = { x: box.x, y: tabBox.y + tabBox.height - 2, width: box.width, height: 2 };
+  await page.mouse.move(0, 0);
+  const atRest = await page.screenshot({ clip: underline });
+  await close.hover();
+  await expect.poll(() => close.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  expect((await page.screenshot({ clip: underline })).equals(atRest)).toBe(true);
+});
+
+for (const platform of ['Win32', 'MacIntel']) {
+  for (const scale of [100, 150]) {
+    test(`the title bar holds a running Companion at 900px and ${scale}% on ${platform}`, async ({ page }) => {
+      await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { get: () => value }), platform);
+      await open(page, 900, scale, { companion_get_active_task: companionTask });
+      const pill = page.getByRole('button', { name: /Companion · 2 steps/ });
+      await expect(pill).toBeVisible();
+      await expect(page.getByTestId('macos-traffic-lights')).toHaveCount(platform === 'MacIntel' ? 1 : 0);
+
+      const header = page.getByRole('banner').filter({ has: page.getByTestId('titlebar-command-search') });
+      const overflow = await header.evaluate(element => [element, ...element.children].map(cell => cell.scrollWidth - cell.clientWidth));
+      expect(overflow).toEqual([0, 0, 0, 0]);
+      if (scale === 100) expect(await pill.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    });
+  }
 }
