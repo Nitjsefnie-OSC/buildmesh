@@ -3,9 +3,9 @@ import { changedFileKey } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri/git';
 import { VirtualRowList } from './VirtualRowList';
 
-export interface ChangedFileListProps {
-  files: GitStatus[];
-  renderRow: (file: GitStatus, index: number) => ReactNode;
+export interface ChangedFileListProps<T extends GitStatus> {
+  files: T[];
+  renderRow: (file: T, index: number) => ReactNode;
   estimatedRowHeight: number;
   className?: string;
   header?: ReactNode;
@@ -16,7 +16,7 @@ export interface ChangedFileListProps {
   resetKey?: string | number;
 }
 
-export function ChangedFileList({
+export function ChangedFileList<T extends GitStatus>({
   files,
   renderRow,
   estimatedRowHeight,
@@ -27,7 +27,7 @@ export function ChangedFileList({
   spacerTag,
   rowTag,
   resetKey,
-}: ChangedFileListProps) {
+}: ChangedFileListProps<T>) {
   const selectedIndex = useMemo(() => {
     if (!selectedPath) return -1;
     return files.findIndex((file) => file.path === selectedPath);

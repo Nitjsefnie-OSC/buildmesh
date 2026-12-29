@@ -284,6 +284,13 @@ A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
 arrow keys reach the rest.
 
+To find a file, type part of its name or folder in **Filter by path…**, above
+Agent Changes, above the files of a pull request, and under **Show files** in an
+open diff. **Previous** and **Next** in the diff move to the file before and
+after it. While a filter is set they move between the matching files only, and
+the position beside them says so. The open file stays open when you change or
+clear the filter.
+
 Agent Changes and the phone's Changes view order a Node Change Set by review
 weight: source first, then tests, then generated files, lockfiles and
 snapshots collapsed with the reason shown. The header separates files and

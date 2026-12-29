@@ -1024,6 +1024,37 @@ removed it reproduces the incident shape — hundreds of thousands of live CDP
 nodes in the open view, a renderer private-bytes peak approaching 1 GiB in
 the test browser, and a native-memory step after the tab closes.
 
+## Filtering and stepping through a changeset (issue #2798)
+
+`src/lib/changesetNavigation.ts` owns one model for the diff overlay's local
+diffs and its pull request files: the path filter, and the file before and after
+the open one. `ChangesetNavigation` draws it around both diff bodies, as the bar
+with **Show files**, **Previous**, **Next** and the position, and the file
+drawer. Each body keeps its own list: `node_changed_files` or `get_git_status`
+through the same caches as the Probe lists, or `get_pr_files`.
+
+- **The filter never moves the reader.** Typing, clearing and a refresh leave
+  the open file alone. A file the filter leaves out reads "Not in this filter",
+  and one that left the changeset reads "Not in the file list"; both still have
+  the neighbours of their place in the list.
+- **Previous and Next follow the filtered list,** also while the drawer is
+  hidden, so their names say **matching file** and the position says "2 of 5
+  matching". They stop at the ends and never leave the changeset.
+- **A filter belongs to one changeset.** The overlay bodies are keyed by node,
+  folder and baseline, or by project and pull request, so another one starts
+  without it. Agent Changes has a filter of its own, and its header keeps
+  counting the whole changeset.
+- **A partial list says so.** The position reads "3 of 1000 loaded", and the
+  drawer names the window, because a filter cannot find a file that was not
+  loaded.
+- **A path in the drawer is cut at its start,** so files of one name in
+  different folders stay apart in the narrow column.
+- **There is no shortcut.** The controls are buttons and a text field in the
+  tab order, so no key is taken from a terminal. Escape in the field clears the
+  filter first and closes the overlay when the field is empty.
+
+`tests/unit/changeset-navigation.test.tsx` pins this on an 80-file changeset.
+
 ## Mesh Overlaps (issue #3078)
 
 `overlaps` is a Mesh-lens destination labelled **Mesh Overlaps** in the

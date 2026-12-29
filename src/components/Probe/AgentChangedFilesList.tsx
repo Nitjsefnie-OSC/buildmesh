@@ -11,7 +11,9 @@ import {
 } from '../../lib/changeSetReview';
 import { addToast } from '../../stores/toastStore';
 import { useAgentChangedFiles } from '../../hooks/useAgentChangedFiles';
+import { filterChangesetFiles } from '../../lib/changesetNavigation';
 import { LoadingState } from '../shared/Spinner';
+import { PathFilter } from '../shared/PathFilter';
 import { VirtualRowList } from '../shared/VirtualRowList';
 
 interface AgentChangedFilesListProps {
@@ -41,13 +43,17 @@ export function AgentChangedFilesList({
   const { files, total, truncated, review: serverReview, loading, error, refresh } =
     useAgentChangedFiles(nodeId, rootPath);
   const [expandedOverrides, setExpandedOverrides] = useState<Partial<Record<ReviewGroup, boolean>>>({});
+  const [query, setQuery] = useState('');
   const [splitState, setSplitState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [splitError, setSplitError] = useState<string | null>(null);
 
   const review = useMemo(() => reviewForFiles(files, serverReview), [files, serverReview]);
-  const sections = useMemo(() => groupChangedFiles(files), [files]);
+  const visibleFiles = useMemo(() => filterChangesetFiles(files, query), [files, query]);
+  const sections = useMemo(() => groupChangedFiles(visibleFiles), [visibleFiles]);
+  const filtered = query.trim() !== '';
 
   useEffect(() => {
+    setQuery('');
     setExpandedOverrides({});
     setSplitState('idle');
     setSplitError(null);
@@ -69,14 +75,14 @@ export function AgentChangedFilesList({
     const result: ReviewRow[] = [];
     for (const section of sections) {
       result.push({ kind: 'group', section });
-      const expanded = expandedOverrides[section.group] ?? !section.mechanical;
+      const expanded = expandedOverrides[section.group] ?? (filtered || !section.mechanical);
       if (!expanded) continue;
       for (const file of section.files) {
         result.push({ kind: 'file', section, file });
       }
     }
     return result;
-  }, [sections, expandedOverrides]);
+  }, [sections, expandedOverrides, filtered]);
 
   const selectedIndex = useMemo(() => {
     if (!selectedFile) return -1;
@@ -94,7 +100,7 @@ export function AgentChangedFilesList({
   const toggleGroup = (section: ReviewGroupSection) => {
     setExpandedOverrides((previous) => ({
       ...previous,
-      [section.group]: !(previous[section.group] ?? !section.mechanical),
+      [section.group]: !(previous[section.group] ?? (filtered || !section.mechanical)),
     }));
   };
 
@@ -132,6 +138,11 @@ export function AgentChangedFilesList({
         </div>
         <button type="button" disabled={loading} onClick={refresh} className="mt-2 min-h-[24px] rounded-md border border-border-default px-2 text-micro text-text-primary hover:bg-bg-card-hover">Retry changes</button>
       </div>}
+      {files.length > 0 && (
+        <div className="shrink-0 border-b border-border-subtle bg-bg-overlay px-3 py-1.5">
+          <PathFilter query={query} onQueryChange={setQuery} matching={visibleFiles.length} total={files.length} />
+        </div>
+      )}
       {files.length === 0 ? (
         <div className="flex items-center justify-center h-40 text-text-muted text-micro">
           {error ? 'Changes unavailable' : 'No changes vs Base Ref'}
@@ -143,8 +154,8 @@ export function AgentChangedFilesList({
           estimatedRowHeight={ROW_HEIGHT}
           selectedIndex={selectedIndex}
           selectedKey={selectedFile}
-          resetKey={nodeId}
-          windowStatusTotal={files.length}
+          resetKey={`${nodeId}|${query}`}
+          windowStatusTotal={visibleFiles.length}
           className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden"
           header={(
             <div
@@ -210,7 +221,7 @@ export function AgentChangedFilesList({
           renderRow={(row) => {
             if (row.kind === 'group') {
               const { section } = row;
-              const expanded = expandedOverrides[section.group] ?? !section.mechanical;
+              const expanded = expandedOverrides[section.group] ?? (filtered || !section.mechanical);
               const count = section.files.length;
               return (
                 <button
@@ -237,6 +248,9 @@ export function AgentChangedFilesList({
             );
           }}
         />
+      )}
+      {files.length > 0 && visibleFiles.length === 0 && (
+        <p className="shrink-0 px-3 py-2 text-micro text-text-muted italic">No files match this filter</p>
       )}
     </div>
   );
