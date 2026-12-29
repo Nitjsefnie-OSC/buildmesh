@@ -326,14 +326,33 @@ fn runtime_file_exclude_uses_common_dir_for_linked_worktree() {
 fn runtime_file_exclude_covers_a_mesh_in_a_repository_subfolder() {
     let td = TestDir::new("exclude_runtime_subfolder");
     let main = td.path().join("main");
-    let folders = ["packages/app", "packages/[id]"];
-    init_repo_with_commit(
-        &main,
-        &[
-            ("packages/app/f.txt", "v1\n"),
-            ("packages/[id]/f.txt", "v1\n"),
-        ],
-    );
+    let mut folders = vec![
+        ("packages/app", "packages/app/.claude/settings.local.json"),
+        (
+            "packages/[id]",
+            r"packages/\[id]/.claude/settings.local.json",
+        ),
+        ("#app", r"\#app/.claude/settings.local.json"),
+        ("!app", r"\!app/.claude/settings.local.json"),
+    ];
+    if cfg!(unix) {
+        folders.extend([
+            (
+                r"packages/a\b",
+                r"packages/a\\b/.claude/settings.local.json",
+            ),
+            (
+                r"packages/a\[b]",
+                r"packages/a\\\[b]/.claude/settings.local.json",
+            ),
+        ]);
+    }
+    let files: Vec<_> = folders
+        .iter()
+        .map(|(folder, _)| format!("{folder}/f.txt"))
+        .collect();
+    let files: Vec<_> = files.iter().map(|file| (file.as_str(), "v1\n")).collect();
+    init_repo_with_commit(&main, &files);
     let linked = td.path().join("linked");
     create_git_worktree(
         main.to_str().unwrap(),
@@ -345,7 +364,7 @@ fn runtime_file_exclude_covers_a_mesh_in_a_repository_subfolder() {
     .unwrap();
 
     for checkout in [&main, &linked] {
-        for folder in folders {
+        for (folder, _) in &folders {
             let mesh = checkout.join(folder);
             let hook = mesh.join(".claude").join("settings.local.json");
             fs::create_dir_all(hook.parent().unwrap()).unwrap();
@@ -361,13 +380,12 @@ fn runtime_file_exclude_covers_a_mesh_in_a_repository_subfolder() {
     }
 
     let body = fs::read_to_string(main.join(".git").join("info").join("exclude")).unwrap();
-    assert_eq!(
-        body.lines()
-            .filter(|line| line.ends_with("/.claude/settings.local.json"))
-            .count(),
-        folders.len(),
-        "one line for each Mesh folder, got:\n{body}"
-    );
+    let lines: Vec<_> = body
+        .lines()
+        .filter(|line| line.ends_with("/.claude/settings.local.json"))
+        .collect();
+    let expected: Vec<_> = folders.iter().map(|(_, line)| *line).collect();
+    assert_eq!(lines, expected, "one escaped line for each Mesh folder");
     fs::write(main.join("settings.local.json"), "{}\n").unwrap();
     assert!(
         repo_is_dirty(&main),
