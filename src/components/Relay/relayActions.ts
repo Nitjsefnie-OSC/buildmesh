@@ -40,19 +40,19 @@ export function backToRelay(): void {
   useUIStore.getState().setShellMode('relay');
 }
 
-export function mentionFor(card: Pick<RollupCard, 'meshName' | 'nodeName' | 'nodeId'>): string {
-  return card.nodeId === undefined ? `@${card.meshName}` : `@${card.meshName}/${card.nodeName}`;
+function draftTo(nodeId: number, text: string, focus: boolean): void {
+  const draft = addressNode(text, nodeId, routingWorld());
+  updateRelayComposer(draft === undefined
+    ? { composerError: 'This node cannot be addressed by name. It has been closed, or another node in its Mesh has the same name.', composerNotice: '' }
+    : { draft, composerFocus: focus, composerError: '', composerNotice: '' });
 }
 
-export function draftAnswer(card: Pick<RollupCard, 'meshName' | 'nodeName' | 'nodeId'>, choice: string): void {
-  updateRelayComposer({ draft: `${mentionFor(card)} ${escapeDraft(choice)}`, composerError: '', composerNotice: '' });
+export function draftAnswer(nodeId: number, choice: string): void {
+  draftTo(nodeId, escapeDraft(choice), false);
 }
 
 export function draftReply(nodeId: number): void {
-  const draft = addressNode(useRelayStore.getState().draft, nodeId, routingWorld());
-  updateRelayComposer(draft === undefined
-    ? { composerError: 'This node cannot be addressed by name. It has been closed, or another node in its Mesh has the same name.', composerNotice: '' }
-    : { draft, composerFocus: true, composerError: '', composerNotice: '' });
+  draftTo(nodeId, useRelayStore.getState().draft, true);
 }
 
 export function draftDiagnosis(card: RollupCard): void {

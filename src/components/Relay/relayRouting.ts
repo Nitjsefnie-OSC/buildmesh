@@ -213,9 +213,6 @@ export function addressNode(draft: string, nodeId: number, world: RoutingWorld):
   const node = world.nodes.find(n => n.id === nodeId);
   const mesh = world.meshes.find(m => m.id === node?.meshId);
   if (!node || !mesh) return undefined;
-  const tag = `@${mesh.name}/${node.name}`;
-  const [resolved] = scan(tag, world).mentions;
-  if (resolved?.node?.id !== nodeId || resolved.end !== tag.length) return undefined;
   const { mentions } = scan(draft, world);
   if (mentions.some(m => m.node?.id === nodeId)) return draft;
   const leading: string[] = [];
@@ -225,7 +222,10 @@ export function addressNode(draft: string, nodeId: number, world: RoutingWorld):
     if (mention.node) leading.push(draft.slice(mention.start, mention.end));
     from = mention.end;
   }
-  return `${[...leading, tag].join(' ')} ${draft.slice(from).replace(/^[\s,]+/, '')}`;
+  const tags = [...leading, `@${mesh.name}/${node.name}`].join(' ');
+  const text = draft.slice(from).replace(/^[\s,]+/, '');
+  return [' ', ', '].map(separator => `${tags}${separator}${text}`).find(finished =>
+    scan(finished, world).mentions.some(m => m.node?.id === nodeId && m.end === tags.length));
 }
 
 export function escapeDraft(text: string): string {

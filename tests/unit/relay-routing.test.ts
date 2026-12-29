@@ -176,6 +176,17 @@ describe('addressing a node from a Relay row', () => {
     expect(routeComposer(draft, world)).toMatchObject({ kind: 'nodes', body: 'rebase', targets: [{ nodeId: 10 }] });
   });
 
+  it.each(['bar is broken', 'Bar', 'bar, then stop', ', bar is broken'])('keeps %j as text when it would continue the name of another node', text => {
+    const nested: RoutingWorld = { meshes: [{ id: 1, name: 'api' }], nodes: [{ id: 1, meshId: 1, name: 'nav' }, { id: 2, meshId: 1, name: 'nav bar' }] };
+    const body = text.replace(/^, /, '');
+    for (const nodeId of [1, 2]) {
+      expect(routeComposer(addressNode(text, nodeId, nested)!, nested)).toMatchObject({ kind: 'nodes', body, targets: [{ nodeId }] });
+      expect(routeComposer(addressNode(`@api ${text}`, nodeId, nested)!, nested)).toMatchObject({ kind: 'nodes', body, targets: [{ nodeId }] });
+    }
+    const comma = { ...nested, nodes: [...nested.nodes, { id: 3, meshId: 1, name: 'nav, bar' }] };
+    expect(addressNode(text, 1, comma)).toBeUndefined();
+  });
+
   it('refuses a node that is gone or whose name reaches another node', () => {
     expect(addressNode('hello', 99, world)).toBeUndefined();
     const twins = { ...world, nodes: [...world.nodes, { id: 12, meshId: 1, name: 'fix-login' }] };
