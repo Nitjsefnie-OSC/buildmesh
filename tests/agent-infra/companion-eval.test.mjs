@@ -46,6 +46,19 @@ for (const [mode, processes] of [['hang', 1], ['wrapper', 2]]) test(`a hung ${mo
   assert.equal(launches().every(({ pid, cwd }) => !processAlive(pid) && !existsSync(cwd)), true);
 }));
 
+test('stop waits for a killed descendant that outlives the closed pipes', { skip: process.platform === 'win32' && 'uses POSIX process groups' }, () => withFake('answer', async (options, launches, dir) => {
+  const script = join(dir, 'silent child.cjs');
+  writeFileSync(script, "const child = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log(child.pid); setInterval(() => {}, 1000);");
+  const claude = new Claude(dir, [], { command: [process.execPath, script], grace: 1_500 });
+  const killGroup = claude.killTree.bind(claude);
+  const descendant = Number((await claude.lines.next()).value);
+  claude.killTree = () => { process.kill(claude.child.pid, 'SIGKILL'); setTimeout(killGroup, 200); };
+  try {
+    await claude.stop();
+    assert.equal(processAlive(descendant), false);
+  } finally { killGroup(); }
+}));
+
 test('a missing executable is a failed run', async () => {
   const outcome = await run('dig', 'live', undefined, { command: [join(tmpdir(), 'no-such-claude')] });
   assert.match(outcome.failure, /Cannot start .*--claude/);
