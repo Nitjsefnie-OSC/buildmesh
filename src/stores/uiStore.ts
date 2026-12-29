@@ -191,6 +191,7 @@ interface UIState extends GridControls {
   probeTab: ProbeTab;
   probeWorkingSet: ProbeWorkingSet;
   activeDiffFile: DiffContext | null;
+  diffShell: ShellMode;
   toggleProbe: () => void;
   setProbeTab: (tab: ProbeTab) => void;
   openProbeTab: (tab: ProbeTab) => void;
@@ -300,6 +301,7 @@ export const useUIStore = create<UIState>((set, get) => {
     probeTab: initialProbeTab,
     probeWorkingSet: pushProbeWorkingSet(EMPTY_PROBE_WORKING_SET, initialProbeTab),
     activeDiffFile: null,
+    diffShell: 'workspace',
 
     toggleProbe: () => {
       if (get().probeOpen) {
@@ -319,7 +321,8 @@ export const useUIStore = create<UIState>((set, get) => {
     },
 
     openDiff: (ctx: DiffContext) => {
-      set({ activeDiffFile: ctx, probeOpen: true });
+      const { shellMode, probeOpen } = get();
+      set({ activeDiffFile: ctx, diffShell: shellMode, probeOpen: probeOpen || shellMode === 'workspace' });
     },
 
     closeDiff: () => {

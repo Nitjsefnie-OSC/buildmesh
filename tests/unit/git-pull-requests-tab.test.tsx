@@ -484,12 +484,39 @@ describe('GitPullRequestsTab', () => {
       expect(invoke).toHaveBeenCalledWith('merge_pr', {
         prUrl: 'https://github.com/acme/demo/pull/201',
         mergeMethod: 'squash',
+        expectedHead: OPEN_PRS[0].head_sha,
       });
     });
     // After a successful merge the list refetches.
     await waitFor(() => {
       expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === 'get_repo_pulls').length).toBeGreaterThan(1);
     });
+  });
+
+  it('reads the list again after a refused merge, so the next one sends the new commit', async () => {
+    mockBackend({ open: [OPEN_PRS[0]] });
+    render(<GitPullRequestsTab />);
+    const merge = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Merge pull request #201' }));
+      await userEvent.click(await screen.findByRole('button', { name: /^Confirm squash merge/ }));
+    };
+    await screen.findByRole('button', { name: 'Merge pull request #201' });
+    mockBackend({ open: [{ ...OPEN_PRS[0], title: 'Add widget, amended', head_sha: 'pushed-later' }] });
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((cmd, args) => cmd === 'merge_pr' ? Promise.reject('This pull request has new commits') : answer(cmd, args));
+    await merge();
+    await screen.findByText('Add widget, amended');
+    expect(screen.getByText('This pull request has new commits')).toBeTruthy();
+    await merge();
+    const heads = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'merge_pr').map(([, args]) => (args as { expectedHead: string }).expectedHead);
+    expect(heads).toEqual([OPEN_PRS[0].head_sha, 'pushed-later']);
+  });
+
+  it.each([['failure', 'Checks failed'], ['pending', 'Checks running']])('says so before a merge when its checks report %s', async (checks_state, words) => {
+    mockBackend({ open: [{ ...OPEN_PRS[0], mergeable_state: 'unstable', checks_state }] });
+    render(<GitPullRequestsTab />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Merge pull request #201' }));
+    expect(screen.getByText(`${words} on this pull request`)).toBeTruthy();
   });
 
   it('draws the row actions in the colour steps that stay readable on a hovered row', async () => {
@@ -560,6 +587,7 @@ describe('GitPullRequestsTab', () => {
       expect(invoke).toHaveBeenCalledWith('merge_pr', {
         prUrl: 'https://github.com/acme/demo/pull/201',
         mergeMethod: 'rebase',
+        expectedHead: OPEN_PRS[0].head_sha,
       });
     });
   });
@@ -586,6 +614,7 @@ describe('GitPullRequestsTab', () => {
       expect(invoke).toHaveBeenCalledWith('merge_pr', {
         prUrl: 'https://github.com/acme/demo/pull/201',
         mergeMethod: 'squash',
+        expectedHead: OPEN_PRS[0].head_sha,
       });
     });
   });
@@ -1816,6 +1845,7 @@ describe('GitPullRequestsTab', () => {
       expect(invoke).toHaveBeenCalledWith('merge_pr', {
         prUrl: 'https://github.com/acme/demo/pull/201',
         mergeMethod: 'squash',
+        expectedHead: OPEN_PRS[0].head_sha,
       });
     });
   });

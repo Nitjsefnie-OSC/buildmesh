@@ -5,15 +5,13 @@ import { formatError } from '../../lib/errorUtils';
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   getRepoPulls,
-  mergePr,
-  createPrNode,
   type GitHubPullRequest,
 } from '../../lib/tauri';
 import { useMeshStore } from '../../stores/meshStore';
-import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useProbeContext } from '../../hooks/useProbeContext';
-import { refreshOpenPrByPath } from '../../hooks/useOpenPr';
-import { getNodeGitPath } from '../../lib/paths';
+import { useMergeRows } from '../../hooks/useMergeRows';
+import { MAX_MERGEABILITY_READS, checksCaution, deriveMergeStatus, isMergeabilityPending, mergeabilityDelay } from '../../lib/pullRequests';
+import { spawnOnPullRequest } from '../../lib/pullRequestActions';
 import { useToggleSet } from '../../hooks/useToggleSet';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useProviderList } from '../../hooks/useProviderList';
@@ -22,9 +20,7 @@ import { useMeshGitHubUrl } from '../../hooks/useMeshGitHubUrl';
 import { NO_GITHUB_REMOTE_LABEL, NO_GITHUB_REMOTE_PULLS_HINT, hasNoGitHubRemote } from '../../lib/githubRemote';
 import { useUIStore } from '../../stores/uiStore';
 import { dropdownId } from '../../lib/dropdownId';
-import { MergeMethodMenu } from './MergeMethodMenu';
-import { SplitButtonChevron } from '../shared/SplitButtonChevron';
-import { splitButtonAction, splitButtonDivider, splitButtonFrame, splitButtonToggle } from '../shared/splitButtonStyles';
+import { PullRequestMergeControl } from './PullRequestMergeControl';
 import { SpawnButtonCluster } from '../Sidebar/SpawnButtonCluster';
 import { ProbeRow } from './ProbeRow';
 import { ContributorPill } from './ContributorPill';
@@ -44,93 +40,10 @@ import {
 
 type StateFilter = 'open' | 'closed';
 
-/**
- * Merge strategies offered by the merge dropdown. `value` is GitHub's
- * REST `merge_method` vocabulary — sent verbatim to `merge_pr`, which
- * validates it again at the seam (`normalise_merge_method`). The
- * confirm button names the strategy explicitly (`confirmAria` /
- * `confirmTitle`) so the irreversible action never hides which
- * technique will land; `shortLabel` is its visible text.
- */
-const MERGE_METHODS = [
-  {
-    value: 'squash',
-    label: 'Squash and merge',
-    shortLabel: 'Squash',
-    confirmTitle: 'Confirm squash merge',
-    confirmAria: (n: number) => `Confirm squash merge of pull request #${n}`,
-  },
-  {
-    value: 'merge',
-    label: 'Create a merge commit',
-    shortLabel: 'Merge commit',
-    confirmTitle: 'Confirm merge commit',
-    confirmAria: (n: number) => `Confirm merge commit of pull request #${n}`,
-  },
-  {
-    value: 'rebase',
-    label: 'Rebase and merge',
-    shortLabel: 'Rebase',
-    confirmTitle: 'Confirm rebase merge',
-    confirmAria: (n: number) => `Confirm rebase merge of pull request #${n}`,
-  },
-] as const;
-
-/** Derived merge readiness for one open PR (issue #1529 — inline fields). */
-type MergeStatus =
-  | { kind: 'checking' }
-  | { kind: 'mergeable' }
-  | { kind: 'blocked'; label: string }
-  | { kind: 'unknown' };
-
-// Flag wording for a non-mergeable PR, keyed by GitHub's `mergeable_state`
-// (lowercase REST vocabulary mapped from GraphQL `mergeStateStatus`).
-// Module-level so it isn't rebuilt on every `deriveMergeStatus` call.
-const BLOCKED_WORDING: Record<string, string> = {
-  dirty: 'Conflicts',
-  blocked: 'Blocked',
-  behind: 'Behind',
-  unstable: 'Unstable',
-};
-
-// Re-poll budget for `mergeable: null` rows (issue #419 via #1529): at most
-// this many list refetches after the initial load, spaced BASE_POLL_DELAY_MS
-// * attempt (1.5s, 3s, 4.5s — ~9s total, mirroring the old per-PR budget).
-// Each attempt is one list IPC / GraphQL page, so the retry path stays
-// O(pages). Module-level so the load effect and the tests share them.
-const MAX_POLL_ATTEMPTS = 3;
-const BASE_POLL_DELAY_MS = 1500;
-
 // Client-side page budget for "Load more". Mirrors the backend's
 // `pagination::DEFAULT_MAX_PAGES`: 10 pages × 100 PRs = the same 1,000-row
 // ceiling a single full read used to enforce, so lazy paging is bounded too.
 const MAX_PR_PAGES = 10;
-
-// --- Icon components ------------------------------------------------------
-// All four take a `className` so the caller can size the icon (e.g. `w-3.5
-// h-3.5`). Width/height attributes are intentionally left at the SVG
-// defaults (24) and the visible size is controlled by the wrapper classes.
-
-function GitMergeIcon({ className }: { className?: string }) {
-  // Lucide's git-merge: two end nodes joined by a trunk + a side branch.
-  // Universally recognised as "merge branches / merge PR".
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="18" cy="18" r="3" />
-      <circle cx="6" cy="6" r="3" />
-      <path d="M6 21V9a9 9 0 0 0 9 9" />
-    </svg>
-  );
-}
 
 function FileTextIcon({ className }: { className?: string }) {
   // Lucide's file-text: a file outline with three content lines. Reads
@@ -154,72 +67,6 @@ function FileTextIcon({ className }: { className?: string }) {
       <line x1="8" y1="9" x2="10" y2="9" />
     </svg>
   );
-}
-
-function CheckIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  );
-}
-
-function XIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <line x1="18" y1="6" x2="6" y2="18" />
-      <line x1="6" y1="6" x2="18" y2="18" />
-    </svg>
-  );
-}
-
-/**
- * Turn a PR with inline mergeability (issue #1529) into a display status.
- * `draft` short-circuits to blocked. `mergeable: null` (GitHub `UNKNOWN`,
- * still computing) is "checking" while the bounded re-poll below still has
- * budget, and "unknown" (with an inline retry) once it is exhausted — both
- * visually distinct from conflict and from the panel-level transport error.
- *
- * `mergeable` answers only "does the tree merge cleanly". When it is true
- * but `mergeStateStatus` reports a policy gate (`blocked`: required checks
- * / approvals missing, `behind`: branch out of date, `dirty`: conflicts
- * reported after all), the merge API would reject the squash — so the row
- * shows the gate instead of a Merge button that cannot succeed.
- */
-function deriveMergeStatus(pr: GitHubPullRequest, pollExhausted: boolean): MergeStatus {
-  if (pr.draft) return { kind: 'blocked', label: 'Draft' };
-  // `??` covers old cached payloads missing the #1529 fields (the wire
-  // defaults them, but a stale renderer could still see `undefined`).
-  const state = pr.mergeable_state ?? 'unknown';
-  const mergeable = pr.mergeable ?? null;
-  if (mergeable === null) return pollExhausted ? { kind: 'unknown' } : { kind: 'checking' };
-  if (mergeable === false) {
-    // mergeable === false — word the flag from GitHub's mergeable_state.
-    return { kind: 'blocked', label: BLOCKED_WORDING[state] ?? 'Conflicts' };
-  }
-  // mergeable === true with a policy gate still shows the gate.
-  if (state === 'blocked' || state === 'behind' || state === 'dirty') {
-    return { kind: 'blocked', label: BLOCKED_WORDING[state] ?? 'Conflicts' };
-  }
-  return { kind: 'mergeable' };
 }
 
 export async function loadPulls({ meshId, filter }: ProbeLoadContext) {
@@ -290,19 +137,10 @@ export function GitPullRequestsTab() {
     if (!lastPageCompleteness) return null;
     return { ...lastPageCompleteness, returned: prs.length, pages_fetched: pagesLoaded };
   }, [lastPageCompleteness, prs.length, pagesLoaded]);
-  // Which PR is awaiting an inline merge confirm, which is mid-merge,
-  // and — for the confirming row — which strategy the user armed
-  // (defaults to squash, the historical behaviour; the ▾ picker arms a
-  // different one).
-  const [confirming, setConfirming] = useState<number | null>(null);
-  const [merging, setMerging] = useState<number | null>(null);
-  const [mergeMethodByPr, setMergeMethodByPr] = useState<Record<number, string>>({});
-  // Per-row merge failure message (transient `gh`/network hiccup, etc.).
-  const [mergeError, setMergeError] = useState<Record<number, string>>({});
+  const mergeRows = useMergeRows();
+  const resetMergeRows = mergeRows.reset;
   const spawn = useFeedRowSpawn<number>({ logLabel: 'Failed to spawn PR agent:' });
   const providerList = useProviderList();
-  const [mergeMethodDropdown, setMergeMethodDropdown] = useState<number | null>(null);
-  const mergeMethodTriggerRef = useRef<HTMLButtonElement>(null);
   // Client-side search over the loaded list — mirrors GitIssuesTab and
   // ArchivedNodesTab. Matches title, body, and head_ref so a branch name
   // finds its PR. No debounce needed; the list is in memory.
@@ -345,13 +183,12 @@ export function GitPullRequestsTab() {
   const clearRows = useCallback(() => {
     // A new list: any page still in flight belongs to the old one.
     pageGeneration.current += 1;
-    setConfirming(null);
-    setMergeError({});
+    resetMergeRows();
     setMorePages(null);
     setMoreError(null);
     setLoadingMore(false);
     clearExpanded();
-  }, [clearExpanded]);
+  }, [clearExpanded, resetMergeRows]);
   const retryListLoad = useCallback(() => {
     pollAttempts.current = 0;
     setPollExhausted(false);
@@ -398,13 +235,13 @@ export function GitPullRequestsTab() {
   }, [activeMeshId, stateFilter, clearRows]);
   useEffect(() => {
     if (loading || error || data === null) return;
-    const stillUnknown = stateFilter === 'open' && prs.some(pr => !pr.draft && (pr.mergeable ?? null) === null);
+    const stillUnknown = stateFilter === 'open' && prs.some(isMergeabilityPending);
     if (!stillUnknown) {
       pollAttempts.current = 0;
       setPollExhausted(false);
       return;
     }
-    if (pollAttempts.current >= MAX_POLL_ATTEMPTS) {
+    if (pollAttempts.current >= MAX_MERGEABILITY_READS) {
       setPollExhausted(true);
       return;
     }
@@ -413,7 +250,7 @@ export function GitPullRequestsTab() {
         if (ok) pollAttempts.current += 1;
         setPollRound((round) => round + 1);
       });
-    }, BASE_POLL_DELAY_MS * (pollAttempts.current + 1));
+    }, mergeabilityDelay(pollAttempts.current));
     return () => clearTimeout(timer);
   }, [loading, error, data, stateFilter, reload, prs, pollRound]);
 
@@ -433,114 +270,33 @@ export function GitPullRequestsTab() {
     spawn.openDropdownKey !== null ? dropdownId('pr', spawn.openDropdownKey) : null,
     spawn.closeDropdown,
   );
-  // Merge-method picker — separate click-outside scope (`pr-method-<n>`,
-  // not the provider picker's `pr-<n>`) so the two menus can't trip
-  // each other's handler. This menu is NOT wrapped in a stopPropagation
-  // guard (its clicks bubble normally), so the prefixed id above is
-  // load-bearing here: with a bare number the hook would close the menu
-  // on the item's own mousedown, unmounting it before the click lands
-  // and making strategy selection impossible in a real browser.
-  useClickOutside<string>(
-    mergeMethodDropdown !== null ? dropdownId('pr-method', mergeMethodDropdown) : null,
-    () => setMergeMethodDropdown(null),
-  );
-
   // One backend-owned acceptance call. The node-created event makes the row
   // visible immediately; completion/failure events arrive when the intent
   // spawner has registered (or rejected) the PTY.
   const handleSpawn = async (pr: GitHubPullRequest, providerId: string, configurationId?: string, loginId?: string) => {
     if (activeMeshId === null) return;
     await spawn.run(pr.number, async () => {
-      await createPrNode(
-        activeMeshId,
-        pr.number,
-        pr.title,
-        pr.head_ref,
-        // Issue #444 — pass the PR's head SHA so the backend can pin the
-        // worktree to that exact commit and emit a `pr_sha_drift`
-        // `mesh-sync-warning` if the PR was force-pushed / rebased
-        // between click-time and spawn-time. An empty `pr.head_sha`
-        // (partial GitHub response, fork payload) is passed through
-        // unchanged; the backend treats empty as "skip the drift check"
-        // — same fail-open semantics as `pr_head_unfetchable`.
-        pr.head_sha,
-        providerId,
-        pr.head_repo_owner,
-        pr.head_repo_clone_url,
-        configurationId,
-        undefined,
-        loginId,
-      );
+      await spawnOnPullRequest(activeMeshId, pr, providerId, configurationId, loginId);
     });
   };
 
   const handleDefaultSpawn = async (pr: GitHubPullRequest) => {
     if (activeMeshId === null) return;
     await spawn.run(pr.number, async () => {
-      const defaultProvider = await getDefaultReviewerProvider(activeMeshId);
-      await createPrNode(
-        activeMeshId,
-        pr.number,
-        pr.title,
-        pr.head_ref,
-        pr.head_sha,
-        defaultProvider,
-        pr.head_repo_owner,
-        pr.head_repo_clone_url,
-      );
+      await spawnOnPullRequest(activeMeshId, pr, await getDefaultReviewerProvider(activeMeshId));
     });
   };
 
-  const handleMerge = async (pr: GitHubPullRequest, method: string) => {
-    setMerging(pr.number);
-    setConfirming(null);
-    setMergeMethodDropdown(null);
-    setMergeError((prev) => {
-      const next = { ...prev };
-      delete next[pr.number];
-      return next;
-    });
-    try {
-      await mergePr(pr.url, method);
-      // Issue #780 — force-invalidate the Open PR cache for every
-      // agent node whose branch matches the merged PR's head ref, so
-      // the chip in GridNodeHeader flips to "no open PR" immediately
-      // instead of lagging up to 60s behind the merge while the
-      // bus-driven freshness window suppresses the next GIT_CHANGED
-      // refetch. We match by `branch` (the agent node's working
-      // branch) rather than refreshing the whole mesh so the
-      // invalidation is scoped to chips that actually change.
-      // `getNodeGitPath` mirrors the path the chip's `useOpenPr`
-      // subscribed to — worktree subdir for a Worktree Node, mesh
-      // root for a Root Node.
-      if (pr.head_ref && activeMeshId !== null) {
-        // Snapshot at click-time (not a reactive subscription) — we
-        // only need the current set of nodes to find matching branches
-        // for this one merge, and a stale store read doesn't matter
-        // because the per-node branch match is not an identity check.
-        // Issue #1384 — iterate `nodeIds` and dereference through
-        // `nodesById` rather than the removed `agentNodes` array.
-        const { nodeIds, nodesById } = useAgentNodeStore.getState();
-        for (const id of nodeIds) {
-          const node = nodesById[id];
-          if (node && node.mesh_id === activeMeshId && node.branch === pr.head_ref) {
-            refreshOpenPrByPath(getNodeGitPath(node));
-          }
-        }
-      }
-      setMergedUrls(previous => new Set(previous).add(pr.url));
-      resource.mutate(feed => feed && { ...feed, items: feed.items.filter(item => item.url !== pr.url) });
-      clearRows();
+  const handleMerge = async (pr: GitHubPullRequest) => {
+    if (activeMeshId === null) return;
+    if (!await mergeRows.merge(pr, [activeMeshId])) {
       void reload();
-    } catch (e) {
-      console.error('Failed to merge PR:', e);
-      setMergeError((prev) => ({
-        ...prev,
-        [pr.number]: formatError(e),
-      }));
-    } finally {
-      setMerging(null);
+      return;
     }
+    setMergedUrls(previous => new Set(previous).add(pr.url));
+    resource.mutate(feed => feed && { ...feed, items: feed.items.filter(item => item.url !== pr.url) });
+    clearRows();
+    void reload();
   };
 
   // Read-only "View changes" (issue #421). Always available — the diff is
@@ -615,12 +371,8 @@ export function GitPullRequestsTab() {
             )}
             {filteredPrs.map((pr) => {
               const status = deriveMergeStatus(pr, pollExhausted);
-              const isMerging = merging === pr.number;
-              const isConfirming = confirming === pr.number;
-              const selectedMethod = mergeMethodByPr[pr.number] ?? 'squash';
-              const selectedMethodDef =
-                MERGE_METHODS.find((m) => m.value === selectedMethod) ?? MERGE_METHODS[0];
-              const rowError = mergeError[pr.number];
+              const rowError = mergeRows.errorFor(pr);
+              const caution = mergeRows.armed?.url === pr.url ? checksCaution(pr) : null;
               const isSpawning = spawn.isSpawning(pr.number);
               const isDropdownOpen = spawn.isOpen(pr.number);
               const rowSpawnError = spawn.errorFor(pr.number);
@@ -734,86 +486,8 @@ export function GitPullRequestsTab() {
                           className="shrink-0 flex items-center gap-1"
                           onMouseDown={(e) => e.stopPropagation()}
                         >
-                          {isMerging ? (
-                            <span className="px-2 py-1 text-micro text-text-muted">Merging...</span>
-                          ) : isConfirming ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleMerge(pr, selectedMethod)}
-                                disabled={!rowsConfirmed}
-                                aria-label={selectedMethodDef.confirmAria(pr.number)}
-                                title={selectedMethodDef.confirmTitle}
-                                className="inline-flex items-center gap-1.5 px-2.5 h-[24px] text-micro font-medium rounded-md bg-accent-green/15 text-status-success-strong hover:bg-accent-green/25 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                              >
-                                <CheckIcon className="w-3.5 h-3.5" />
-                                <span>{selectedMethodDef.shortLabel}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirming(null)}
-                                aria-label={`Cancel merge of pull request #${pr.number}`}
-                                title="Cancel"
-                                className="grid h-[24px] w-[24px] place-items-center rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-overlay transition-colors"
-                              >
-                                <XIcon className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          ) : status.kind === 'mergeable' ? (
-                            // Split cluster: the left half arms the
-                            // confirm for the currently selected
-                            // strategy (default squash); the ▾ half
-                            // opens the strategy picker, which arms the
-                            // confirm with that strategy — every merge
-                            // passes through exactly one confirm, and
-                            // the confirm names the strategy.
-                            <div
-                              className={splitButtonFrame(mergeMethodDropdown === pr.number)}
-                              data-dropdown-for={dropdownId('pr-method', pr.number)}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setConfirming(pr.number)}
-                                disabled={merging !== null || !rowsConfirmed}
-                                aria-label={`Merge pull request #${pr.number}`}
-                                title={rowsConfirmed ? `Merge pull request (${selectedMethodDef.label} & delete branch)` : 'Merge is available once this list has refreshed'}
-                                className={splitButtonAction(true)}
-                              >
-                                <GitMergeIcon className="w-3.5 h-3.5" />
-                              </button>
-                              <span className={splitButtonDivider(true)} />
-                              <button
-                                type="button"
-                                ref={mergeMethodDropdown === pr.number ? mergeMethodTriggerRef : undefined}
-                                onClick={() =>
-                                  setMergeMethodDropdown(
-                                    mergeMethodDropdown === pr.number ? null : pr.number,
-                                  )
-                                }
-                                disabled={merging !== null || !rowsConfirmed}
-                                aria-haspopup="menu"
-                                aria-expanded={mergeMethodDropdown === pr.number}
-                                aria-label={`Choose merge strategy for pull request #${pr.number}`}
-                                title="Choose merge strategy"
-                                className={splitButtonToggle(mergeMethodDropdown === pr.number, true)}
-                              >
-                                <SplitButtonChevron isOpen={mergeMethodDropdown === pr.number} />
-                              </button>
-                              {mergeMethodDropdown === pr.number && (
-                                <MergeMethodMenu
-                                  label={`Merge strategy for pull request #${pr.number}`}
-                                  methods={MERGE_METHODS}
-                                  anchorRef={mergeMethodTriggerRef}
-                                  dropdownKey={dropdownId('pr-method', pr.number)}
-                                  onClose={() => setMergeMethodDropdown(null)}
-                                  onSelect={(method) => {
-                                    setMergeMethodByPr((prev) => ({ ...prev, [pr.number]: method }));
-                                    setMergeMethodDropdown(null);
-                                    setConfirming(pr.number);
-                                  }}
-                                />
-                              )}
-                            </div>
+                          {status.kind === 'mergeable' ? (
+                            <PullRequestMergeControl pr={pr} rows={mergeRows} disabled={!rowsConfirmed} onMerge={() => void handleMerge(pr)} />
                           ) : status.kind === 'checking' ? (
                             <span
                               className="inline-flex items-center gap-1 px-2 py-1 text-micro text-text-muted"
@@ -925,6 +599,9 @@ export function GitPullRequestsTab() {
                     // the "clicking the error toggles expand" behaviour,
                     // which was almost certainly accidental anyway).
                     <>
+                      {caution && (
+                        <p role="status" className="text-micro text-text-primary mt-1">{caution} on this pull request</p>
+                      )}
                       {rowError && (
                         <p role="alert" className="text-micro text-status-error-strong mt-1 max-w-[260px] break-words">{rowError}</p>
                       )}

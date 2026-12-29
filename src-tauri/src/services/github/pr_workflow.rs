@@ -5,7 +5,7 @@ use super::wire::{CreatePrResult, OpenPr, OpenPrLookup, OpenPrRemoteState, PrSou
 use crate::db;
 use crate::env;
 use crate::models::SessionStatus;
-use crate::services::github::{CreatePrRequest, GitHubClient};
+use crate::services::github::{CreatePrRequest, GitHubClient, GitHubError};
 
 /// Owner/repo parsed from the node worktree's origin. Kept separate from
 /// [`PrSource`] because a preview must still render the branches for a
@@ -269,16 +269,32 @@ pub(crate) async fn create_pr_for_node_source(
 pub(crate) fn merge_pr_blocking(
     pr_url: String,
     merge_method: Option<String>,
+    expected_head: Option<String>,
 ) -> Result<String, String> {
     let (owner, repo, pr_number) =
         parse_pr_url(&pr_url).ok_or_else(|| format!("Could not parse PR URL: {}", pr_url))?;
 
     let method = normalise_merge_method(merge_method);
+    let expected_head = expected_head.filter(|sha| !sha.is_empty());
 
     let client = GitHubClient::new().map_err(|e| e.to_string())?;
     client
-        .merge_pull_request(&owner, &repo, pr_number, &method)
-        .map_err(|e| e.to_string())
+        .merge_pull_request(&owner, &repo, pr_number, &method, expected_head.as_deref())
+        .map_err(|error| merge_failure(&error))
+}
+
+fn merge_failure(error: &GitHubError) -> String {
+    match error {
+        GitHubError::Api(409, reason)
+            if reason
+                .to_ascii_lowercase()
+                .contains("head branch was modified") =>
+        {
+            "This pull request has new commits since it was listed. View it again before merging."
+                .to_string()
+        }
+        error => error.to_string(),
+    }
 }
 
 /// Sync core for [`get_current_branch`](crate::commands::pr::get_current_branch).
@@ -399,3 +415,7 @@ pub(crate) fn parse_pr_url(url: &str) -> Option<(String, String, i64)> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "pr_workflow_tests.rs"]
+mod tests;

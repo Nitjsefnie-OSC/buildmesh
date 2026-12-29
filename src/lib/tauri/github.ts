@@ -13,10 +13,14 @@ import type { PrMergeability } from '../../types/generated/PrMergeability';
 import type { PrMergeabilityEntry } from '../../types/generated/PrMergeabilityEntry';
 import type { PrFileEntry } from '../../types/generated/PrFileEntry';
 import type { PrFileFeed } from '../../types/generated/PrFileFeed';
+import type { RepoOpenPulls } from '../../types/generated/RepoOpenPulls';
 
 // PR
-export const mergePr = (prUrl: string, mergeMethod?: string) =>
-  _invoke<string>('merge_pr', { prUrl, mergeMethod });
+export const mergePr = (prUrl: string, mergeMethod?: string, expectedHead?: string) =>
+  _invoke<string>('merge_pr', { prUrl, mergeMethod, expectedHead });
+
+export const getOpenPullsByRepo = (meshIds?: number[]) =>
+  _invoke<RepoOpenPulls[]>('get_open_pulls_by_repo', { meshIds });
 
 export const getCurrentBranch = (sessionId: number) =>
   _invoke<string>('get_current_branch', { sessionId });

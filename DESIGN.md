@@ -1073,6 +1073,12 @@ The Probe panel opens beside Relay as it does beside the workspace.
 - **Working is a count.** Working is the normal state, so at rest it is one
   line. Opened, it lists each node and Circuit Run with its last report and for
   how long.
+- **Open pull requests are a count.** They are tier 2, so at rest they are one
+  neutral line, with how many are ready to merge; without any, nothing is drawn. The
+  GitHub filter opens the list, because that is where the person looks for them,
+  and the pinned area may then take 65% of the column. The state is words in neutral text:
+  a failed check belongs to the pull request's own agent first. The ready ones are
+  first and heavier. Confirming a merge is the only green control.
 - **Every row says where it came from.** Cards, working lines and timeline runs
   name the Mesh and node in text. The Mesh colour tints the rail beside the label
   but never carries the identity alone. The rail is violet for Companion and

@@ -613,7 +613,7 @@ describe('GridNodeHeader PR chip', () => {
   it('menu Merge requires confirm then calls mergePr', async () => {
     summaryMock.mockReturnValue(null);
     const url = 'https://github.com/alondero/buildmesh/pull/123';
-    prMock.mockReturnValue({ number: 123, url, title: 'Add PR chip', draft: false });
+    prMock.mockReturnValue({ number: 123, url, title: 'Add PR chip', draft: false, head_sha: 'listed-head' });
     mergePrMock.mockClear();
     const { getByText, getByLabelText } = render(<GridNodeHeader nodeId={NODE.id} onBuildRun={() => {}} />);
 
@@ -625,7 +625,7 @@ describe('GridNodeHeader PR chip', () => {
     fireEvent.click(getByLabelText('Confirm squash merge of pull request #123'));
     const { waitFor } = await import('@testing-library/react');
     await waitFor(() => {
-      expect(mergePrMock).toHaveBeenCalledWith(url);
+      expect(mergePrMock).toHaveBeenCalledWith(url, undefined, 'listed-head');
     });
   });
 

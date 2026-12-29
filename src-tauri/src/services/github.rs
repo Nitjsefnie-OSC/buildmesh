@@ -21,6 +21,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod feeds;
+pub(crate) mod open_pulls;
 pub(crate) mod pr_workflow;
 pub(crate) mod repository;
 

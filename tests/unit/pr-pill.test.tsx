@@ -200,7 +200,7 @@ describe('PrPill merge menu', () => {
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(mergePrMock).toHaveBeenCalledWith(OPEN_PR.url);
+      expect(mergePrMock).toHaveBeenCalledWith(OPEN_PR.url, undefined, OPEN_PR.head_sha);
     });
     expect(invalidateMock).toHaveBeenCalledWith(NODE_ID, '/repo');
     // Menu closes on success.
@@ -295,7 +295,7 @@ describe('PrPill merge menu', () => {
     expect(
       screen.queryByLabelText(`Confirm squash merge of pull request #${OPEN_PR.number}`),
     ).toBeNull();
-    expect(invalidateMock).not.toHaveBeenCalled();
+    expect(invalidateMock).toHaveBeenCalledWith(NODE_ID, '/repo');
   });
 
   it('a merge error survives close and reopen until the next attempt', async () => {

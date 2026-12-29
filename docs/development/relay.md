@@ -234,6 +234,34 @@ Known gaps: a node that a restart interrupted mid-turn is listed as finished
 with the last thing it said, and an absence is per desktop, so the Android app
 neither shows a briefing nor counts as being present.
 
+## Open pull requests
+
+`get_open_pulls_by_repo` (`services/github/open_pulls.rs`) returns one entry per
+repository, with the ids of the Meshes on it. Meshes on one repository share one
+read, and at most six repositories are read at once. `mesh_ids` limits it to some
+Meshes. It reads GitHub each time and does not use the 20-second cache of the
+phone's `/pulls` route, because that cache answers a failed read with older rows
+and no sign of it. Here a failed repository carries its `error` and does not fail
+the others; a Mesh whose folder cannot be read has no `repo`. A Mesh without a
+GitHub remote is left out.
+
+`src/stores/openPullsStore.ts` holds the rows. It runs one read at a time and
+joins requests made meanwhile into the next. A failed repository keeps its last
+rows, and merging them is disabled. While GitHub has not worked out whether a pull
+request can be merged, its repository is read up to three more times. `RelayPulls.tsx` reads
+everything when Relay opens and every five minutes, and one Mesh when a
+`pr_opened`, `pr_closed` or `pr_merged` row arrives.
+
+`src/lib/pullRequests.ts` decides what is ready to merge, for Relay and the phone's browser
+client, and `useMergeRows` with `PullRequestMergeControl` is the confirm and merge
+for Relay and the Probe. `merge_pr` takes the head commit that was listed when the
+merge was started (`expected_head`) and sends it to GitHub as `sha`, so a commit
+pushed since is refused. The HTTP merge route does not send one.
+
+`openDiff` records the Shell Mode it was called in (`diffShell`). A diff opened in
+Relay is drawn over Relay and does not close when another Mesh is selected; one
+opened in Workspace stays there.
+
 ## Circuit Run outcomes
 
 `mesh_room_activity::circuit_message` writes the row for a finished run. Its
@@ -264,6 +292,7 @@ promoted copy too.
 | Needs You and stalled lines | `RelayAttention.tsx` |
 | Briefing after an absence | `RelayBriefing.tsx` (see [The briefing](#the-briefing)) |
 | Working count and list | `RelayWorking.tsx`, hidden while the briefing is open; a node's text is its newest update in the timeline, then the rollup's text |
+| Open pull requests | `RelayPulls.tsx` (see [Open pull requests](#open-pull-requests)) |
 | Timeline rows | `RelayRow.tsx`, one row shape for every category; `rowSources` in `relayText.ts` decides which rows name their source and which start a new rail |
 | Event icons | `RelayIcon.tsx` |
 | Mesh and node names | `RelaySource.tsx`: a Mesh opens its Channel, a node opens in Workspace, a run opens in the Circuits Probe |
@@ -400,10 +429,10 @@ title bar. `Ctrl+Alt+R` (`⌘⌥R` on macOS) toggles the mode.
 ```bash
 npx vitest run tests/unit/relay-routing.test.ts tests/unit/relay-store.test.ts \
   tests/unit/relay-desk.test.tsx tests/unit/relay-shell-mode.test.ts \
-  tests/unit/relay-presence.test.ts
+  tests/unit/relay-presence.test.ts tests/unit/relay-pulls.test.tsx
 ```
 
-From `src-tauri/`: `cargo test --lib relay`.
+From `src-tauri/`: `cargo test --lib relay` and `cargo test --lib open_pulls`.
 
 A change to the composer grammar, the headline rules or the event filters needs
 the same change in `relayRouting.ts` / `relayText.ts` / `relayStore.ts` and in

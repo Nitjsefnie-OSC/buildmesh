@@ -641,6 +641,7 @@ pub fn run() {
             commands::attention::is_attention_pending,
             // PR
             commands::pr::merge_pr,
+            commands::pr::get_open_pulls_by_repo,
             commands::pr::get_current_branch,
             commands::pr::create_pr_for_node_source,
             commands::agent::create_pr_node,

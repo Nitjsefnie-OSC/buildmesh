@@ -76,6 +76,7 @@ export function DiffOverlayShell({
   children,
 }: DiffOverlayShellProps) {
   const { activeNodeId, selectedMeshId, viewMode: canvasMode } = useScope();
+  const inRelay = useUIStore(state => state.diffShell === 'relay');
 
   // Issue #1374 — the Unified/Split preference. Single source of truth
   // lives in `useDiffViewMode()` (Diff.tsx) — every caller (this shell,
@@ -100,11 +101,11 @@ export function DiffOverlayShell({
   const capturedNodeId = diff.nodeId;
   const capturedMeshId = diff.meshId;
   useEffect(() => {
-    if (diffLensDiverged(
+    if (!inRelay && diffLensDiverged(
       { activeNodeId, selectedMeshId },
       { nodeId: capturedNodeId, meshId: capturedMeshId },
     )) onClose();
-  }, [activeNodeId, selectedMeshId, capturedNodeId, capturedMeshId, onClose]);
+  }, [activeNodeId, selectedMeshId, capturedNodeId, capturedMeshId, onClose, inRelay]);
 
   return (
     <div
@@ -131,7 +132,7 @@ export function DiffOverlayShell({
           >
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
-          {canvasMode === 'chat' ? 'Back to Chat' : 'Back to Terminals'}
+          {inRelay ? 'Back to Relay' : canvasMode === 'chat' ? 'Back to Chat' : 'Back to Terminals'}
         </button>
         <div className="flex flex-1 basis-80 items-baseline gap-2 min-w-0 overflow-hidden">{breadcrumb}</div>
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">

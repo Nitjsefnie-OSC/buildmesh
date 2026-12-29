@@ -5,6 +5,7 @@ import type { Mesh } from '../api';
 import type { GitHubPullRequest } from '../../types/generated/GitHubPullRequest';
 import type { GitHubPullRequestFeed } from '../../types/generated/GitHubPullRequestFeed';
 import { NO_GITHUB_REMOTE_LABEL, NO_GITHUB_REMOTE_PULLS_HINT, hasNoGitHubRemote } from '../../lib/githubRemote';
+import { isReadyToMerge as canMerge } from '../../lib/pullRequests';
 import { useVisibilityPolling } from '../useVisibilityPolling';
 import { AppBar, Sheet } from '../ui';
 import { SpawnSplitButton } from '../components/SpawnSplitButton';
@@ -13,13 +14,6 @@ import { useSpawnMenu } from '../useSpawnMenu';
 import { meshDefaultLabel, meshDefaultProvider, type LaunchChoice } from '../spawnMenu';
 
 type StateFilter = 'open' | 'closed';
-
-function canMerge(pr: GitHubPullRequest) {
-  return pr.state === 'open' && !pr.draft && pr.mergeable === true &&
-    ['clean', 'has_hooks', 'unstable'].includes(pr.mergeable_state) &&
-    !['failure', 'error', 'pending', 'expected'].includes(pr.checks_state ?? '') &&
-    !['changes_requested', 'review_required'].includes(pr.review_decision ?? '');
-}
 
 function mergeLabel(pr: GitHubPullRequest) {
   if (pr.draft) return 'Draft';

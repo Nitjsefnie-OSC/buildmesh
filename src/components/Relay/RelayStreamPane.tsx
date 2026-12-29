@@ -8,6 +8,7 @@ import type { ActionDecisions } from '../Mesh/chat/ChatActionCard';
 import { Divider } from '../Mesh/chat/ChatFeed';
 import { isFailed, isOver, isSettled } from '../../lib/relayBriefing';
 import { useRelayPresence } from '../../stores/relayPresenceStore';
+import { useOpenPulls } from '../../stores/openPullsStore';
 import { leftAt } from './RelayBriefing';
 import { RelayRow } from './RelayRow';
 import { rowSources } from './relayText';
@@ -21,7 +22,7 @@ const toggleClass = (on: boolean) => `min-h-6 rounded-md border px-2 text-meta $
   ? 'border-border-strong bg-bg-card-hover font-semibold text-text-primary'
   : 'border-transparent text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'}`;
 
-function useMeshFilter(): number | null {
+export function useMeshFilter(): number | null {
   const meshFilter = useRelayStore(state => state.meshFilter);
   const gone = useMeshStore(state => meshFilter !== null && state.meshes.length > 0 && !state.meshesById.has(meshFilter));
   return gone ? null : meshFilter;
@@ -33,11 +34,13 @@ export function RelayStreamHeader() {
   const fullMessages = useRelayStore(state => state.fullMessages);
   const meshFilter = useMeshFilter();
   const meshesById = useMeshStore(state => state.meshesById);
+  const repos = useOpenPulls(state => state.repos);
   const meshes = useMemo(() => {
     const ids = new Set(messages.flatMap(message => message.meshId === undefined ? [] : [message.meshId]));
+    for (const repo of repos) if (repo.items.length > 0) repo.mesh_ids.forEach(id => meshesById.has(id) && ids.add(id));
     if (meshFilter !== null) ids.add(meshFilter);
     return [...ids].map(id => ({ id, name: meshesById.get(id)?.name ?? `Mesh ${id}` })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [messages, meshFilter, meshesById]);
+  }, [messages, repos, meshFilter, meshesById]);
 
   return <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-2">
     <h2 className="mr-1 text-label font-semibold text-text-primary">Relay</h2>
