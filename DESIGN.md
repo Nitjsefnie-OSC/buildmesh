@@ -1237,7 +1237,8 @@ specificity and import order; custom properties don't.
   `Separator` primitive (`src/components/shared/Separator.tsx`) owns that
   contract — role, orientation, accessible name, the current/min/max
   values, the tab stop, the accent focus ring and the arrow-key map — and
-  the call site owns the size, its bounds and its persistence. One Tailwind
+  the call site owns the size, its bounds and its persistence. A divider
+  takes the pointer over 10px, however thin its line is. One Tailwind
   v4 trap to keep in mind when you write the ring yourself: `outline-none`
   sets `--tw-outline-style: none` on the element, so `focus-visible:outline-2`
   alone resolves to `outline-style: none` and the ring does not paint. Pair
