@@ -806,12 +806,39 @@ column, and each part appears only when it has something in it:
 | **Needs You** | One line for each node that asked a question, wants a permission or waits for input, and each Circuit Run that paused for you. Oldest first. |
 | **Stalled / At risk** | A running node with no activity for 20 minutes (**Quiet**), or one that failed three times in a row (**Error loop**). |
 | **Working** | How many nodes and Circuit Runs are working. Select it to list them, with what each last reported and for how long. |
+| **Open pull requests** | How many are open across every Mesh, and how many are ready to merge. Select it to list them. See [Open pull requests in Relay](#open-pull-requests-in-relay). |
 | The timeline | What every node and Circuit Run reports, oldest at the top. |
 
 Relay remembers whether the working list is open.
 
 Relay is built from what Buildmesh already knows. It does not ask a model
 anything, so keeping it open uses no tokens.
+
+### Open pull requests in Relay
+
+Select **GitHub** above the timeline, or the count itself, to list every open
+pull request of every Mesh whose `origin` is on GitHub. Those that are ready to
+merge come first and drafts last. The list on the right of the filters narrows
+it to one Mesh.
+
+| On a row | What it does |
+|---|---|
+| Mesh and node name | Open the Channel, or the node whose branch the pull request is from |
+| Title | Opens the pull request on GitHub |
+| State | **Ready to merge**, or what is in the way: failed or running checks, conflicts, a missing review |
+| **View** | Shows the changed files over Relay. **Back to Relay** or `Esc` returns. |
+| The agent button | Starts a reviewer agent on it, as in the Probe's Pull Requests tab |
+| The merge button | Merges it and deletes the branch, after you confirm. The arrow beside it chooses squash, a merge commit or rebase. |
+
+A merge applies to the commit that was listed. If someone has pushed since,
+GitHub refuses it and the row asks you to look again. A row also says when the
+pull request has changed since you viewed it. You can merge while optional checks
+fail or run, as on GitHub; the row says so.
+
+The list is read when you open Relay, every five minutes while it is open, and
+when Buildmesh sees a pull request open, close or merge. **Refresh** reads it at once. A
+repository that cannot be read is named, and its last known rows stay without
+a working merge button.
 
 ### When you have been away
 

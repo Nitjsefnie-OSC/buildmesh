@@ -126,7 +126,27 @@ function scenario() {
     localStorage.setItem('buildmesh.relay.presence.v1', JSON.stringify({ lastInputAt: now - 85 * minute, briefing: null }));
   }
 
+  const pull = (index, number, title, extra = {}) => ({
+    number, title, body: '', url: `https://github.com/octo/${names[index]}/pull/${number}`, state: 'open', draft: false,
+    head_ref: `change-${number}`, head_repo_owner: 'octo', head_repo_clone_url: `https://github.com/octo/${names[index]}.git`, head_sha: `head-${number}`,
+    author: 'octocat', mergeable: true, mergeable_state: 'clean', checks_state: 'success', review_decision: null, ...extra });
+  const openPulls = (index, items, extra = {}) => ({ repo: `octo/${names[index]}`, mesh_ids: [index + 1], items, complete: true, error: null, ...extra });
+  const pulls = [
+    openPulls(5, [pull(5, 815, 'feat(auth): keep both signing keys until the last token expires', { head_ref: 'token-rotation' })]),
+    openPulls(11, [pull(11, 382, 'fix(payments): back off between webhook retries', { mergeable_state: 'unstable', checks_state: 'failure' }),
+      pull(11, 379, 'refactor(payments): one retry queue', { mergeable: false, mergeable_state: 'dirty' })]),
+    openPulls(13, [pull(13, 66, 'feat(cli): complete flags in zsh')]),
+    openPulls(16, [pull(16, 12, 'chore(infra): move the runner image to the new registry', { draft: true, mergeable_state: 'draft' })]),
+    openPulls(17, [], { complete: false, error: 'GitHub API error (403): Resource not accessible by personal access token' }),
+  ];
+  if (window.__relayPulls) for (const node of nodes) if (node.name === 'token-rotation') node.worktree_name = node.name;
+
   const mock = window.__BUILDMESH_MOCK__;
+  window.__relayMerges = [];
+  mock.on('get_open_pulls_by_repo', () => window.__relayPulls ? pulls : []);
+  mock.on('get_pr_files', { items: [{ filename: 'src/completions/zsh.ts', status: 'added', additions: 2, deletions: 0, patch: '@@ -0,0 +1,2 @@\n+export const shell = "zsh";\n+export const flags = [];', previous_filename: null }],
+    completeness: { returned: 1, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: 1 } });
+  mock.on('merge_pr', args => { window.__relayMerges.push(args); return 'Merged'; });
   window.__relayCalls = [];
   const call = name => { window.__relayCalls.push(name); };
   window.__relaySends = [];
@@ -174,6 +194,7 @@ export default async function ({ page }) {
   const shot = process.env.RELAY_SHOT ?? 'dark';
   await page.setViewportSize({ width: 1440, height: 900 });
   if (shot.startsWith('briefing')) await page.addInitScript(() => { window.__relayBriefing = true; });
+  if (shot.startsWith('pulls')) await page.addInitScript(() => { window.__relayPulls = true; });
   await page.addInitScript(scenario);
   await page.reload({ waitUntil: 'domcontentloaded' });
 
@@ -201,6 +222,40 @@ export default async function ({ page }) {
     if (shot === 'briefing-narrow') await page.setViewportSize({ width: 900, height: 900 });
     assert.equal(await desk.evaluate(element => element.scrollWidth - element.clientWidth), 0, 'nothing scrolls sideways');
     console.log(`PASS: Relay (${shot}) - briefing after 85 minutes away`);
+    return;
+  }
+
+  if (shot.startsWith('pulls')) {
+    const section = page.getByRole('region', { name: 'Open pull requests' });
+    await section.getByRole('button', { name: /5 open pull requests · 2 ready to merge · 1 repository could not be read/ }).waitFor();
+    assert.equal(await section.getByRole('listitem').count(), 0, 'at rest it is one line');
+    await page.getByTestId('relay-kind-github').click();
+    assert.equal(await section.getByRole('listitem').count(), 5);
+    if (shot === 'pulls-light') await setTheme(page, 'light');
+    if (shot === 'pulls-narrow') await page.setViewportSize({ width: 900, height: 900 });
+    assert.equal(await desk.evaluate(element => element.scrollWidth - element.clientWidth), 0, 'nothing scrolls sideways');
+    const stream = await page.getByTestId('relay-stream').boundingBox();
+    assert.ok(stream.height > 150, `the timeline stays usable under the list: ${stream.height}`);
+    const small = await section.locator('li > div button').evaluateAll(buttons => buttons.map(element => ({ name: element.getAttribute('aria-label') ?? element.textContent, ...element.getBoundingClientRect().toJSON() })).filter(box => box.width < 23.5 || box.height < 23.5));
+    assert.deepEqual(small, [], 'every action is at least 24px');
+    if (shot !== 'pulls-flow') {
+      console.log(`PASS: Relay (${shot}) - open pull requests of five repositories`);
+      return;
+    }
+    const cli = 'pull request #66 in octo/cli';
+    await section.getByRole('button', { name: `View changes in ${cli}` }).click();
+    const diff = page.getByRole('dialog', { name: 'Files changed in this pull request' });
+    await diff.getByText('zsh.ts').first().waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Probe panel' }).count(), 0, 'the diff does not open the inspector over Relay');
+    await diff.getByRole('button', { name: 'Back to Relay' }).click();
+    await section.getByRole('button', { name: `Choose merge strategy for ${cli}` }).click();
+    await page.getByRole('menuitem', { name: 'Rebase and merge' }).click();
+    assert.deepEqual(await page.evaluate(() => window.__relayMerges), [], 'a merge waits for the confirm');
+    await section.getByRole('button', { name: `Confirm rebase merge of ${cli}` }).click();
+    await section.getByRole('button', { name: /4 open pull requests · 1 ready to merge/ }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__relayMerges),
+      [{ prUrl: 'https://github.com/octo/cli/pull/66', mergeMethod: 'rebase', expectedHead: 'head-66' }]);
+    console.log('PASS: Relay views and merges an open pull request');
     return;
   }
 

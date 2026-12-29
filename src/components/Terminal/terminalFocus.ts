@@ -22,7 +22,7 @@ export function terminalRemainsCovered(): boolean {
   const ui = useUIStore.getState();
   if (ui.activeCircuitEditorId !== null) return true;
   const diff = ui.activeDiffFile;
-  if (!diff) return false;
+  if (!diff || ui.diffShell !== 'workspace') return false;
   return !diffLensDiverged(
     {
       activeNodeId: useAgentNodeStore.getState().activeNodeId,

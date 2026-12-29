@@ -622,6 +622,7 @@ impl GitHubClient {
         repo: &str,
         pr_number: i64,
         merge_method: &str,
+        expected_head: Option<&str>,
     ) -> Result<String, GitHubError> {
         let url = self.rest_url(&format!(
             "/repos/{}/{}/pulls/{}/merge",
@@ -631,6 +632,8 @@ impl GitHubClient {
         #[derive(Serialize)]
         struct MergePr<'a> {
             merge_method: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            sha: Option<&'a str>,
         }
 
         let resp = self
@@ -639,7 +642,10 @@ impl GitHubClient {
             .header(AUTHORIZATION, format!("Bearer {}", self.token))
             .header(USER_AGENT, "buildmesh")
             .header(ACCEPT, "application/vnd.github+json")
-            .json(&MergePr { merge_method })
+            .json(&MergePr {
+                merge_method,
+                sha: expected_head,
+            })
             .timeout(HTTP_WRITE_REQUEST_TIMEOUT)
             .send()?;
 
@@ -2274,6 +2280,7 @@ pub(crate) mod tests {
         /// branch-cleanup read.
         MergePullRequest {
             expected_method: String,
+            expected_head: Option<&'static str>,
         },
         /// GET `/repos/{o}/{r}/pulls/{n}` — 200 OK with a head-ref body.
         /// Serves the post-merge read that finds the branch to delete.
@@ -2478,7 +2485,10 @@ pub(crate) mod tests {
                             .unwrap_or_else(|| "Error".to_string());
                         (format!("HTTP/1.1 {status} {reason}\r\n"), bytes)
                     }
-                    Scripted::MergePullRequest { expected_method } => {
+                    Scripted::MergePullRequest {
+                        expected_method,
+                        expected_head,
+                    } => {
                         assert!(
                             request_line.starts_with("PUT ") && request_line.contains("/merge"),
                             "scripted a MergePullRequest but client sent: {}",
@@ -2491,6 +2501,9 @@ pub(crate) mod tests {
                             body_text.contains(&format!("\"merge_method\":\"{expected_method}\"")),
                             "merge body must carry merge_method {expected_method:?}, got: {body_text}"
                         );
+                        let sent: serde_json::Value =
+                            serde_json::from_str(body_text.trim()).expect("merge body is JSON");
+                        assert_eq!(sent.get("sha").and_then(|sha| sha.as_str()), expected_head);
                         let body = serde_json::json!({
                             "sha": "abc123merged",
                             "merged": true,
@@ -2898,13 +2911,14 @@ pub(crate) mod tests {
         let (base, count, handle) = fake_server(vec![
             Scripted::MergePullRequest {
                 expected_method: "rebase".to_string(),
+                expected_head: Some("reviewed-head"),
             },
             Scripted::PullHead,
         ]);
         let client = GitHubClient::for_test(&base, "fake-token").expect("client");
 
         let msg = client
-            .merge_pull_request("acme", "demo", 7, "rebase")
+            .merge_pull_request("acme", "demo", 7, "rebase", Some("reviewed-head"))
             .expect("merge must succeed");
 
         assert!(
@@ -2926,13 +2940,14 @@ pub(crate) mod tests {
         let (base, _count, handle) = fake_server(vec![
             Scripted::MergePullRequest {
                 expected_method: "squash".to_string(),
+                expected_head: None,
             },
             Scripted::PullHead,
         ]);
         let client = GitHubClient::for_test(&base, "fake-token").expect("client");
 
         let msg = client
-            .merge_pull_request("acme", "demo", 7, "squash")
+            .merge_pull_request("acme", "demo", 7, "squash", None)
             .expect("merge must succeed");
 
         assert!(msg.contains("Merged (squash)"), "got: {msg}");

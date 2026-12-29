@@ -86,7 +86,7 @@ pub async fn merge(req: &ParsedRequest) -> Response {
         }
     };
 
-    match crate::commands::pr::merge_pr(parsed.url, None).await {
+    match crate::commands::pr::merge_pr(parsed.url, None, None).await {
         Ok(merged_url) => {
             let body = serde_json::to_string(&serde_json::json!({
                 "url": merged_url,

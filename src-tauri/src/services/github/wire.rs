@@ -273,6 +273,17 @@ pub struct GitHubPullRequestFeed {
     pub next_cursor: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "RepoOpenPulls.ts")]
+pub struct RepoOpenPulls {
+    pub repo: Option<String>,
+    #[ts(as = "Vec<i32>")]
+    pub mesh_ids: Vec<i64>,
+    pub items: Vec<GitHubPullRequest>,
+    pub complete: bool,
+    pub error: Option<String>,
+}
+
 /// A PR file list plus its completeness — see [`GitHubIssueFeed`]. A PR with
 /// more changed files than one page holds must not render as a whole diff.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

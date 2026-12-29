@@ -255,7 +255,7 @@ export function AgentNodeView() {
   const selectedMeshId = scope.selectedMeshId;
   const exitSingleMode = useUIStore(state => state.exitSingleMode);
   const probeOpen = useUIStore(state => state.probeOpen);
-  const activeDiffFile = useUIStore(state => state.activeDiffFile);
+  const activeDiffFile = useUIStore(state => state.diffShell === 'workspace' ? state.activeDiffFile : null);
   const circuitEditorOpen = useUIStore(state => state.activeCircuitEditorId !== null);
   const gridSearchQuery = useUIStore(state => state.gridSearchQuery);
   const gridProviderFilter = useUIStore(state => state.gridProviderFilter);

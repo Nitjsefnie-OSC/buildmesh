@@ -181,6 +181,7 @@ fn github_api_calls_use_the_network_lane_not_the_git_lane() {
         "create_pr_for_node_source",
         "get_mesh_git_static",
         "get_open_pr_for_node",
+        "get_open_pulls_by_repo",
         "get_pr_files",
         "get_pr_mergeability",
         "get_prs_mergeability",

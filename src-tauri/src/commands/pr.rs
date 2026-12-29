@@ -10,6 +10,7 @@ pub(crate) use crate::services::github::feeds::{
     get_pr_files_blocking, get_pr_mergeability_blocking, get_prs_mergeability_blocking,
     get_repo_issues_blocking, get_repo_open_counts_blocking, get_repo_pulls_blocking,
 };
+pub(crate) use crate::services::github::open_pulls::open_pulls_by_repo_blocking;
 pub use crate::services::github::pr_workflow::PrSourceError;
 pub(crate) use crate::services::github::pr_workflow::{
     get_current_branch_blocking, get_open_pr_for_node_blocking,
@@ -20,7 +21,7 @@ pub(crate) use crate::services::github::repository::resolve_github_owner_repo;
 
 use crate::services::github::wire::{
     CreatePrResult, GitHubIssueFeed, GitHubOpenCounts, GitHubPullRequestFeed, OpenPrLookup,
-    OpenPrRemoteState, PrFileFeed, PrMergeability, PrMergeabilityEntry,
+    OpenPrRemoteState, PrFileFeed, PrMergeability, PrMergeabilityEntry, RepoOpenPulls,
 };
 use tauri::command;
 
@@ -64,6 +65,16 @@ pub async fn get_repo_pulls(
 ) -> Result<GitHubPullRequestFeed, String> {
     crate::commands::run_blocking("get_repo_pulls", move || {
         get_repo_pulls_blocking(mesh_id, state, cursor)
+    })
+    .await
+}
+
+#[command]
+pub async fn get_open_pulls_by_repo(
+    mesh_ids: Option<Vec<i64>>,
+) -> Result<Vec<RepoOpenPulls>, String> {
+    crate::commands::run_blocking("get_open_pulls_by_repo", move || {
+        open_pulls_by_repo_blocking(mesh_ids)
     })
     .await
 }
@@ -182,8 +193,15 @@ pub async fn create_pr_for_node_source(
 /// mobile HTTP route — keep working unchanged; the panel's dropdown is
 /// the only caller that names a method explicitly.
 #[command]
-pub async fn merge_pr(pr_url: String, merge_method: Option<String>) -> Result<String, String> {
-    crate::commands::run_blocking("merge_pr", move || merge_pr_blocking(pr_url, merge_method)).await
+pub async fn merge_pr(
+    pr_url: String,
+    merge_method: Option<String>,
+    expected_head: Option<String>,
+) -> Result<String, String> {
+    crate::commands::run_blocking("merge_pr", move || {
+        merge_pr_blocking(pr_url, merge_method, expected_head)
+    })
+    .await
 }
 
 // PR-spawn commands live in `commands/agent.rs` next to `create_issue_node`.

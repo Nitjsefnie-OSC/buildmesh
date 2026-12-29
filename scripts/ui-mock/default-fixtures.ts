@@ -39,6 +39,7 @@ import type { AgentHistoryEntry } from '../../src/types/generated/AgentHistoryEn
 import type { NodeRunRecord } from '../../src/types/generated/NodeRunRecord';
 import type { GitHubIssueFeed } from '../../src/types/generated/GitHubIssueFeed';
 import type { GitHubPullRequestFeed } from '../../src/types/generated/GitHubPullRequestFeed';
+import type { RepoOpenPulls } from '../../src/types/generated/RepoOpenPulls';
 import type { GitRepoPruneInfo } from '../../src/types/generated/GitRepoPruneInfo';
 import type { ProviderMeters } from '../../src/types/generated/ProviderMeters';
 import type { AutopilotCircuit } from '../../src/types/generated/AutopilotCircuit';
@@ -289,6 +290,7 @@ export function buildDefaultFixtures() {
       remote_state: 'github',
       next_cursor: null,
     } satisfies GitHubPullRequestFeed,
+    get_open_pulls_by_repo: [] satisfies RepoOpenPulls[],
     get_git_prune_info: [] satisfies GitRepoPruneInfo[],
     get_mesh_overlap_report: {
       mesh_id: 1,

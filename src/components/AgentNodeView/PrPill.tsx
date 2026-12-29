@@ -8,6 +8,7 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { useAriaMenu } from '../../hooks/useAriaMenu';
 import { useAnchoredPosition } from '../../hooks/useAnchoredPosition';
 import { dropdownId } from '../../lib/dropdownId';
+import { markPullMerged } from '../../stores/openPullsStore';
 import type { OpenPr } from '../../types/generated/OpenPr';
 import type { SpawnOption } from '../../lib/groups';
 import { PrReviewerSpawnDialog } from './PrReviewerSpawnDialog';
@@ -174,7 +175,8 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
     setActiveIndex(0);
     setMergeError(null);
     try {
-      await mergePr(openPr.url);
+      await mergePr(openPr.url, undefined, openPr.head_sha);
+      markPullMerged(openPr.url, [meshId]);
       if (!mountedRef.current) return;
       // Drops this node's cache entry even when no hook instance is
       // mounted, then notifies path subscribers — the chip flips to
@@ -189,6 +191,7 @@ export function PrPill({ nodeId, meshId, gitPath, openPr, providers, compact = f
       // confirming is already false: the error presents alongside
       // the plain Merge row, menu stays open for a retry.
       setMergeError(formatError(err));
+      if (gitPath) invalidateOpenPrForNode(nodeId, gitPath);
     } finally {
       if (mountedRef.current) setMerging(false);
     }
