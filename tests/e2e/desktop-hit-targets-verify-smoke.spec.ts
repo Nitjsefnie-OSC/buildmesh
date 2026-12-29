@@ -34,18 +34,17 @@ async function open(page: Page, width: number, scale = 100, overrides = {}) {
 
 async function expectTarget(target: Locator) {
   await expect(target).toBeVisible();
-  const size = await target.evaluate(element => {
-    const { width, height } = element.getBoundingClientRect();
-    return Math.min(width, height);
-  });
-  expect(size, `${target}`).toBeGreaterThanOrEqual(24);
-  const reached = await target.evaluate(async element => {
+  const { size, reached } = await target.evaluate(async element => {
     await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => undefined)));
     const box = element.getBoundingClientRect();
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-    return [[0, 0], [-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]]
-      .map(([dx, dy]) => element.contains(document.elementFromPoint(x + dx, y + dy)));
+    return {
+      size: Math.min(box.width, box.height),
+      reached: [[0, 0], [-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]]
+        .map(([dx, dy]) => element.contains(document.elementFromPoint(x + dx, y + dy))),
+    };
   });
+  expect(size, `${target}`).toBeGreaterThanOrEqual(24);
   expect(reached, `${target}`).toEqual([true, true, true, true, true]);
 }
 
