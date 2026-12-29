@@ -1047,6 +1047,9 @@ through the same caches as the Probe lists, or `get_pr_files`.
 - **A partial list says so.** The position reads "3 of 1000 loaded", and the
   drawer names the window, because a filter cannot find a file that was not
   loaded.
+- **A failed refresh keeps the last list and says so.** The bar reads "List
+  refresh failed" beside the position, also while the drawer is closed; the
+  drawer has the error and **Retry files**.
 - **A path in the drawer is cut at its start,** so files of one name in
   different folders stay apart in the narrow column.
 - **There is no shortcut.** The controls are buttons and a text field in the

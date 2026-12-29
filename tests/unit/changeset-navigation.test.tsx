@@ -9,6 +9,7 @@ import { resetPathInvalidatedCacheForTests } from '../../src/lib/pathInvalidated
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useUIStore, type DiffContext } from '../../src/stores/uiStore';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
+import type { PrFileEntry } from '../../src/types/generated/PrFileEntry';
 import { changedFileList } from './helpers/changedFileList';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 
@@ -39,6 +40,7 @@ const node = (id: number): AgentNode => ({
 });
 
 let listed: ChangesetFile[];
+let prFiles: PrFileEntry[] | null;
 
 function Overlay() {
   const diff = useUIStore((s) => s.activeDiffFile);
@@ -59,12 +61,13 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 beforeEach(() => {
   resetPathInvalidatedCacheForTests();
   listed = REVIEW;
+  prFiles = null;
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation((cmd: string) => {
     if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(listed));
     if (cmd === 'diff_node_file_against_base') return Promise.resolve({ files: [] });
     if (cmd === 'get_pr_files') {
-      const items = [
+      const items = prFiles ?? [
         { filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+guide text\n', previous_filename: null },
         { filename: 'src/new.ts', status: 'renamed', additions: 0, deletions: 0, patch: '', previous_filename: 'src/legacy.ts' },
         { filename: 'src/tail.ts', status: 'removed', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-tail text\n', previous_filename: null },
@@ -130,6 +133,7 @@ describe('the diff overlay of an 80-file changeset (#2798)', () => {
     press('Next file');
     press('Next file');
     expect(current()?.filePath).toBe('src/ui/old.ts');
+    await act(async () => {});
     expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'node_changed_files')).toHaveLength(1);
   });
 
@@ -195,9 +199,46 @@ describe('the diff overlay of an 80-file changeset (#2798)', () => {
     press('Retry files');
     await waitFor(() => expect(position()).toBe('11 of 80'));
   });
+
+  it('says beside the position that a later load failed, also while the drawer is closed', async () => {
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    let fail = false;
+    vi.mocked(invoke).mockImplementation((cmd, args) =>
+      cmd === 'node_changed_files' && fail ? Promise.reject(new Error('index.lock')) : answer(cmd, args));
+    open(BASE);
+    await waitFor(() => expect(position()).toBe('11 of 80'));
+    fail = true;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    await act(async () => { await emit('git-changed', { path: BASE.rootPath }); });
+    clock.mockRestore();
+    await waitFor(() => expect(position()).toBe('11 of 80 · List refresh failed'));
+    expect(screen.getByText('List refresh failed').getAttribute('title')).toContain('index.lock');
+    expect(screen.queryByTestId('diff-file-nav')).toBeNull();
+    fail = false;
+    press('Show file navigation');
+    press('Retry files');
+    await waitFor(() => expect(position()).toBe('11 of 80'));
+  });
 });
 
 describe('the diff overlay of a pull request (#2798)', () => {
+  it('counts a path listed twice once, beside the filter as in the summary and the position', async () => {
+    const entry = { additions: 1, deletions: 0, patch: '', previous_filename: null };
+    prFiles = [
+      { ...entry, filename: 'src/swap', status: 'removed' },
+      { ...entry, filename: 'src/swap', status: 'added' },
+      { ...entry, filename: 'src/tail.ts', status: 'modified' },
+    ];
+    open(PR);
+    await screen.findByText('2 files in PR #5');
+    type('swap');
+    expect(screen.getByTestId('path-filter-count').textContent).toBe('1 of 2 files');
+    fireEvent.click(screen.getAllByRole('button', { name: /swap/ })[0]);
+    expect(position()).toBe('1 of 1 matching');
+    press('Show file navigation');
+    expect(screen.getByTestId('path-filter-count').textContent).toBe('1 of 2 files');
+  });
+
   it('keeps the filter from the list to a file, with the files still in reach', async () => {
     open(PR);
     await screen.findByRole('button', { name: /guide\.md/ });
@@ -234,9 +275,24 @@ describe('the Agent Changes list (#2798)', () => {
     expect(onOpenFile).toHaveBeenCalledWith('src/generated/type-07.ts');
     expect(screen.getByText('80 files changed')).toBeTruthy();
     type('nowhere');
-    expect(screen.getByText('No files match this filter')).toBeTruthy();
+    expect(within(screen.getByTestId('agent-changes-header')).getByText('No files match this filter')).toBeTruthy();
     press('Clear');
     expect(screen.queryByText('src/generated/type-07.ts')).toBeNull();
     expect(screen.getByText('src/api/index.ts')).toBeTruthy();
+  });
+
+  it('leaves the group of the open file collapsed after a filter, and opens it for the next file', async () => {
+    const list = (selectedFile: string) =>
+      <AgentChangedFilesList nodeId={7} rootPath="/repo/wt" selectedFile={selectedFile} onOpenFile={vi.fn()} />;
+    const view = render(list('src/generated/type-07.ts'));
+    const group = async () => (await screen.findByTestId('review-group-generated')).getAttribute('aria-expanded');
+    await waitFor(async () => expect(await group()).toBe('true'));
+    fireEvent.click(screen.getByTestId('review-group-generated'));
+    expect(await group()).toBe('false');
+    type('type-07');
+    press('Clear');
+    expect(await group()).toBe('false');
+    view.rerender(list('src/generated/type-08.ts'));
+    expect(await group()).toBe('true');
   });
 });

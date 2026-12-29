@@ -10,7 +10,7 @@ import { splitPath, parsePatchIntoHunks } from '../Diff/diffFormat';
 import { HunkBlock } from '../Diff/Diff';
 import { LoadingState } from '../shared/Spinner';
 import { PathFilter } from '../shared/PathFilter';
-import { filterChangesetFiles, type ChangesetFile } from '../../lib/changesetNavigation';
+import { changesetPathCount, filterChangesetFiles, type ChangesetFile } from '../../lib/changesetNavigation';
 import { ChangesetNavigation } from './ChangesetNavigation';
 
 interface PrDiffViewProps {
@@ -189,10 +189,8 @@ function PrFileList({
   query: string;
   onQueryChange: (query: string) => void;
 }) {
-  const visible = filterChangesetFiles(
-    files.map((file) => ({ ...toChangesetFile(file), entry: file })),
-    query,
-  ).map((file) => file.entry);
+  const entries = useMemo(() => files.map((file) => ({ ...toChangesetFile(file), entry: file })), [files]);
+  const visible = useMemo(() => filterChangesetFiles(entries, query), [entries, query]);
   const totals = files.reduce(
     (acc, f) => ({
       additions: acc.additions + f.additions,
@@ -200,7 +198,7 @@ function PrFileList({
     }),
     { additions: 0, deletions: 0 },
   );
-  const fileCount = new Set(files.map((f) => f.filename)).size;
+  const fileCount = changesetPathCount(entries);
   return (
     <div className="min-h-0">
       {/* Summary bar — same shape as the Agent Changes list's. "vs base" would be
@@ -224,7 +222,7 @@ function PrFileList({
           PR diff
         </span>
         <div className="w-full">
-          <PathFilter query={query} onQueryChange={onQueryChange} matching={visible.length} total={files.length} />
+          <PathFilter query={query} onQueryChange={onQueryChange} matching={changesetPathCount(visible)} total={fileCount} />
         </div>
       </div>
 
@@ -232,7 +230,7 @@ function PrFileList({
         <p className="px-3 py-2 text-micro text-text-muted italic">No files match this filter</p>
       )}
       <div>
-        {visible.map((file) => {
+        {visible.map(({ entry: file }) => {
           const meta = fileDiffStatusMeta(file.status);
           const { dir, name } = splitPath(file.filename);
           return (

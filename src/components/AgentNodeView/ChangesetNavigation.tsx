@@ -71,6 +71,12 @@ export function ChangesetNavigation({
             {files === null
               ? (error ? 'File list unavailable' : '')
               : positionText(step, filtered, files.some((file) => file.path === currentPath), windowNote !== null)}
+            {files !== null && error !== null && (
+              <>
+                {' · '}
+                <span title={error} className="text-status-warning">List refresh failed</span>
+              </>
+            )}
           </span>
         </div>
         <div key={currentPath} className="flex-1 min-h-0 overflow-auto">

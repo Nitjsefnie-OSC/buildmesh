@@ -5,7 +5,9 @@ import type { GitStatus } from '../../lib/tauri';
 import { sendToAgent } from '../../lib/tauri/agent';
 import {
   groupChangedFiles,
+  REVIEW_GROUP_META,
   reviewForFiles,
+  reviewGroupForFile,
   type ReviewGroup,
   type ReviewGroupSection,
 } from '../../lib/changeSetReview';
@@ -59,17 +61,18 @@ export function AgentChangedFilesList({
     setSplitError(null);
   }, [nodeId]);
 
+  const selectedGroup = useMemo(() => {
+    const selected = files.find((file) => file.path === selectedFile);
+    return selected ? reviewGroupForFile(selected) : null;
+  }, [files, selectedFile]);
+
   useEffect(() => {
-    if (!selectedFile) return;
-    const section = sections.find((candidate) =>
-      candidate.files.some((file) => file.path === selectedFile),
-    );
-    if (!section) return;
+    if (selectedGroup === null) return;
     setExpandedOverrides((previous) => {
-      const expanded = previous[section.group] ?? !section.mechanical;
-      return expanded ? previous : { ...previous, [section.group]: true };
+      const expanded = previous[selectedGroup] ?? !REVIEW_GROUP_META[selectedGroup].mechanical;
+      return expanded ? previous : { ...previous, [selectedGroup]: true };
     });
-  }, [selectedFile, sections]);
+  }, [nodeId, selectedFile, selectedGroup]);
 
   const rows = useMemo<ReviewRow[]>(() => {
     const result: ReviewRow[] = [];
@@ -216,6 +219,9 @@ export function AgentChangedFilesList({
                   )}
                 </div>
               )}
+              {visibleFiles.length === 0 && (
+                <p className="border-t border-border-subtle px-3 py-2 text-text-muted italic">No files match this filter</p>
+              )}
             </div>
           )}
           renderRow={(row) => {
@@ -248,9 +254,6 @@ export function AgentChangedFilesList({
             );
           }}
         />
-      )}
-      {files.length > 0 && visibleFiles.length === 0 && (
-        <p className="shrink-0 px-3 py-2 text-micro text-text-muted italic">No files match this filter</p>
       )}
     </div>
   );

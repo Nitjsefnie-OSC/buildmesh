@@ -10,6 +10,10 @@ export function filterChangesetFiles<T extends ChangesetFile>(files: T[], query:
   );
 }
 
+export function changesetPathCount(files: ChangesetFile[]): number {
+  return new Set(files.map((file) => file.path)).size;
+}
+
 export interface ChangesetStep {
   index: number;
   count: number;

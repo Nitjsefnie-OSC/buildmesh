@@ -1,4 +1,4 @@
-import type { ChangesetFile } from '../../lib/changesetNavigation';
+import { changesetPathCount, type ChangesetFile } from '../../lib/changesetNavigation';
 import { fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
 import { ChangedFileList } from '../shared/ChangedFileList';
@@ -53,8 +53,8 @@ export function DiffFileNavDrawer({
           <PathFilter
             query={query}
             onQueryChange={onQueryChange}
-            matching={visibleFiles.length}
-            total={files.length}
+            matching={changesetPathCount(visibleFiles)}
+            total={changesetPathCount(files)}
           />
         </div>
       )}
