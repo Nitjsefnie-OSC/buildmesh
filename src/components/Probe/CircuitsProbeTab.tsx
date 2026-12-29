@@ -218,7 +218,7 @@ function CircuitCreateForm({
         </select>
         {blueprint === 'cloud_session_pr_review' && (
           <p className="text-micro text-text-muted" data-testid="circuit-cloud-review-help">
-            When a Claude cloud session opens or updates a pull request, a local agent reviews it.
+            When a Claude or Devin cloud session opens or updates a pull request, a local agent reviews it.
             Requested changes go back to the same session. You merge.
           </p>
         )}
