@@ -323,7 +323,78 @@ fn runtime_file_exclude_uses_common_dir_for_linked_worktree() {
 }
 
 #[test]
-fn runtime_file_exclude_ignores_file_outside_project_root_and_non_repo_workspace() {
+fn runtime_file_exclude_covers_a_mesh_in_a_repository_subfolder() {
+    let td = TestDir::new("exclude_runtime_subfolder");
+    let main = td.path().join("main");
+    let mut folders = vec![
+        ("packages/app", "packages/app/.claude/settings.local.json"),
+        (
+            "packages/[id]",
+            r"packages/\[id]/.claude/settings.local.json",
+        ),
+        ("#app", r"\#app/.claude/settings.local.json"),
+        ("!app", r"\!app/.claude/settings.local.json"),
+    ];
+    if cfg!(unix) {
+        folders.extend([
+            (
+                r"packages/a\b",
+                r"packages/a\\b/.claude/settings.local.json",
+            ),
+            (
+                r"packages/a\[b]",
+                r"packages/a\\\[b]/.claude/settings.local.json",
+            ),
+        ]);
+    }
+    let files: Vec<_> = folders
+        .iter()
+        .map(|(folder, _)| format!("{folder}/f.txt"))
+        .collect();
+    let files: Vec<_> = files.iter().map(|file| (file.as_str(), "v1\n")).collect();
+    init_repo_with_commit(&main, &files);
+    let linked = td.path().join("linked");
+    create_git_worktree(
+        main.to_str().unwrap(),
+        linked.to_str().unwrap(),
+        "linked",
+        "detached",
+        "HEAD",
+    )
+    .unwrap();
+
+    for checkout in [&main, &linked] {
+        for (folder, _) in &folders {
+            let mesh = checkout.join(folder);
+            let hook = mesh.join(".claude").join("settings.local.json");
+            fs::create_dir_all(hook.parent().unwrap()).unwrap();
+            fs::write(&hook, "{}\n").unwrap();
+            ensure_runtime_file_excluded(&mesh, &hook);
+            ensure_runtime_file_excluded(&mesh, &hook);
+        }
+        assert!(
+            !repo_is_dirty(checkout),
+            "hook files of subfolder Meshes must stay out of the status of {}",
+            checkout.display()
+        );
+    }
+
+    let body = fs::read_to_string(main.join(".git").join("info").join("exclude")).unwrap();
+    let lines: Vec<_> = body
+        .lines()
+        .filter(|line| line.ends_with("/.claude/settings.local.json"))
+        .collect();
+    let expected: Vec<_> = folders.iter().map(|(_, line)| *line).collect();
+    assert_eq!(lines, expected, "one escaped line for each Mesh folder");
+    fs::write(main.join("settings.local.json"), "{}\n").unwrap();
+    assert!(
+        repo_is_dirty(&main),
+        "a file outside the Mesh folders must still show"
+    );
+}
+
+#[test]
+fn runtime_file_exclude_ignores_file_outside_project_root_and_missing_git() {
     let home = TestDir::new("exclude_runtime_home");
     init_repo_with_commit(home.path(), &[("home.txt", "v1\n")]);
     let outside = home.path().join(".grok").join("hooks").join("hooks.json");
@@ -342,16 +413,14 @@ fn runtime_file_exclude_ignores_file_outside_project_root_and_non_repo_workspace
         "a file outside the project root must not touch an enclosing repository"
     );
 
-    let nested = workspace.join(".agents").join("hooks.json");
-    fs::create_dir_all(nested.parent().unwrap()).unwrap();
-    fs::write(&nested, "{}\n").unwrap();
-    ensure_runtime_file_excluded(&workspace, &nested);
+    let bare = TestDir::new("exclude_runtime_no_repo");
+    let hook = bare.path().join(".agents").join("hooks.json");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "{}\n").unwrap();
+    ensure_runtime_file_excluded(bare.path(), &hook);
     assert!(
-        !exclude.exists()
-            || !fs::read_to_string(&exclude)
-                .unwrap_or_default()
-                .contains(".agents/hooks.json"),
-        "a non-repository workspace must not discover an enclosing repository"
+        !bare.path().join(".git").exists(),
+        "must not create .git for a folder without a repository"
     );
 }
 

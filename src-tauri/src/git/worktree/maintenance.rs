@@ -95,7 +95,7 @@ pub(crate) fn ensure_runtime_file_excluded(project_root: &Path, file_host_path: 
     if !file.starts_with(&project_root_canonical) {
         return;
     }
-    let Ok(repo) = Repository::open(project_root) else {
+    let Ok(repo) = crate::git::project::open(&project_root.to_string_lossy()) else {
         return;
     };
     let Some(workdir) = repo.workdir() else {
@@ -107,7 +107,11 @@ pub(crate) fn ensure_runtime_file_excluded(project_root: &Path, file_host_path: 
     let Ok(relative) = file.strip_prefix(&workdir) else {
         return;
     };
-    let relative = relative.to_string_lossy().replace('\\', "/");
+    let relative = relative
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
     if relative.is_empty() {
         return;
     }
@@ -122,7 +126,15 @@ pub(crate) fn ensure_runtime_file_excluded(project_root: &Path, file_host_path: 
     if repo.is_path_ignored(&relative).unwrap_or(false) {
         return;
     }
-    append_repo_exclude(&repo, &relative, "# buildmesh: harness runtime file");
+    let mut pattern = relative
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace('*', "\\*")
+        .replace('?', "\\?");
+    if pattern.starts_with(['#', '!']) {
+        pattern.insert(0, '\\');
+    }
+    append_repo_exclude(&repo, &pattern, "# buildmesh: harness runtime file");
 }
 
 /// Move (and rename) an existing worktree to a new directory via
