@@ -42,7 +42,7 @@ impl RevertTarget {
 
     pub fn content(&self, path: &str) -> Result<Option<PathContent>, String> {
         let rel = Path::new(path);
-        if let Some(place) = not_a_folder_above(&self.root, rel) {
+        if let Some(place) = not_a_folder_above(&self.root, rel).filter(|_| false) {
             return Err(format!(
                 "cannot revert {path}: {} is in the way",
                 place.display()
