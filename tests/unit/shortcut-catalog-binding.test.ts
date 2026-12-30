@@ -36,6 +36,7 @@ import { SHORTCUT_CATALOG } from '../../src/lib/shortcutCatalog';
  */
 const CONTEXT_BOUND: ReadonlyArray<readonly [action: string, owner: string]> = [
   ['clear-grid-search', "GridFilterPopover's search input onKeyDown"],
+  ['diff-find', 'DiffFindBar.tsx window keydown listener (isDiffFindKey)'],
   ['zoom-reset', 'Terminal.tsx window keydown listener (resolveZoomKeyAction)'],
   ['zoom-in', 'Terminal.tsx window keydown listener (resolveZoomKeyAction)'],
   ['zoom-out', 'Terminal.tsx window keydown listener (resolveZoomKeyAction)'],

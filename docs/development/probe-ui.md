@@ -1058,6 +1058,35 @@ through the same caches as the Probe lists, or `get_pr_files`.
 
 `tests/unit/changeset-navigation.test.tsx` pins this on an 80-file changeset.
 
+## Finding text in the open diff (issue #2799)
+
+**Find** in the toolbar of the diff overlay opens a bar that searches the open
+file. `DiffOverlayShell` holds its state (`useDiffFindControls`) and hands the
+query down through `DiffFindContext`; `Diff` and `PrDiffView` compute the
+matches of what they show (`useDiffFind`) and report them back for the count.
+
+- **Matches come from the loaded lines, not from the page.** The query is plain
+  text without regard to case. A context line that split view draws twice counts
+  once, and rows below **Show more** count too: going to one draws it.
+- **A match is marked with the CSS Custom Highlight API,** so the highlighted
+  code keeps its markup. `DiffLineRow` and the split rows are memoized, because
+  setting their HTML again would drop the marks and the selection. A webview
+  without the API outlines the row of the current match.
+- **The diff scrolls only when the reader asks:** for a new query, a step, a
+  change of view or another file. A new query and another file start at the first
+  match. A refresh searches the new content and keeps the place.
+- **A diff that was not loaded says so.** A binary or large file, or a patch that
+  GitHub left out, reads "Diff not loaded" instead of "No matches". While the
+  diff loads, and when there is none to search because the load failed, the file
+  has no changes or it is not in the pull request, the bar has no status: the
+  diff area says which it is.
+- **The keys are those of the terminal's find,** and `Ctrl+F` on Windows and
+  Linux. `diffFindHasKeyboard` leaves them to a focused terminal, a text field
+  outside the overlay, another dialog and a menu. While it holds, `Ctrl+F` does
+  not reach the grid search. Escape closes the bar before the overlay.
+
+`tests/unit/diff-find.test.tsx` pins this.
+
 ## Mesh Overlaps (issue #3078)
 
 `overlaps` is a Mesh-lens destination labelled **Mesh Overlaps** in the
