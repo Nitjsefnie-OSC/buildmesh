@@ -72,6 +72,7 @@ pub(super) trait EffectHost {
         still_current: &dyn Fn() -> Result<bool, String>,
     ) -> Result<bool, String>;
     fn agent_alive(&self, agent_id: i64) -> bool;
+    fn stop_agent(&self, agent_id: i64) -> Result<(), String>;
     fn millis_since_last_output(&self, agent_id: i64) -> Option<u128>;
     fn stalled_background_task(&self, node: &AgentNode) -> Option<String>;
     /// The revision of the agent's current turn in this run (see
@@ -159,6 +160,10 @@ impl EffectHost for AppEffectHost<'_> {
 
     fn agent_alive(&self, agent_id: i64) -> bool {
         crate::agent::process::PROCESS_REGISTRY.is_alive(&agent_id)
+    }
+
+    fn stop_agent(&self, agent_id: i64) -> Result<(), String> {
+        super::spawn::stop_overdue_agent(agent_id)
     }
 
     fn millis_since_last_output(&self, agent_id: i64) -> Option<u128> {
@@ -1161,6 +1166,14 @@ fn dispatch_effects_with(
                     step.agent_node_id = None;
                 }
             }
+            Effect::StopAgent {
+                node_id,
+                agent_node_id,
+            } => outcome_events.push(CircuitEvent::AgentStopped {
+                node_id: node_id.clone(),
+                attempt: view.step(node_id).map_or(1, |step| step.attempt),
+                error: host.stop_agent(*agent_node_id).err(),
+            }),
             Effect::Notify { message } => {
                 host.emit_notification(
                     active.run.id,

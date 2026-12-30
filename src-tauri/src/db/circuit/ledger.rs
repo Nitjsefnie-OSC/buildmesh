@@ -2306,7 +2306,12 @@ pub(crate) fn commit_circuit_advance_inner(
                 disposition: Some(super::evidence::DISPOSITION_APPLIED),
             },
         )?;
-        if op.status == "unverified" {
+        let reason_disposition = match op.status.as_str() {
+            "unverified" => Some(super::evidence::DISPOSITION_WAITING),
+            "failed" => Some(super::evidence::DISPOSITION_RECORDED),
+            _ => None,
+        };
+        if let Some(disposition) = reason_disposition {
             if let Some(Some(reason)) = &op.error {
                 // The current error is replaced on recheck/cancellation. Keep
                 // the original delivery or evidence failure diagnosable.
@@ -2319,7 +2324,7 @@ pub(crate) fn commit_circuit_advance_inner(
                         kind: "checkpoint_reason",
                         detail: &crate::secret_scrubber::SecretScrubber::scrub(reason),
                         source: Some(super::evidence::SOURCE_CIRCUIT_WORKER),
-                        disposition: Some("waiting"),
+                        disposition: Some(disposition),
                     },
                 )?;
             }
