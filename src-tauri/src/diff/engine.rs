@@ -345,7 +345,7 @@ impl ContentIdentity {
         use sha2::Digest;
         match (new_side, raw) {
             (NewSide::Missing, _) => self.0.update(b"missing"),
-            (_, Some(bytes)) if bytes.len() <= MAX_IDENTIFIED_BYTES => {
+            (_, Some(bytes)) => {
                 self.0.update(b"content\0");
                 self.0.update(bytes);
             }
