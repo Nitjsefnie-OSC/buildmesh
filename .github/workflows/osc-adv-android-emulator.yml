@@ -46,6 +46,10 @@ jobs:
           find android/app/src/main -name '*.kt' -exec sed -i "$MUTANT" {} +
           git diff --stat
           ! git diff --quiet
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - uses: ./.github/actions/install-frontend-deps
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
