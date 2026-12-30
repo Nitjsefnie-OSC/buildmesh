@@ -430,14 +430,19 @@ pub(crate) fn release_agent_spawn_inner(
     Ok(())
 }
 
-#[cfg(test)]
+pub fn agent_spawn_claim(node_id: i64) -> SqlResult<Option<String>> {
+    let conn = crate::db::read_conn()?;
+    agent_spawn_claim_inner(&conn, node_id)
+}
+
 pub(crate) fn agent_spawn_claim_inner(
     conn: &Connection,
     node_id: i64,
 ) -> SqlResult<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT spawn_generation FROM agent_node_lifecycle_leases WHERE node_id = ?1",
+            "SELECT spawn_generation FROM agent_node_lifecycle_leases
+             WHERE node_id = ?1 AND spawn_expires_at > unixepoch()",
             params![node_id],
             |row| row.get::<_, Option<String>>(0),
         )

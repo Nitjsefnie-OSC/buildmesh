@@ -163,7 +163,7 @@ impl EffectHost for AppEffectHost<'_> {
     }
 
     fn stop_agent(&self, agent_id: i64) -> Result<(), String> {
-        crate::agent::process::kill_agent_blocking(agent_id)
+        super::spawn::stop_overdue_agent(agent_id)
     }
 
     fn millis_since_last_output(&self, agent_id: i64) -> Option<u128> {
@@ -1166,16 +1166,14 @@ fn dispatch_effects_with(
                     step.agent_node_id = None;
                 }
             }
-            Effect::StopAgent { agent_node_id, .. } => {
-                if let Err(error) = host.stop_agent(*agent_node_id) {
-                    tracing::warn!(
-                        "circuits: run {} could not stop agent {} after its step budget ran out: {}",
-                        active.run.id,
-                        agent_node_id,
-                        error
-                    );
-                }
-            }
+            Effect::StopAgent {
+                node_id,
+                agent_node_id,
+            } => outcome_events.push(CircuitEvent::AgentStopped {
+                node_id: node_id.clone(),
+                attempt: view.step(node_id).map_or(1, |step| step.attempt),
+                error: host.stop_agent(*agent_node_id).err(),
+            }),
             Effect::Notify { message } => {
                 host.emit_notification(
                     active.run.id,

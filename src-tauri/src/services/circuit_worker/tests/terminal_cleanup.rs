@@ -145,11 +145,7 @@ fn circuit_completion_allows_its_terminal_actions_but_not_stale_effects_or_spawn
         true,
         &inject
     ));
-    let stop = Effect::StopAgent {
-        node_id: "reviewer".into(),
-        agent_node_id: 7,
-    };
-    for effect in [notify, set_status, close, spawn, inject, stop] {
+    for effect in [notify, set_status, close, spawn, inject] {
         assert!(!dispatch::effect_allowed_in_state(
             "completed",
             false,
@@ -167,7 +163,6 @@ fn circuit_completion_allows_its_terminal_actions_but_not_stale_effects_or_spawn
                 Effect::Notify { .. }
                     | Effect::SetNodeStatus { .. }
                     | Effect::CloseAgentNode { .. }
-                    | Effect::StopAgent { .. }
             )
         );
     }

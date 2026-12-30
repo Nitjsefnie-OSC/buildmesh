@@ -3335,6 +3335,18 @@ fn budgeted_run(max_retries: i32) -> RunView {
     run
 }
 
+fn stop_result(run: &mut RunView, node_id: &str, error: Option<&str>) -> Transition {
+    let attempt = run.step(node_id).unwrap().attempt;
+    advance(
+        run,
+        &CircuitEvent::AgentStopped {
+            node_id: node_id.into(),
+            attempt,
+            error: error.map(str::to_string),
+        },
+    )
+}
+
 #[test]
 fn circuit_step_budget_ends_a_spawn_attempt_that_keeps_reporting() {
     let mut run = budgeted_run(2);
@@ -3348,15 +3360,20 @@ fn circuit_step_budget_ends_a_spawn_attempt_that_keeps_reporting() {
 
     let expired = budget_poll(&mut run, STEP_BUDGET_MS + 70_000);
     assert_eq!(expired.effects, vec![stop("work", 11)]);
-    let failure = expired
+    assert!(expired.context_changed);
+    assert_eq!(status_of(&run, "work"), StepStatus::Running);
+
+    let stopped = stop_result(&mut run, "work", None);
+    let failure = stopped
         .step_writes
         .iter()
         .find(|write| write.node_id == "work" && write.status == StepStatus::Failed)
         .expect("the timeout is recorded on the attempt");
     assert_eq!(failure.attempt, 1);
     let error = failure.error.clone().flatten().unwrap();
-    assert!(error.contains("ran for 31 minutes"), "{error}");
+    assert!(error.contains("still running after 31 minutes"), "{error}");
     assert!(error.contains("step budget is 30 minutes"), "{error}");
+    assert!(error.contains("Its process was stopped"), "{error}");
     assert_eq!(run.state, RunState::Running);
     assert_eq!(status_of(&run, "work"), StepStatus::Queued);
     assert_eq!(run.step("work").unwrap().attempt, 2);
@@ -3372,12 +3389,42 @@ fn circuit_step_budget_ends_a_spawn_attempt_that_keeps_reporting() {
 }
 
 #[test]
+fn circuit_step_budget_keeps_stopping_an_agent_until_it_has_stopped() {
+    let mut run = budgeted_run(2);
+    assert!(stop_result(&mut run, "work", None).is_empty());
+    budget_poll(&mut run, 0);
+    budget_poll(&mut run, STEP_BUDGET_MS);
+
+    let refused = stop_result(&mut run, "work", Some("access denied"));
+    assert!(refused.effects.is_empty());
+    let step = run.step("work").unwrap();
+    assert_eq!((step.status, step.attempt), (StepStatus::Running, 1));
+    let error = step.error.clone().unwrap();
+    assert!(error.contains("could not be stopped"), "{error}");
+    assert!(error.contains("access denied"), "{error}");
+    assert!(!error.contains("was stopped"), "{error}");
+    assert!(stop_result(&mut run, "work", Some("access denied")).is_empty());
+
+    run.context = CircuitContext::from_json(&run.context.to_json().unwrap()).unwrap();
+    advance(&mut run, &CircuitEvent::Paused);
+    assert!(stop_result(&mut run, "work", None).is_empty());
+    advance(&mut run, &CircuitEvent::Resumed);
+    assert_eq!(
+        budget_poll(&mut run, STEP_BUDGET_MS + 10_000).effects,
+        vec![stop("work", 11)]
+    );
+    stop_result(&mut run, "work", None);
+    assert_eq!(status_of(&run, "work"), StepStatus::Queued);
+    assert_eq!(run.step("work").unwrap().attempt, 2);
+}
+
+#[test]
 fn circuit_step_budget_fails_a_run_without_a_retry_gate() {
     let mut run = linear_run();
     advance(&mut run, &CircuitEvent::Triggered);
     advance(&mut run, &tick(5));
     run.attach_agent_node("spawn", 11);
-    let poll = |run: &mut RunView, now_ms| {
+    let poll = |run: &mut RunView, now_ms, explicit_budget| {
         advance(
             run,
             &CircuitEvent::WaitObserved {
@@ -3386,32 +3433,167 @@ fn circuit_step_budget_fails_a_run_without_a_retry_gate() {
                 now_ms,
                 progress: Some(format!("report-{now_ms}")),
                 observed: true,
-                explicit_budget: true,
+                explicit_budget,
                 reason: String::new(),
                 timeout_ms: STEP_BUDGET_MS,
             },
         )
     };
-    poll(&mut run, 0);
-    let expired = poll(&mut run, STEP_BUDGET_MS);
+    poll(&mut run, 0, false);
+    assert_eq!(run.context.get("node.spawn.wait.began_ms"), None);
+    poll(&mut run, 0, true);
+    let expired = poll(&mut run, STEP_BUDGET_MS, true);
     assert_eq!(expired.effects, vec![stop("spawn", 11)]);
+    assert_eq!(run.state, RunState::Running);
+    stop_result(&mut run, "spawn", None);
     assert_eq!(run.state, RunState::Failed);
     assert_eq!(status_of(&run, "spawn"), StepStatus::Failed);
+}
+
+fn hand_off_report(run: &mut RunView, classification: Classification, text: &str) {
+    use super::super::observation::ObservationIdentity;
+    use crate::services::transcript_reader::report_snapshot::ReportSnapshot;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("result.md");
+    std::fs::write(&path, text).unwrap();
+    let report = ReportSnapshot::read_result_file(&path, "turn", 1_000, None)
+        .unwrap()
+        .unwrap();
+    let binding = ClassificationBinding {
+        classifier: None,
+        owner: ObservationIdentity {
+            run_id: run.run_id,
+            step_id: "work".into(),
+            attempt: 1,
+            agent_node_id: 11,
+            session_incarnation: Some("100".into()),
+            session_id: Some("session".into()),
+            turn_id: None,
+            report_revision: Some(report.revision.clone()),
+        },
+        report_revision: report.revision.clone(),
+        input_guard: ObservationInputFence {
+            transcript_guard: None,
+            agent_node_id: 11,
+            input_stamp: "1:0".into(),
+            observed_at_ms: report.published_at_ms,
+            session_id: "session".into(),
+            session_incarnation: "100".into(),
+            report_guard: Some(report),
+        },
+    };
+    advance(
+        run,
+        &CircuitEvent::TurnClassified {
+            node_id: "work".into(),
+            classification: Some(classification),
+            output: Some(text.into()),
+            binding: Some(binding),
+        },
+    );
+}
+
+fn person_facts(run: &mut RunView, at_ms: i64, asked: &[bool]) {
+    use super::super::observation::{
+        CircuitObservation, HumanWaitKind, ObservationIdentity, ObservedWorkFact,
+    };
+    let identity = ObservationIdentity {
+        run_id: run.run_id,
+        step_id: "work".into(),
+        attempt: 1,
+        agent_node_id: 11,
+        session_incarnation: Some("100".into()),
+        session_id: Some("session".into()),
+        turn_id: Some("turn".into()),
+        report_revision: None,
+    };
+    let observations = asked
+        .iter()
+        .map(|asks| {
+            let wait_kind = HumanWaitKind::Question;
+            let request_id = "question".to_string();
+            CircuitObservation {
+                identity: identity.clone(),
+                source: "claude_native_hook".into(),
+                source_id: Some(format!("{at_ms}:{asks}")),
+                observed_at_ms: at_ms,
+                authoritative: true,
+                fact: if *asks {
+                    ObservedWorkFact::HumanWaitRequested {
+                        wait_kind,
+                        request_id,
+                    }
+                } else {
+                    ObservedWorkFact::HumanResponse {
+                        wait_kind,
+                        request_id,
+                    }
+                },
+            }
+        })
+        .collect();
+    let transition = advance(
+        run,
+        &CircuitEvent::ObservationBatch {
+            receipt_id: at_ms,
+            expected: identity,
+            observations,
+            stale: false,
+            input_guard: None,
+        },
+    );
+    assert!(
+        transition.observations.iter().all(|record| {
+            record.disposition == super::super::observation::ObservationDisposition::Accepted
+        }),
+        "{:?}",
+        transition.observations
+    );
+}
+
+#[test]
+fn circuit_step_budget_starts_again_after_a_wait_for_a_person_that_no_poll_saw() {
+    for receipts in [vec![vec![true], vec![false]], vec![vec![true, false]]] {
+        let mut run = budgeted_run(2);
+        budget_poll(&mut run, 0);
+        for (index, asked) in receipts.iter().enumerate() {
+            person_facts(&mut run, 1_000 + index as i64, asked);
+        }
+        assert_eq!(run.evidence_deadline_ms("work"), None);
+        assert!(budget_poll(&mut run, STEP_BUDGET_MS).effects.is_empty());
+        assert_eq!(status_of(&run, "work"), StepStatus::Running);
+        assert_eq!(run.evidence_deadline_ms("work"), Some(2 * STEP_BUDGET_MS));
+    }
 }
 
 #[test]
 fn circuit_step_budget_does_not_run_while_a_person_is_asked_or_the_run_is_paused() {
     let mut run = budgeted_run(2);
     budget_poll(&mut run, 0);
-    run.context.set("node.work.human_wait", "1");
+    person_facts(&mut run, 1_000, &[true]);
     assert!(budget_poll(&mut run, 600_000).effects.is_empty());
     assert!(budget_poll(&mut run, 86_400_000).effects.is_empty());
     assert_eq!(run.evidence_deadline_ms("work"), None);
-    run.context.set("node.work.human_wait", "0");
+    person_facts(&mut run, 86_450_000, &[false]);
+    assert_eq!(run.evidence_deadline_ms("work"), None);
     assert!(budget_poll(&mut run, 86_500_000).effects.is_empty());
     assert_eq!(
         run.evidence_deadline_ms("work"),
         Some(86_500_000 + STEP_BUDGET_MS)
+    );
+
+    let mut run = budgeted_run(2);
+    budget_poll(&mut run, 0);
+    hand_off_report(&mut run, Classification::Blocked, "I need you");
+    assert_eq!(status_of(&run, "work"), StepStatus::Running);
+    assert_eq!(run.evidence_deadline_ms("work"), None);
+    hand_off_report(&mut run, Classification::Working, "Going on");
+    assert_eq!(status_of(&run, "work"), StepStatus::Running);
+    assert_eq!(run.evidence_deadline_ms("work"), None);
+    assert!(budget_poll(&mut run, 90_000_000).effects.is_empty());
+    assert_eq!(
+        run.evidence_deadline_ms("work"),
+        Some(90_000_000 + STEP_BUDGET_MS)
     );
 
     advance(&mut run, &CircuitEvent::Paused);
@@ -8550,7 +8732,7 @@ fn effect_persistence_is_the_only_node_and_kind_map() {
     assert!(!cases[2].allowed_while_completing());
     assert_eq!(cases[6].step_node_id(), None);
     assert_eq!(cases[6].dispatch_error_step(), None);
-    assert!(cases[8].allowed_while_completing());
+    assert!(!cases[8].allowed_while_completing());
 }
 
 fn cloud_review_at_send() -> RunView {

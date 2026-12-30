@@ -1,14 +1,22 @@
 use super::*;
+use crate::agent::process::{testing::insert_standin, PROCESS_REGISTRY};
 use crate::circuit::context::CircuitContext;
 use crate::circuit::model::{
-    CircuitEdge, CircuitGraph, CircuitNode, CircuitNodeKind, GithubActionKind,
-    CIRCUIT_GRAPH_VERSION,
+    CircuitEdge, CircuitGraph, CircuitNode, CircuitNodeKind, EdgeCondition, GithubActionKind,
+    StepOutcome, CIRCUIT_GRAPH_VERSION,
 };
-use crate::circuit::stepper::StepStatus;
+use crate::circuit::stepper::{Capacity, StepStatus};
 use crate::db::circuit::evidence::{EffectIntent, EffectKind, EvidenceWrite};
 use crate::db::CircuitStepOp;
 use crate::models::{EnvType, SessionStatus};
-use crate::services::circuit_worker::{persist_transition_checked, spawn};
+use crate::services::circuit_worker::observation::{
+    observe_waits_with, WaitObservation, ACTIVE_WAIT_MS, YIELDED_WAIT_MS,
+};
+use crate::services::circuit_worker::run_failure::{load_run_payload, RunPayload};
+use crate::services::circuit_worker::{
+    drain_effect_outcomes, fenced_history_revision, load_steps, persist_effect_outcome,
+    persist_transition_checked, spawn,
+};
 use rusqlite::OptionalExtension;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -131,7 +139,10 @@ impl EffectHost for FakeHost {
     fn stop_agent(&self, agent_id: i64) -> Result<(), String> {
         self.note_external();
         self.stopped.borrow_mut().push(agent_id);
-        self.stop_error.borrow().clone().map_or(Ok(()), Err)
+        match self.stop_error.borrow().clone() {
+            Some(error) => Err(error),
+            None => spawn::stop_overdue_agent(agent_id),
+        }
     }
 
     fn millis_since_last_output(&self, _agent_id: i64) -> Option<u128> {
@@ -483,7 +494,6 @@ fn spawn_effect_claims_then_dispatches_once_and_a_closed_gate_does_neither() {
 
 #[test]
 fn unacknowledged_live_agent_retry_retains_its_turn_and_parks_without_redispatch() {
-    use crate::agent::process::{testing::insert_standin, PROCESS_REGISTRY};
     use crate::circuit::handoff::{agent_turn_from, HandoffTurn};
     let scratch = Scratch::new();
     let agent = scratch.agent();
@@ -1184,35 +1194,212 @@ fn notify_effect_emits_only_while_the_gate_is_open() {
     assert_eq!(effect_rows(open.run_id), 0);
 }
 
-#[test]
-fn stop_agent_effect_stops_the_process_of_a_run_that_just_failed() {
-    for (state, stop_error, expected) in [
-        ("failed", None, vec![77]),
-        ("failed", Some("no such process".to_string()), vec![77]),
-        ("cancelled", None, vec![]),
-    ] {
-        let mut world = Scratch::new().start(
-            one_node("work", spawn_kind()),
-            vec![running_step("work", None)],
-            &[],
-            CircuitContext::new(),
-            Some(state),
-        );
-        world.view.state = RunState::Failed;
-        let host = FakeHost::default();
-        *host.stop_error.borrow_mut() = stop_error;
-        let pass = dispatch(
-            &mut world,
-            &host,
-            &[Effect::StopAgent {
-                node_id: "work".into(),
-                agent_node_id: 77,
-            }],
-        );
-        assert!(pass.outcomes.is_empty());
-        assert_eq!(host.stopped.borrow().as_slice(), expected.as_slice());
-        assert_eq!(effect_rows(world.run_id), 0);
+fn budgeted_world(retry: bool) -> (World, i64) {
+    let scratch = Scratch::new();
+    let agent = scratch.agent();
+    let mut graph = one_node(
+        "work",
+        CircuitNodeKind::SpawnAgentNode {
+            prompt: "work".into(),
+            name: None,
+            provider: None,
+            model: None,
+            effort: None,
+            extra_args: None,
+            timeout_seconds: Some(60),
+        },
+    );
+    if retry {
+        graph.nodes.push(CircuitNode {
+            id: "retry".into(),
+            kind: CircuitNodeKind::RetryLimit { max_retries: 2 },
+        });
+        graph.edges = vec![
+            CircuitEdge {
+                from: "work".into(),
+                to: "retry".into(),
+                condition: EdgeCondition::OnOutcome(StepOutcome::Failed),
+            },
+            CircuitEdge {
+                from: "retry".into(),
+                to: "work".into(),
+                condition: Default::default(),
+            },
+        ];
     }
+    let world = scratch.start(
+        graph,
+        vec![running_step("work", Some(agent.id))],
+        &[],
+        CircuitContext::new(),
+        None,
+    );
+    insert_standin(&PROCESS_REGISTRY, agent.id);
+    (world, agent.id)
+}
+
+fn settle(world: &mut World, host: &FakeHost, event: &CircuitEvent) {
+    let (transition, _) = persist_effect_outcome(world.run_id, &mut world.view, event)
+        .expect("the transition commits");
+    let outcomes = dispatch(world, host, &transition.effects).outcomes;
+    let active = &world.active;
+    drain_effect_outcomes(
+        world.run_id,
+        &mut world.view,
+        outcomes,
+        &mut |view, effects| {
+            dispatch_effects(host, active, view, effects, None).map(|pass| pass.outcomes)
+        },
+        &mut |_, _, _| {},
+    )
+    .expect("the outcomes commit");
+}
+
+fn poll_waits(world: &mut World, host: &FakeHost, now_ms: i64) {
+    let mut events = Vec::new();
+    observe_waits_with(&world.view, &mut events, now_ms, |_, _| {
+        Some(WaitObservation {
+            progress: Some(format!("report-{now_ms}")),
+            observed: true,
+            yielded: false,
+            yielded_budget_ms: YIELDED_WAIT_MS,
+            active_budget_ms: ACTIVE_WAIT_MS,
+            stalled_task_id: None,
+            fence: None,
+        })
+    });
+    for event in &events {
+        settle(world, host, event);
+    }
+}
+
+fn restart(world: &mut World) {
+    world.active = db::list_active_circuit_runs()
+        .unwrap()
+        .into_iter()
+        .find(|active| active.run.id == world.run_id)
+        .expect("the run is still active");
+    let RunPayload::Ready { graph, context } = load_run_payload(&world.active) else {
+        panic!("the stored run is readable");
+    };
+    let mut context = context.runtime();
+    let revision = fenced_history_revision(&world.active.run).unwrap();
+    context.set("evidence.revision", revision.to_string());
+    world.view = RunView {
+        run_id: world.run_id,
+        graph,
+        state: RunState::Running,
+        context,
+        steps: load_steps(world.run_id).unwrap(),
+    };
+}
+
+fn work_row(run_id: i64) -> crate::models::AutopilotCircuitRunStep {
+    db::list_circuit_run_steps(run_id)
+        .unwrap()
+        .into_iter()
+        .find(|step| step.node_id == "work")
+        .unwrap()
+}
+
+#[test]
+fn a_step_out_of_budget_is_retried_only_after_its_agent_has_stopped() {
+    let (mut world, agent) = budgeted_world(true);
+    let host = FakeHost::default();
+    *host.stop_error.borrow_mut() = Some("access denied".into());
+    poll_waits(&mut world, &host, 0);
+    assert!(host.stopped.borrow().is_empty());
+    for (now_ms, stops) in [(60_000, 1), (70_000, 2)] {
+        poll_waits(&mut world, &host, now_ms);
+        let step = work_row(world.run_id);
+        assert_eq!((step.status.as_str(), step.attempt), ("running", 1));
+        let error = step.error_message.unwrap();
+        assert!(error.contains("access denied"), "{error}");
+        assert_eq!(host.stopped.borrow().len(), stops);
+        restart(&mut world);
+    }
+    assert!(PROCESS_REGISTRY.is_alive(&agent));
+
+    *host.stop_error.borrow_mut() = None;
+    poll_waits(&mut world, &host, 80_000);
+    assert!(!PROCESS_REGISTRY.is_alive(&agent));
+    let step = work_row(world.run_id);
+    assert_eq!((step.status.as_str(), step.attempt), ("pending_slot", 2));
+    assert_eq!(step.agent_node_id, Some(agent));
+    let reason: String = db::read_conn()
+        .unwrap()
+        .query_row(
+            "SELECT detail FROM circuit_run_history
+             WHERE run_id=?1 AND node_id='work' AND attempt=1 AND kind='checkpoint_reason'",
+            [world.run_id],
+            |row| row.get(0),
+        )
+        .expect("the reason of the first attempt outlives its retry");
+    assert!(reason.contains("step budget is 1 minute"), "{reason}");
+    assert!(reason.contains("was stopped"), "{reason}");
+
+    assert!(host.spawns.borrow().is_empty());
+    restart(&mut world);
+    settle(
+        &mut world,
+        &host,
+        &CircuitEvent::Tick(Capacity {
+            agent_free_slots: 1,
+        }),
+    );
+    assert_eq!(host.spawns.borrow().len(), 1);
+}
+
+#[test]
+fn a_run_without_a_retry_fails_only_after_its_overdue_agent_has_stopped() {
+    let (mut world, agent) = budgeted_world(false);
+    let host = FakeHost::default();
+    *host.stop_error.borrow_mut() = Some("access denied".into());
+    poll_waits(&mut world, &host, 0);
+    poll_waits(&mut world, &host, 60_000);
+    let state = |run_id| db::get_circuit_run(run_id).unwrap().unwrap().state;
+    assert_eq!(state(world.run_id), "running");
+
+    *host.stop_error.borrow_mut() = None;
+    poll_waits(&mut world, &host, 70_000);
+    assert!(!PROCESS_REGISTRY.is_alive(&agent));
+    assert_eq!(state(world.run_id), "failed");
+    let step = work_row(world.run_id);
+    assert_eq!(step.status, "failed");
+    assert!(step.error_message.unwrap().contains("was stopped"));
+}
+
+#[test]
+fn an_overdue_agent_is_left_alone_once_its_run_is_cancelled() {
+    let (mut world, agent) = budgeted_world(false);
+    let host = FakeHost::default();
+    poll_waits(&mut world, &host, 0);
+    db::set_circuit_run_state(world.run_id, "cancelled").unwrap();
+    let pass = dispatch(
+        &mut world,
+        &host,
+        &[Effect::StopAgent {
+            node_id: "work".into(),
+            agent_node_id: agent,
+        }],
+    );
+    assert!(pass.outcomes.is_empty());
+    assert!(host.stopped.borrow().is_empty());
+    PROCESS_REGISTRY.kill_session(agent);
+}
+
+#[test]
+fn an_overdue_agent_that_is_still_starting_is_not_called_stopped() {
+    let scratch = Scratch::new();
+    let agent = scratch.agent().id;
+    let claim = db::claim_agent_spawn(agent).unwrap().unwrap();
+    assert!(spawn::stop_overdue_agent(agent)
+        .unwrap_err()
+        .contains("still starting"));
+    db::release_agent_spawn(agent, &claim, true).unwrap();
+    insert_standin(&PROCESS_REGISTRY, agent);
+    spawn::stop_overdue_agent(agent).unwrap();
+    assert!(!PROCESS_REGISTRY.is_alive(&agent));
 }
 
 #[test]
