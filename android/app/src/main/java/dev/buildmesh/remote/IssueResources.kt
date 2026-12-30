@@ -124,8 +124,8 @@ private fun IssueTagDialog(api: BuildmeshApi, meshId: Long, issue: JsonObject, b
     fun watched(label: String) = (triggers?.get(label.lowercase()) as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
     val names = (load.data?.get("labels") as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
     val choices = (issueLabels(issue) + names).distinct().filter { it.contains(search.trim(), ignoreCase = true) }.sortedWith(compareBy<String> { watched(it).isEmpty() }.thenBy { it.lowercase() })
-    AlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text("Tags for issue #${issue.number("number")}") },
-        text = { Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    MeshAlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text("Tags for issue #${issue.number("number")}") },
+        text = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(colors = buildmeshTextFieldColors(), value = search, onValueChange = { search = it }, label = { Text("Filter tags") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             LoadNotice(load) { retry++ }
             if (load.data != null) {

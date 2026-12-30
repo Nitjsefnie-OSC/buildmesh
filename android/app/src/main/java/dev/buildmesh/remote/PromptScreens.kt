@@ -5,8 +5,6 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -111,7 +109,7 @@ fun PromptsScreen(
         })
     }
     deleting?.let { prompt ->
-        AlertDialog(
+        MeshAlertDialog(
             onDismissRequest = { if (!state.busy) deleting = null },
             title = { Text("Delete prompt?") },
             text = {
@@ -131,7 +129,7 @@ fun PromptsScreen(
         )
     }
     replacing?.let { body ->
-        AlertDialog(
+        MeshAlertDialog(
             onDismissRequest = { replacing = null },
             title = { Text("Replace your draft?") },
             text = { Text("Capture already holds an unsent prompt.") },
@@ -163,7 +161,7 @@ private fun PromptCard(
                     IconButton(enabled = !busy, onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.MoreVert, "Actions for ${prompt.name}", tint = MeshColors.secondary)
                     }
-                    DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MeshColors.overlay) {
+                    MeshDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MeshColors.overlay) {
                         @Composable
                         fun action(label: String, enabled: Boolean = true, run: () -> Unit) = DropdownMenuItem(
                             text = { Text(label) }, enabled = enabled, onClick = { menuOpen = false; run() })
@@ -196,7 +194,7 @@ fun PromptEditorDialog(edit: PromptEdit, vm: BuildmeshViewModel, busy: Boolean, 
     val dirty = name != edit.name || body != edit.body
     fun close() { if (busy) return; if (dirty) discarding = true else onClose() }
     if (discarding) {
-        AlertDialog(
+        MeshAlertDialog(
             onDismissRequest = { discarding = false },
             title = { Text("Discard changes?") },
             text = { Text("This prompt has not been saved.") },
@@ -206,12 +204,12 @@ fun PromptEditorDialog(edit: PromptEdit, vm: BuildmeshViewModel, busy: Boolean, 
         return
     }
     val problem = promptProblem(name, body)
-    AlertDialog(
+    MeshAlertDialog(
         onDismissRequest = ::close,
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(edit.title) },
         text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(colors = buildmeshTextFieldColors(), enabled = !busy, value = name, onValueChange = { name = it },
                     label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(colors = buildmeshTextFieldColors(), enabled = !busy, value = body, onValueChange = { body = it },

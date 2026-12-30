@@ -260,7 +260,7 @@ internal fun copyText(context: Context, label: String, text: String) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ActionsSheet(title: String, onDismiss: () -> Unit, actions: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MeshBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(
                 title,

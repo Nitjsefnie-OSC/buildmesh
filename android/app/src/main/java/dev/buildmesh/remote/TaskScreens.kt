@@ -181,7 +181,7 @@ fun NodeScreen(node: JsonObject, vm: BuildmeshViewModel, terminal: () -> Unit, c
         }
     }
     if (confirmingClose) {
-        AlertDialog(
+        MeshAlertDialog(
             onDismissRequest = { if (!state.busy) confirmingClose = false },
             title = { Text("Close ${node.text("name")}?") },
             text = {

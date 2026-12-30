@@ -214,6 +214,12 @@ icons whenever the active appearance changes; `values` and `values-night`
 supply the matching launch-window theme. The decision is recorded in
 [ADR 0077](../adr/0077-android-follows-phone-appearance.md).
 
+A sheet, dialog or menu opens a window of its own, which starts from the phone's
+text size and drops the app's. Open one through `MeshBottomSheet`,
+`MeshAlertDialog` or `MeshDropdownMenu` in `MeshWindows.kt`, which carry the
+app's text size over, never through the Material composable. The dialog also
+scrolls its text, so its buttons stay in view.
+
 Compose owns the unified Agents home (phone list and wide split), mesh selection,
 node details and replies, Relay, the Mesh Channel conversation and composer, Capture,
 issue spawning, archive import/resume, changed files, selectable diffs,
@@ -952,6 +958,8 @@ the desktop accepted it.
 and 150% text: the summary strip, stale line, terminal band, suggested answers
 and every chat target. Node controls are measured in a 220dp pane, where they
 have to wrap.
+`WindowTextSizeTest` changes the text size while a sheet, a dialog or a menu is
+open and expects its text to follow.
 Native form tests also exercise capture, replies, issue launch, archive partial
 failure and PR authentication through real OkHttp requests to MockWebServer.
 Session lifecycle tests read the encrypted store back in each case: a 403 from a
