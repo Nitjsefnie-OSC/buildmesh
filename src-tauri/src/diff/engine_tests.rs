@@ -2604,8 +2604,10 @@ fn a_change_of_a_file_or_of_its_base_changes_the_content_id() {
 #[test]
 fn many_files_get_the_ids_that_each_of_them_gets_alone() {
     let tmp = DiffFixture::new();
-    init_repo_with_base(&tmp);
+    let repo = init_repo_with_base(&tmp);
     std::fs::rename(tmp.join("base.txt"), tmp.join("moved.txt")).unwrap();
+    // libgit2 pairs a deleted file only with one that git tracks.
+    commit_all(&repo, "move");
     std::fs::create_dir(tmp.join("moved")).unwrap();
     std::fs::write(tmp.join("moved/inner.txt"), "inner\n").unwrap();
     std::fs::write(tmp.join("not asked for.txt"), "other\n").unwrap();
