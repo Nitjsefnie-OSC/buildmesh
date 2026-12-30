@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 use difference_rs::{Changeset, Difference};
 
 use crate::env::to_host_path;
-use crate::git::diff::{DiffEntry, DiffPlan};
+use crate::git::diff::DiffEntry;
 use crate::git::state::Baseline;
 use crate::models::{DiffCounts, DiffHunk, DiffLine, DiffResult, FileDiff};
 
@@ -345,19 +345,13 @@ impl ContentIdentity {
         use sha2::Digest;
         match (new_side, raw) {
             (NewSide::Missing, _) => self.0.update(b"missing"),
-            (_, Some(bytes)) => {
+            (_, Some(bytes)) if bytes.len() <= MAX_IDENTIFIED_BYTES => {
                 self.0.update(b"content\0");
                 self.0.update(bytes);
             }
-            (_, None) => return None,
+            _ => return None,
         }
-        let digest = self.0.finalize();
-        Some(
-            digest[..16]
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect(),
-        )
+        Some(super::short_digest(self.0))
     }
 
     fn read(self, new_side: &NewSide) -> Option<String> {
@@ -372,26 +366,39 @@ pub fn content_ids(
     repo_path: &str,
     baseline: &Baseline,
     paths: &[String],
+    cancel: Option<&AtomicBool>,
 ) -> Result<BTreeMap<String, String>, DiffError> {
-    let paths = paths
+    let mut ids = paths
         .iter()
-        .map(|path| repo_relative_path(path).ok_or(DiffError::InvalidPath))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|path| Some((repo_relative_path(path)?, Vec::new())))
+        .collect::<Option<BTreeMap<_, _>>>()
+        .ok_or(DiffError::InvalidPath)?;
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    if cancel_requested(cancel) {
+        return Err(DiffError::Cancelled);
+    }
+    let wanted: Vec<&str> = ids.keys().copied().collect();
     let host = to_host_path(repo_path);
-    let plans = crate::git::diff::diff_plans_for_paths(&host, baseline, &paths)
+    let plan = crate::git::diff::diff_plan_for_paths(&host, baseline, &wanted)
         .map_err(|e| DiffError::Git(e.to_string()))?;
-    let id_of = |plan: DiffPlan| {
-        let ids: Option<Vec<String>> = plan
-            .entries
-            .iter()
-            .map(|entry| ContentIdentity::of(entry).read(&NewSide::of(&plan.root, entry)))
-            .collect();
-        ids.filter(|ids| !ids.is_empty()).map(|ids| ids.join("+"))
-    };
-    Ok(paths
+    for entry in &plan.entries {
+        if cancel_requested(cancel) {
+            return Err(DiffError::Cancelled);
+        }
+        let path = entry.path.strip_suffix('/').unwrap_or(&entry.path);
+        if let Some(ids) = ids.get_mut(path) {
+            ids.push(ContentIdentity::of(entry).read(&NewSide::of(&plan.root, entry)));
+        }
+    }
+    Ok(ids
         .into_iter()
-        .zip(plans)
-        .filter_map(|(path, plan)| Some((path.to_string(), id_of(plan)?)))
+        .filter(|(_, ids)| !ids.is_empty())
+        .filter_map(|(path, ids)| {
+            let ids = ids.into_iter().collect::<Option<Vec<_>>>()?;
+            Some((path.to_string(), ids.join("+")))
+        })
         .collect())
 }
 

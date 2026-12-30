@@ -27,6 +27,7 @@ const node = (id: number): AgentNode => ({
 
 let content: Record<string, string>;
 let checkFails: boolean;
+let shown: Record<string, unknown>;
 
 function Overlay() {
   const diff = useUIStore((s) => s.activeDiffFile);
@@ -45,6 +46,9 @@ function relaunch() {
   useReviewMarksStore.setState({ marks: loadReviewMarks(), contentIds: new Map() });
 }
 
+const checkedPaths = () => vi.mocked(invoke).mock.calls
+  .filter(([cmd]) => cmd === 'diff_content_ids')
+  .map(([, args]) => (args as { filePaths: string[] }).filePaths);
 const markButton = () => screen.getByRole('button', { name: 'Mark reviewed' });
 const pressed = () => markButton().getAttribute('aria-pressed');
 const status = () => screen.getByTestId('review-status').textContent;
@@ -69,6 +73,7 @@ beforeEach(() => {
   relaunch();
   content = { 'src/a.ts': 'a1', 'src/b.ts': 'b1', 'src/c.ts': 'c1' };
   checkFails = false;
+  shown = {};
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
     const { filePath, filePaths, prNumber } = (args ?? {}) as { filePath: string; filePaths: string[]; prNumber: number };
@@ -76,7 +81,7 @@ beforeEach(() => {
       .map((path) => ({ path, status: 'modified', additions: 1, deletions: 0 }));
     const diff = (path: string) => ({
       path, status: 'modified', hunks: [], old_path: null, additions: 1, deletions: 0, binary: false, large: false,
-      old_bytes: 1, new_bytes: 1, ...(content[path] ? { content_id: content[path] } : {}),
+      old_bytes: 1, new_bytes: 1, ...(content[path] ? { content_id: content[path] } : {}), ...shown,
     });
     switch (cmd) {
       case 'node_changed_files':
@@ -204,13 +209,54 @@ describe('review marks of a node (#2800)', () => {
     await waitFor(() => expect(status()).toBe('Changed since review · 0 of 3 reviewed'));
   });
 
-  it('does not mark a diff that withholds the content', async () => {
+  it.each([
+    ['a withheld diff', { large: true }, 'The whole diff has to load first'],
+    ['a file over the limit', { large: true, new_bytes: 64 * 1024 * 1024 + 1 }, 'A file over 64 MiB cannot be marked'],
+    ['a file that cannot be read', {}, 'The file could not be read'],
+  ])('does not mark %s, and says why', async (_what, how, reason) => {
     content['src/a.ts'] = '';
+    shown = how;
     open(BASE);
-    await waitFor(() => expect(markButton().getAttribute('title')).toBe('The whole diff has to load first'));
+    await waitFor(() => expect(markButton().getAttribute('title')).toBe(reason));
     expect(markButton().getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(markButton());
     expect(loadReviewMarks().size).toBe(0);
+  });
+
+  it('says why a file without a diff cannot be marked', async () => {
+    const reason = () => markButton().getAttribute('title');
+    open({ ...BASE, filePath: 'src/gone.ts' });
+    await waitFor(() => expect(reason()).toBe('The file has no changes'));
+
+    const answer = vi.mocked(invoke).getMockImplementation();
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === 'diff_node_file_against_base') throw new Error('index.lock');
+      return answer?.(cmd, args);
+    });
+    open(BASE);
+    await waitFor(() => expect(reason()).toBe('The diff could not be loaded'));
+
+    content['src/a.ts'] = '';
+    open(PR);
+    await waitFor(() => expect(reason()).toBe('GitHub sent no content hash for this file'));
+    open({ ...PR, filePath: 'src/gone.ts' });
+    await waitFor(() => expect(reason()).toBe('The file is not in this pull request'));
+  });
+
+  it('checks a file once for all surfaces, and again when they open anew', async () => {
+    open(BASE);
+    render(<AgentChangedFilesList nodeId={7} rootPath="/repo/wt" selectedFile={null} onOpenFile={vi.fn()} />);
+    await markOpenFile();
+    press('Next file');
+    await markOpenFile();
+    await waitFor(() => expect(checkedPaths()).toEqual([['src/a.ts'], ['src/b.ts']]));
+    fireEvent.click(markButton());
+    await gitChanged();
+    await waitFor(() => expect(checkedPaths().slice(2)).toEqual([['src/a.ts']]));
+
+    content['src/a.ts'] = 'a2';
+    open({ ...BASE, filePath: 'src/c.ts' });
+    await waitFor(() => expect(status()).toBe('0 of 3 reviewed'));
   });
 
   it('leaves the remaining files, and Previous and Next follow them', async () => {
@@ -280,6 +326,54 @@ describe('the Agent Changes list (#2800)', () => {
     expect(screen.queryByText('src/a.ts')).toBeNull();
     expect(screen.getByText('src/b.ts')).toBeTruthy();
     expect(screen.getByText('3 files changed')).toBeTruthy();
+  });
+});
+
+describe('a mark set while its content is checked (#2800)', () => {
+  const ids = () => useReviewMarksStore.getState().contentIds.get('here');
+  const { setMark, checkContent } = useReviewMarksStore.getState();
+
+  function check(listing: object, paths: string[]) {
+    let answer: (found: Record<string, string>) => void = () => undefined;
+    const load = vi.fn(() => new Promise<Record<string, string>>((resolve) => { answer = resolve; }));
+    const done = checkContent('here', listing, paths, load);
+    return { load, end: async (found: Record<string, string>) => { answer(found); await done; } };
+  }
+
+  it('wins over the answer, and the other files keep theirs', async () => {
+    setMark('here', 'a', 'a1');
+    setMark('here', 'b', 'b1');
+    const running = check([], ['a', 'b']);
+    setMark('here', 'a', 'a2');
+    await running.end({ a: 'a1', b: 'b2' });
+    expect([...ids() ?? []].sort()).toEqual([['a', 'a2'], ['b', 'b2']]);
+  });
+
+  it('brings back nothing of a file or a changeset without marks', async () => {
+    setMark('here', 'a', 'a1');
+    setMark('here', 'b', 'b1');
+    const one = check([], ['a', 'b']);
+    setMark('here', 'a', null);
+    await one.end({ a: 'a1', b: 'b1' });
+    expect([...ids() ?? []]).toEqual([['b', 'b1']]);
+    const last = check([], ['b']);
+    setMark('here', 'b', null);
+    await last.end({ b: 'b1' });
+    expect(ids()).toBeUndefined();
+  });
+
+  it('is checked together with what the superseded check still had to answer', async () => {
+    const listing: object = [];
+    setMark('here', 'a', 'a1');
+    const first = check(listing, ['a']);
+    setMark('here', 'b', 'b1');
+    const second = check(listing, ['a', 'b']);
+    expect(second.load).toHaveBeenCalledWith(['a', 'b']);
+    await second.end({ a: 'a2', b: 'b1' });
+    await first.end({ a: 'a1' });
+    expect([...ids() ?? []].sort()).toEqual([['a', 'a2'], ['b', 'b1']]);
+    const again = check(listing, ['a', 'b']);
+    expect(again.load).not.toHaveBeenCalled();
   });
 });
 

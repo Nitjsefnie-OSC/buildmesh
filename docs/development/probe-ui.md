@@ -1067,14 +1067,21 @@ local storage, `reviewMarksStore` holds them with the last content seen, and
 file list of a pull request.
 
 - **Content decides, not time or status.** `content_id` on `FileDiff` is a hash
-  of the baseline blob, the old path, the file mode and the new content, so an
-  edit, another base, a rename or a deletion ends a mark, and staging or
-  committing does not. `diff_content_ids` returns the same ids for the marked
-  files alone and builds no hunks. On a pull request the id is a hash of the head
+  of the baseline blob, the file mode and the new content, so an edit, another
+  base or a deletion ends a mark, and staging or committing does not. The diff of
+  one file shows a renamed file as a new one and its old path as deleted. The mark
+  on the old path ends; which file the new one came from is not part of its id.
+  `diff_content_ids` returns the same ids for the marked files alone, from one
+  walk and without hunks; a newer check of a node cancels the one before. On a pull request the id is a hash of the head
   blob, the status, the old path and the patch.
 - **What was not shown cannot be marked.** The button takes the id that came with
   the diff on screen. It is unavailable while the diff loads, after an error, for
   a large file until **Load full diff**, and for one over 64 MiB, which has no id.
+- **One check for all surfaces.** A file is checked when it is marked and when the
+  file list was read again. `reviewMarksStore` skips a file that another surface
+  has already asked for, and forgets that when the last surface closes, because no
+  change reaches a list that nothing shows. A mark set during a check wins over its
+  answer.
 - **A mark that cannot be checked counts as remaining.** The row then says
   nothing; it reads "changed since review" only when the content differs.
 - **The count and Remaining only appear with the first mark.** The count covers

@@ -149,6 +149,9 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
       onQueryChange={setQuery}
       review={review}
       contentId={contentIds.get(diff.filePath)}
+      noContentReason={contentIds.has(diff.filePath)
+        ? 'GitHub sent no content hash for this file'
+        : 'The file is not in this pull request'}
     >
       <PrFilePatches files={files} path={diff.filePath} />
     </ChangesetNavigation>

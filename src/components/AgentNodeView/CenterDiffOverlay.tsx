@@ -185,6 +185,17 @@ function shownContent(files: FileDiff[] | null, path: string): ContentId | undef
   return joinContentIds(files.map((file) => file.content_id));
 }
 
+const MAX_IDENTIFIED_BYTES = 64 * 1024 * 1024;
+
+function noContentReason(files: FileDiff[] | null, path: string, failed: boolean): string {
+  if (failed) return 'The diff could not be loaded';
+  if (files === null || files.some((file) => file.path !== path)) return 'The diff has not loaded';
+  if (files.length === 0) return 'The file has no changes';
+  if (files.some((file) => file.new_bytes > MAX_IDENTIFIED_BYTES)) return 'A file over 64 MiB cannot be marked';
+  if (files.some((file) => file.large)) return 'The whole diff has to load first';
+  return 'The file could not be read';
+}
+
 // Head/base diffs fetch from the local git commands the existing review
 // surface uses, and live-refresh while the agent keeps editing.
 function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBranchProps<FileDiffContext>) {
@@ -383,7 +394,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const listFiles = list.files === null || (list.files.length === 0 && (list.loading || list.error))
     ? null
     : list.files;
-  const contentId = error || backgroundError ? undefined : shownContent(files, diff.filePath);
+  const failed = Boolean(error || backgroundError);
+  const contentId = failed ? undefined : shownContent(files, diff.filePath);
   const review = useLocalChangesetReview(
     baseNodeId, diff.rootPath, listFiles, list.error, { path: diff.filePath, id: contentId },
   );
@@ -448,6 +460,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
             onQueryChange={setQuery}
             review={review}
             contentId={contentId}
+            noContentReason={noContentReason(files, diff.filePath, failed)}
           >
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">

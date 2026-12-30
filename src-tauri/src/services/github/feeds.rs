@@ -663,13 +663,7 @@ fn pr_file_content_id(file: &super::prs::PrFile) -> Option<String> {
         hash.update(part);
         hash.update([0]);
     }
-    let digest = hash.finalize();
-    Some(
-        digest[..16]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-    )
+    Some(crate::diff::short_digest(hash))
 }
 
 /// Sync core for [`get_pr_files`](crate::commands::pr::get_pr_files) — see [`get_repo_issues_blocking`](crate::services::github::feeds::get_repo_issues_blocking).

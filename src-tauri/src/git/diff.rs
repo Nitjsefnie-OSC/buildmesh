@@ -124,18 +124,18 @@ pub(crate) fn build_diff<'r>(
     renames: RenameDetection,
 ) -> Result<(Diff<'r>, Option<Tree<'r>>), GitQueryError> {
     let base_tree = baseline_tree(repo, baseline);
-    let diff = diff_from_tree(repo, base_tree.as_ref(), only, renames)?;
+    let diff = diff_from_tree(repo, base_tree.as_ref(), only.as_slice(), renames)?;
     Ok((diff, base_tree))
 }
 
 fn diff_from_tree<'r>(
     repo: &'r Repository,
     base_tree: Option<&Tree<'r>>,
-    only: Option<&str>,
+    only: &[&str],
     renames: RenameDetection,
 ) -> Result<Diff<'r>, GitQueryError> {
     let mut opts = super::status_stats::diff_options();
-    if let Some(path) = only {
+    for path in only {
         opts.pathspec(path)
             .map_err(GitQueryError::Read)?
             .disable_pathspec_match(true);
@@ -227,32 +227,20 @@ pub fn diff_plan(
     Ok(DiffPlan { root, entries })
 }
 
-pub fn diff_plans_for_paths(
+pub fn diff_plan_for_paths(
     host_path: &str,
     baseline: &Baseline,
     paths: &[&str],
-) -> Result<Vec<DiffPlan>, GitQueryError> {
+) -> Result<DiffPlan, GitQueryError> {
     let repo = super::primitives::open_at(host_path)?;
     let root = repo
         .workdir()
         .ok_or(GitQueryError::NoWorkingDirectory)?
         .to_path_buf();
     let base_tree = baseline_tree(&repo, baseline);
-    paths
-        .iter()
-        .map(|path| {
-            let diff = diff_from_tree(
-                &repo,
-                base_tree.as_ref(),
-                Some(path),
-                RenameDetection::Collapse,
-            )?;
-            Ok(DiffPlan {
-                root: root.clone(),
-                entries: plan_entries(&repo, &diff, base_tree.as_ref()),
-            })
-        })
-        .collect()
+    let diff = diff_from_tree(&repo, base_tree.as_ref(), paths, RenameDetection::Separate)?;
+    let entries = plan_entries(&repo, &diff, None);
+    Ok(DiffPlan { root, entries })
 }
 
 fn plan_entries(

@@ -2533,7 +2533,7 @@ fn a_submodule_marked_as_binary_is_binary_in_the_list_and_in_the_card() {
 fn content_id(root: &std::path::Path, path: &str) -> Option<String> {
     let root = root.to_str().unwrap();
     let baseline = crate::git::state::Baseline::BaseRef("base".to_string());
-    let listed = content_ids(root, &baseline, &[path.to_string()])
+    let listed = content_ids(root, &baseline, &[path.to_string()], None)
         .unwrap()
         .remove(path);
     let shown: Option<Vec<String>> =
@@ -2578,6 +2578,7 @@ fn a_change_of_a_file_or_of_its_base_changes_the_content_id() {
 
     std::fs::rename(tmp.join("base.txt"), tmp.join("renamed.txt")).unwrap();
     see("the old path of a rename", "base.txt");
+    see("the new path of a rename", "renamed.txt");
     std::fs::write(tmp.join("base.txt"), "").unwrap();
     see("an empty file after a deletion", "base.txt");
 
@@ -2598,6 +2599,57 @@ fn a_change_of_a_file_or_of_its_base_changes_the_content_id() {
     see("a submodule", "module");
     move_submodule(&repo, "module");
     see("a submodule at another commit", "module");
+}
+
+#[test]
+fn many_files_get_the_ids_that_each_of_them_gets_alone() {
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+    std::fs::rename(tmp.join("base.txt"), tmp.join("moved.txt")).unwrap();
+    std::fs::create_dir(tmp.join("moved")).unwrap();
+    std::fs::write(tmp.join("moved/inner.txt"), "inner\n").unwrap();
+    std::fs::write(tmp.join("not asked for.txt"), "other\n").unwrap();
+    let paths = ["base.txt", "moved.txt", "moved/inner.txt", "unknown.txt"].map(String::from);
+
+    let baseline = crate::git::state::Baseline::BaseRef("base".to_string());
+    let root = tmp.to_str().unwrap();
+    let together = content_ids(root, &baseline, &paths, None).unwrap();
+    assert_eq!(
+        together.keys().collect::<Vec<_>>(),
+        ["base.txt", "moved.txt", "moved/inner.txt"]
+    );
+    for path in &paths {
+        assert_eq!(together.get(path), content_id(&tmp, path).as_ref());
+    }
+}
+
+#[test]
+fn a_file_over_the_limit_has_no_content_id_in_either_view() {
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+    let file = std::fs::File::create(tmp.join("huge.bin")).unwrap();
+    std::io::Write::write_all(&mut &file, "x".repeat(10_000).as_bytes()).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(content_id(&tmp, "huge.bin"), None);
+}
+
+#[test]
+fn a_cancelled_check_of_content_ids_stops() {
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+    std::fs::write(tmp.join("base.txt"), "edited\n").unwrap();
+    let baseline = crate::git::state::Baseline::BaseRef("base".to_string());
+    let token = Arc::new(AtomicBool::new(false));
+    let flipped = Arc::clone(&token);
+    set_cancel_poll_probe(Some(std::rc::Rc::new(move |poll| {
+        if poll == 1 {
+            flipped.store(true, Ordering::SeqCst);
+        }
+    })));
+    let paths = ["base.txt".to_string()];
+    let checked = content_ids(tmp.to_str().unwrap(), &baseline, &paths, Some(&token));
+    set_cancel_poll_probe(None);
+    assert_eq!(checked.unwrap_err().to_string(), DIFF_CANCELLED);
 }
 
 #[cfg(unix)]

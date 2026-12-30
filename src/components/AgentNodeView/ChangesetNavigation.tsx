@@ -21,6 +21,7 @@ export interface ChangesetNavigationProps {
   onQueryChange: (query: string) => void;
   review: ChangesetReview;
   contentId: ContentId | undefined;
+  noContentReason: string;
   children: ReactNode;
 }
 
@@ -35,6 +36,7 @@ export function ChangesetNavigation({
   onQueryChange,
   review,
   contentId,
+  noContentReason,
   children,
 }: ChangesetNavigationProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -89,7 +91,12 @@ export function ChangesetNavigation({
               </>
             )}
           </span>
-          <MarkReviewedButton review={review} path={currentPath} contentId={contentId} />
+          <MarkReviewedButton
+            review={review}
+            path={currentPath}
+            contentId={contentId}
+            noContentReason={noContentReason}
+          />
           <span role="status" data-testid="review-status" className="text-micro text-text-secondary">
             {review.statusOf(currentPath) === 'changed' && 'Changed since review'}
             {review.statusOf(currentPath) === 'changed' && review.started && ' · '}
@@ -118,14 +125,15 @@ function MarkReviewedButton({
   review,
   path,
   contentId,
+  noContentReason,
 }: {
   review: ChangesetReview;
   path: string;
   contentId: ContentId | undefined;
+  noContentReason: string;
 }) {
   const reviewed = review.statusOf(path) === 'reviewed';
   const available = reviewed || Boolean(contentId);
-  const reason = contentId === undefined ? 'The diff has not loaded' : 'The whole diff has to load first';
   return (
     <button
       type="button"
@@ -133,7 +141,7 @@ function MarkReviewedButton({
       aria-label="Mark reviewed"
       aria-pressed={reviewed}
       aria-disabled={!available}
-      title={available ? 'Only you see this mark. It ends when the file changes.' : reason}
+      title={available ? 'Only you see this mark. It ends when the file changes.' : noContentReason}
       onClick={() => {
         if (reviewed) review.mark(path, null);
         else if (contentId) review.mark(path, contentId);

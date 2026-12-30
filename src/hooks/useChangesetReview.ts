@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { changesetPathCount, type ChangesetFile } from '../lib/changesetNavigation';
 import { localChangeset, reviewStatus, type ContentId, type ReviewStatus } from '../lib/reviewMarks';
 import { diffContentIds } from '../lib/tauri/git';
-import { useReviewMarksStore } from '../stores/reviewMarksStore';
+import { useReviewMarksStore, watchContent } from '../stores/reviewMarksStore';
 
 export interface OpenContent {
   path: string;
@@ -65,10 +65,13 @@ export function useLocalChangesetReview(
   const contentIds = useReviewMarksStore((state) => state.contentIds.get(changeset));
   const checkContent = useReviewMarksStore((state) => state.checkContent);
 
+  useEffect(() => watchContent(changeset), [changeset]);
+
   useEffect(() => {
     const paths = [...new Set((files ?? []).map((file) => file.path))].filter((path) => marks?.has(path));
-    if (paths.length === 0) return;
-    void checkContent(changeset, paths, (marked) => diffContentIds(nodeId, rootPath, marked));
+    const listing = listError ?? files;
+    if (listing === null || paths.length === 0) return;
+    void checkContent(changeset, listing, paths, (marked) => diffContentIds(nodeId, rootPath, marked));
   }, [changeset, checkContent, files, listError, marks, nodeId, rootPath]);
 
   return useChangesetReview(changeset, files, contentIds, open);
