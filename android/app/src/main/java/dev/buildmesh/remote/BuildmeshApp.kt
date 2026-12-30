@@ -581,7 +581,7 @@ fun Dashboard(state: RemoteState, meshId: Long, selectMesh: (Long) -> Unit, open
 @Composable
 private fun CloseAgentDialog(state: RemoteState, id: Long?, dismiss: () -> Unit, close: (Long) -> Unit) {
     val closing = state.nodes.firstOrNull { it.number("id") == id && it.text("status") != "archived" } ?: return
-    AlertDialog(
+    MeshAlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Close ${closing.text("name")}?") },
         text = { Text("Stop this agent and remove it from Work? Its worktree and files will be kept.") },
@@ -877,7 +877,7 @@ fun <T> Selector(label: String, choices: List<Pair<T, String>>, value: T, onChan
             Text("$label: ${choices.firstOrNull { it.first == value }?.second ?: "Choose"}", modifier = Modifier.weight(1f))
             Icon(Icons.Default.ExpandMore, null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        MeshDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.forEach { (id, name) -> DropdownMenuItem(enabled = enabled, text = { Text(name) },
                 trailingIcon = if (id == value) ({ Icon(Icons.Default.Check, null) }) else null,
                 modifier = Modifier.semantics { selected = id == value },
@@ -978,6 +978,6 @@ fun ConnectionScreen(origin: String, vm: BuildmeshViewModel, onForgot: () -> Uni
             )
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this desktop?") }, text = { Text("You'll need a fresh invitation to connect again. Revoke this device on the desktop to remove its authorization there too.") },
+    if (confirm) MeshAlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this desktop?") }, text = { Text("You'll need a fresh invitation to connect again. Revoke this device on the desktop to remove its authorization there too.") },
         confirmButton = { MeshTextButton(onClick = { vm.forget(); onForgot() }) { Text("Forget", color = MeshColors.redStrong) } }, dismissButton = { MeshTextButton(quiet = true, onClick = { confirm = false }) { Text("Cancel") } })
 }

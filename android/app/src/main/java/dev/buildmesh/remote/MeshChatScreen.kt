@@ -1148,8 +1148,8 @@ private fun RosterSheet(
     onDismiss: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MeshColors.surface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+    MeshBottomSheet(onDismissRequest = onDismiss, containerColor = MeshColors.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
             Text("Team", style = MaterialTheme.typography.labelSmall, color = MeshColors.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
             RosterRow(
                 selected = view == ChatView.Companion,
@@ -1200,7 +1200,7 @@ private fun RosterSheet(
 }
 
 @Composable
-private fun RosterRow(
+internal fun RosterRow(
     selected: Boolean,
     glyph: @Composable () -> Unit,
     name: String,
@@ -1221,10 +1221,10 @@ private fun RosterRow(
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { glyph() }
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = MaterialTheme.typography.labelLarge, color = MeshColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(name, style = MaterialTheme.typography.labelLarge, color = MeshColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (age != null) Text(age, style = MaterialTheme.typography.labelSmall, color = MeshColors.muted)
             }
-            Text(line, style = MaterialTheme.typography.bodySmall, color = if (waiting) MeshColors.amberStrong else MeshColors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = if (waiting) MeshColors.amberStrong else MeshColors.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (onOpen != null) {
             MeshTextButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {

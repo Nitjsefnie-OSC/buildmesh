@@ -37,7 +37,7 @@ fun TerminalMenu(tools: TerminalTools) {
     val apply = LocalDisplaySettingsController.current
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "Terminal options") }
-        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = MeshColors.overlay) {
+        MeshDropdownMenu(open, onDismissRequest = { open = false }, containerColor = MeshColors.overlay) {
             DropdownMenuItem(text = { Text("Copy text…") }, enabled = tools.readText != null, onClick = {
                 open = false
                 tools.readText?.invoke { copying = TerminalRead(it) }
@@ -63,7 +63,7 @@ private fun TerminalCopySheet(text: String?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scroll = rememberScrollState()
     LaunchedEffect(scroll) { scroll.scrollTo(snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MeshBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Copy text", style = MaterialTheme.typography.titleMedium)

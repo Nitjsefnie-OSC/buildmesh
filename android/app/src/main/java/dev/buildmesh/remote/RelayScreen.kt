@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -186,7 +185,7 @@ private fun RelayFilters(state: RelayState, meshFilter: Long?, places: RelayPlac
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Default.Tune, "Relay view options", tint = if (state.view.fullMessages || meshFilter != null) MeshColors.text else MeshColors.secondary)
             }
-            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MeshColors.overlay) {
+            MeshDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }, containerColor = MeshColors.overlay) {
                 ViewOption("Full messages", state.view.fullMessages) { relay.setFullMessages(!state.view.fullMessages); menuOpen = false }
                 HorizontalDivider(color = MeshColors.borderSubtle)
                 ViewOption("All Meshes", meshFilter == null) { relay.filterMesh(null); menuOpen = false }
