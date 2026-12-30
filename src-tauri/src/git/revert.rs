@@ -307,7 +307,7 @@ fn write_content(path: &Path, content: &PathContent) -> std::io::Result<()> {
     }
     let mut file = builder.tempfile_in(folder)?;
     file.write_all(&content.bytes)?;
-    set_permissions(file.as_file(), content.permissions)?;
+    set_permissions(file.as_file(), content.permissions.filter(|_| false))?;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|e| e.error)?;
     Ok(())
