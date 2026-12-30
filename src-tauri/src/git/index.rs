@@ -55,7 +55,7 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     let mut index = repo.index().map_err(|e| e.to_string())?;
     if on_disk(&abs).is_some() {
         if kind_in_head(&repo, rel).is_none() {
-            if let Some(old_path) = renamed_from(&repo, rel)? {
+            if let Some(old_path) = renamed_from(&repo, &Baseline::WorkingTree, rel)? {
                 index.remove_path(&old_path).map_err(|e| {
                     format!("failed to stage deletion of {}: {}", old_path.display(), e)
                 })?;
@@ -79,14 +79,13 @@ pub fn stage_path(repo_path: &str, file_path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn renamed_from(repo: &git2::Repository, path: &Path) -> Result<Option<PathBuf>, String> {
-    let (diff, _) = build_diff(
-        repo,
-        &Baseline::WorkingTree,
-        None,
-        RenameDetection::Collapse,
-    )
-    .map_err(|e| e.to_string())?;
+pub(super) fn renamed_from(
+    repo: &git2::Repository,
+    baseline: &Baseline,
+    path: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let (diff, _) =
+        build_diff(repo, baseline, None, RenameDetection::Collapse).map_err(|e| e.to_string())?;
     let old_path = diff
         .deltas()
         .find(|delta| {
@@ -96,7 +95,7 @@ fn renamed_from(repo: &git2::Repository, path: &Path) -> Result<Option<PathBuf>,
     Ok(old_path)
 }
 
-fn in_the_way_of<'p>(root: &Path, path: &'p Path) -> Option<&'p Path> {
+pub(super) fn in_the_way_of<'p>(root: &Path, path: &'p Path) -> Option<&'p Path> {
     path.ancestors().find(|place| {
         on_disk(&root.join(place)).is_some_and(|found| *place == path || !found.is_dir())
     })
@@ -121,6 +120,22 @@ fn index_with_entries_from(
     Ok(index)
 }
 
+pub(super) fn check_out_path(
+    repo: &git2::Repository,
+    tree: &git2::Tree<'_>,
+    path: &Path,
+    opts: &mut git2::build::CheckoutBuilder<'_>,
+) -> Result<(), String> {
+    let no_common_prefix = "";
+    opts.disable_pathspec_match(true)
+        .update_index(false)
+        .path(path)
+        .and_then(|opts| opts.path(no_common_prefix))
+        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
+    repo.checkout_tree(tree.as_object(), Some(opts))
+        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))
+}
+
 fn check_out_from_head(
     repo: &git2::Repository,
     path: &Path,
@@ -130,14 +145,7 @@ fn check_out_from_head(
         .revparse_single("HEAD^{tree}")
         .and_then(|obj| obj.peel_to_tree())
         .map_err(|e| format!("failed to resolve HEAD tree: {}", e))?;
-    let no_common_prefix = "";
-    opts.disable_pathspec_match(true)
-        .update_index(false)
-        .path(path)
-        .and_then(|opts| opts.path(no_common_prefix))
-        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
-    repo.checkout_tree(tree.as_object(), Some(opts))
-        .map_err(|e| format!("failed to revert {}: {}", path.display(), e))?;
+    check_out_path(repo, &tree, path, opts)?;
     index_with_entries_from(repo, &tree, path)
         .map_err(|e| format!("failed to unstage {}: {}", path.display(), e))?
         .write()
@@ -218,7 +226,7 @@ pub fn revert_path(repo_path: &str, file_path: &str) -> Result<Option<String>, S
         check_out_from_head(&repo, rel, &mut opts)?;
         Ok(None)
     } else {
-        let old_path = renamed_from(&repo, rel)?;
+        let old_path = renamed_from(&repo, &Baseline::WorkingTree, rel)?;
         if let Some(old_path) = &old_path {
             restore_missing(&repo, root, old_path)?;
         }

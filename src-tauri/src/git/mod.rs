@@ -22,6 +22,7 @@ pub mod project;
 #[cfg(test)]
 mod project_path_tests;
 pub mod remote;
+pub mod revert;
 pub mod review;
 pub mod sha;
 pub mod state;

@@ -1282,7 +1282,7 @@ pub(crate) fn revert_file_blocking(
 /// `commands/diff.rs` has the same vulnerability shape but is followed
 /// by libgit2's own pathspec validation — these two Tauri commands have
 /// no such safety net, so they need their own strict gate.
-fn reject_traversal(file_path: &str) -> Result<(), String> {
+pub(crate) fn reject_traversal(file_path: &str) -> Result<(), String> {
     let p = Path::new(file_path);
 
     // Step 1 — structural check via `Path::components()`. Reject anything
