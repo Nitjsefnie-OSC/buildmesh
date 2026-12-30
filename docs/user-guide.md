@@ -291,6 +291,10 @@ after it. While a filter is set they move between the matching files only, and
 the position beside them says so. The open file stays open when you change or
 clear the filter.
 
+To find text in the open diff, press `Ctrl+F` (`⌘F` on macOS) or **Find**. Enter
+and Shift+Enter move between the matches, and Escape closes the search. It
+covers the open file only.
+
 Agent Changes and the phone's Changes view order a Node Change Set by review
 weight: source first, then tests, then generated files, lockfiles and
 snapshots collapsed with the reason shown. The header separates files and

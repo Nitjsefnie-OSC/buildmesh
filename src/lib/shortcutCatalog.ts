@@ -94,6 +94,13 @@ const CONTEXT_SHORTCUT_ENTRIES: ReadonlyArray<ShortcutEntry> = [
     winKey: 'Esc',
     macKey: 'Esc',
   },
+  {
+    action: 'diff-find',
+    group: 'grid',
+    description: 'Find in the open diff',
+    winKey: 'Ctrl+F',
+    macKey: '⌘+F',
+  },
 
   // --- Terminal (window-level or xterm-only) ------------------------------
   // The zoom keys are window-level (Terminal.tsx keydown listener).

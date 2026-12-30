@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiffHunk, DiffLine, FileDiff } from '../../lib/tauri';
 import { changedFileKey, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { splitPath, alignHunkRows, formatDiffBytes, type SplitRow } from './diffFormat';
+import { lineIndexes } from './diffFind';
+import { canHighlight, useDiffFind, useHunkFind, type DiffFindView } from './useDiffFind';
 
 /** Where the Unified/Split preference is saved (issue #1374). */
 export const DIFF_VIEW_STORAGE_KEY = 'buildmesh.diff-view';
@@ -133,8 +135,9 @@ export const DIFF_ROW_WINDOW = 200;
 
 export const DIFF_HUNK_WINDOW = 20;
 
-function useWindowedReveal(total: number, windowSize: number) {
+function useWindowedReveal(total: number, windowSize: number, atLeast = 0) {
   const [visible, setVisible] = useState(() => Math.min(windowSize, total));
+  if (atLeast > visible) setVisible(atLeast);
   const effective = Math.min(total, Math.max(visible, Math.min(windowSize, total)));
   const reveal = useCallback(() => {
     setVisible((v) =>
@@ -200,12 +203,24 @@ function markerColor(type: DiffLine['line_type']): string {
   return 'text-text-muted';
 }
 
+const MATCH_OUTLINE = 'ring-1 ring-inset ring-accent-cyan';
+
 /** One row of a diff: line-number gutters, +/- marker, content (optionally
  *  pre-highlighted HTML). Exported so `PrDiffView` renders PR raw patches
  *  through the same body and inherits the canonical gutter + bg opacity. */
-export function DiffLineRow({ line, html }: { line: DiffLine; html?: string }) {
+export const DiffLineRow = memo(function DiffLineRow({
+  line,
+  html,
+  index,
+  outlined = false,
+}: {
+  line: DiffLine;
+  html?: string;
+  index?: number;
+  outlined?: boolean;
+}) {
   return (
-    <div className={`flex ${lineBg(line.line_type)}`}>
+    <div className={`flex ${lineBg(line.line_type)} ${outlined ? MATCH_OUTLINE : ''}`}>
       <span className={`${DIFF_GUTTER_WIDTH} px-1 text-right text-text-muted select-none flex-shrink-0`}>
         {line.old_num ?? ''}
       </span>
@@ -221,29 +236,46 @@ export function DiffLineRow({ line, html }: { line: DiffLine; html?: string }) {
         // Highlighted HTML is generated server-side by syntect (trusted, not
         // user-controlled markup), one span run per line.
         <span
+          data-diff-line={index}
           className="whitespace-pre flex-1 min-w-0 overflow-x-auto"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <span className="whitespace-pre flex-1 min-w-0 overflow-x-auto">{line.content}</span>
+        <span data-diff-line={index} className="whitespace-pre flex-1 min-w-0 overflow-x-auto">{line.content}</span>
       )}
     </div>
   );
+});
+
+interface HunkBlockProps {
+  hunk: DiffHunk;
+  last: boolean;
+  find?: DiffFindView | null;
+  findKey?: string;
+}
+
+function currentLineIn(find: DiffFindView | null | undefined, findKey: string): number {
+  const current = find?.current;
+  return current && `${current.section}:${current.hunk}` === findKey ? current.line : -1;
 }
 
 /** A hunk: `@@ … @@` header + the lines it covers. Exported so `PrDiffView`
  *  can package a section of its raw patch text into a `HunkBlock` and render
  *  it through the same body — `PrPatch` builds `DiffLine[]` per `@@` group
  *  and threads them through here. */
-export function HunkBlock({ hunk, last }: { hunk: DiffHunk; last: boolean }) {
-  const rows = useWindowedReveal(hunk.lines.length, DIFF_ROW_WINDOW);
+export function HunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProps) {
+  const currentLine = currentLineIn(find, findKey);
+  const rows = useWindowedReveal(hunk.lines.length, DIFF_ROW_WINDOW, currentLine + 1);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useHunkFind(rowsRef, hunk, rows.visible, find, findKey);
+  const outlinedLine = canHighlight() ? -1 : currentLine;
   return (
-    <div className={last ? '' : 'border-b border-border-subtle'}>
+    <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
       <div className="px-2 py-0.5 bg-bg-overlay/60 text-text-muted select-none">
         @@ -{hunk.old_start},{hunk.old_lines} +{hunk.new_start},{hunk.new_lines} @@
       </div>
       {hunk.lines.slice(0, rows.visible).map((line, i) => (
-        <DiffLineRow key={i} line={line} html={hunk.lines_highlighted?.[i]} />
+        <DiffLineRow key={i} index={i} line={line} html={hunk.lines_highlighted?.[i]} outlined={i === outlinedLine} />
       ))}
       <RevealControl
         hasMore={rows.hasMore}
@@ -260,10 +292,12 @@ export function HunkBlock({ hunk, last }: { hunk: DiffHunk; last: boolean }) {
 function SplitCell({
   line,
   html,
+  index,
   side,
 }: {
   line: DiffLine | null;
   html?: string;
+  index?: number;
   side: 'old' | 'new';
 }) {
   const type = line?.line_type;
@@ -287,40 +321,66 @@ function SplitCell({
         // Highlighted HTML is generated server-side by syntect (trusted,
         // not user-controlled markup), one span run per line.
         <span
+          data-diff-line={index}
           className="whitespace-pre flex-1 min-w-0 overflow-x-auto"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <span className="whitespace-pre flex-1 min-w-0 overflow-x-auto">{line?.content ?? ''}</span>
+        <span data-diff-line={index} className="whitespace-pre flex-1 min-w-0 overflow-x-auto">{line?.content ?? ''}</span>
       )}
     </div>
   );
 }
 
 /** One row of a side-by-side diff: left (old) cell + right (new) cell. */
-function SplitRowView({ row }: { row: SplitRow }) {
+const SplitRowView = memo(function SplitRowView({
+  row,
+  oldIndex,
+  newIndex,
+  outlined,
+}: {
+  row: SplitRow;
+  oldIndex?: number;
+  newIndex?: number;
+  outlined: boolean;
+}) {
   return (
-    <div className="flex">
-      <SplitCell line={row.old} html={row.oldHtml} side="old" />
+    <div className={`flex ${outlined ? MATCH_OUTLINE : ''}`}>
+      <SplitCell line={row.old} html={row.oldHtml} index={oldIndex} side="old" />
       <div className="w-px bg-border-subtle flex-shrink-0" />
-      <SplitCell line={row.new} html={row.newHtml} side="new" />
+      <SplitCell line={row.new} html={row.newHtml} index={newIndex} side="new" />
     </div>
   );
-}
+});
 
 /** A hunk rendered side-by-side: `@@ … @@` header + aligned rows. Rows are
  *  paired by `alignHunkRows` (issue #1374) — a remove+add run shares one
  *  row, so left and right panes stay in sync without line desynchronization. */
-export function SplitHunkBlock({ hunk, last }: { hunk: DiffHunk; last: boolean }) {
-  const aligned = useMemo(() => alignHunkRows(hunk), [hunk]);
-  const rows = useWindowedReveal(aligned.length, DIFF_ROW_WINDOW);
+export function SplitHunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProps) {
+  const aligned = useMemo(() => {
+    const indexes = lineIndexes(hunk);
+    const indexOf = (line: DiffLine | null) => (line === null ? undefined : indexes.get(line));
+    return alignHunkRows(hunk).map((row) => ({
+      row,
+      oldIndex: indexOf(row.old),
+      newIndex: indexOf(row.new),
+    }));
+  }, [hunk]);
+  const currentLine = currentLineIn(find, findKey);
+  const currentRow = aligned.findIndex(
+    ({ oldIndex, newIndex }) => oldIndex === currentLine || newIndex === currentLine,
+  );
+  const rows = useWindowedReveal(aligned.length, DIFF_ROW_WINDOW, currentRow + 1);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  useHunkFind(rowsRef, hunk, rows.visible, find, findKey);
+  const outlinedRow = canHighlight() ? -1 : currentRow;
   return (
-    <div className={last ? '' : 'border-b border-border-subtle'}>
+    <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
       <div className="px-2 py-0.5 bg-bg-overlay/60 text-text-muted select-none">
         @@ -{hunk.old_start},{hunk.old_lines} +{hunk.new_start},{hunk.new_lines} @@
       </div>
-      {aligned.slice(0, rows.visible).map((row, i) => (
-        <SplitRowView key={i} row={row} />
+      {aligned.slice(0, rows.visible).map((aligned, i) => (
+        <SplitRowView key={i} {...aligned} outlined={i === outlinedRow} />
       ))}
       <RevealControl
         hasMore={rows.hasMore}
@@ -394,8 +454,12 @@ export function FileDiffCard({
   onLoadLargeFile,
   mode,
   onModeChange,
+  find,
+  section = 0,
 }: {
   file: FileDiff;
+  find?: DiffFindView | null;
+  section?: number;
   defaultOpen?: boolean;
   onLoadLargeFile?: (path: string) => void | Promise<void>;
   /** When set, the header shows an "open in the center overlay" button that
@@ -413,7 +477,15 @@ export function FileDiffCard({
   onModeChange: (mode: DiffViewMode) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const hunkWindow = useWindowedReveal(file.hunks.length, DIFF_HUNK_WINDOW);
+  const current = find?.current?.section === section ? find.current : null;
+  const hunkWindow = useWindowedReveal(
+    file.hunks.length,
+    DIFF_HUNK_WINDOW,
+    current ? current.hunk + 1 : 0,
+  );
+  useLayoutEffect(() => {
+    if (current && find?.jumpPending()) setOpen(true);
+  }, [current, find]);
   // `mode` is fully controlled by the parent — no local state, no
   // localStorage write here. The inline toggle calls `onModeChange`,
   // which propagates to whatever store the parent uses
@@ -555,6 +627,8 @@ export function FileDiffCard({
                         key={i}
                         hunk={hunk}
                         last={i === file.hunks.length - 1}
+                        find={find}
+                        findKey={`${section}:${i}`}
                       />
                     ))
                 : file.hunks
@@ -564,6 +638,8 @@ export function FileDiffCard({
                         key={i}
                         hunk={hunk}
                         last={i === file.hunks.length - 1}
+                        find={find}
+                        findKey={`${section}:${i}`}
                       />
                     )))}
               <RevealControl
@@ -622,6 +698,14 @@ export function Diff({
   /** Called when any card's inline toggle flips the mode. */
   onModeChange: (mode: DiffViewMode) => void;
 }) {
+  const sections = useMemo(
+    () => files.map((file) => ({
+      path: file.path,
+      hunks: file.binary || file.large ? null : file.hunks,
+    })),
+    [files],
+  );
+  const find = useDiffFind(sections, mode === 'split');
   if (files.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-text-muted text-micro">
@@ -631,7 +715,7 @@ export function Diff({
   }
   return (
     <div>
-      {files.map((file) => (
+      {files.map((file, section) => (
         <FileDiffCard
           key={changedFileKey(file)}
           file={file}
@@ -639,6 +723,8 @@ export function Diff({
           onLoadLargeFile={onLoadLargeFile}
           mode={mode}
           onModeChange={onModeChange}
+          find={find}
+          section={section}
         />
       ))}
     </div>

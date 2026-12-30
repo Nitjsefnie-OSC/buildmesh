@@ -2,6 +2,7 @@ import { useAgentNodeStore } from '../stores/agentNodeStore';
 import { useNodeActivityStore } from '../stores/nodeActivityStore';
 import { useUIStore } from '../stores/uiStore';
 import { jumpToNextAwaitingNode } from './awaitingInputShortcuts';
+import { diffFindHasKeyboard } from './diffFindShortcut';
 import { isTextInputFocused } from './focusGuard';
 import {
   buildFocusGridSearchBinding,
@@ -10,6 +11,7 @@ import {
   triggerNewAgentShortcut,
 } from './gridShortcuts';
 import { traversalTargetId } from './gridTraversal';
+import { isMac } from './platform';
 import { createKeyRepeatThrottle } from './keyRepeatThrottle';
 import { focusNode } from './navigation';
 import { activityRootId, groupActivityNodes, indexAgentNodes } from './nodeActivities';
@@ -382,6 +384,7 @@ export const SHORTCUT_ACTIONS: readonly ShortcutActionSpec[] = [
     // `buildFocusGridSearchBinding` returns a whole binding object because it
     // predates the table (issue #998); the table only needs the accelerator.
     accelerator: mac => buildFocusGridSearchBinding(mac).key,
+    guards: { focus: () => !isMac && diffFindHasKeyboard() },
     run: () => { useUIStore.getState().focusScopedSearch(); },
     catalog: {
       group: 'grid',

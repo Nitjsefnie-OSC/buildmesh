@@ -1,0 +1,9 @@
+::highlight(diff-find) {
+  background-color: color-mix(in srgb, var(--color-accent-cyan) 35%, transparent);
+  color: var(--color-text-primary);
+}
+
+::highlight(diff-find-current) {
+  background-color: var(--color-accent-cyan);
+  color: var(--color-on-accent-cyan);
+}

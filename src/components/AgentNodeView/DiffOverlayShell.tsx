@@ -30,9 +30,11 @@
  * inherit it.
  */
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useUIStore, type DiffContext } from '../../stores/uiStore';
 import { useDiffViewMode, type DiffViewMode } from '../Diff/Diff';
+import { DiffFindBar, DiffFindButton, useDiffFindControls } from '../Diff/DiffFindBar';
+import { DiffFindContext } from '../Diff/useDiffFind';
 import { diffLensDiverged, useScope } from '../../hooks/useScope';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 
@@ -96,6 +98,10 @@ export function DiffOverlayShell({
   // dispatch to the right surface instead of closing both.
   useEscapeKey(() => onClose());
 
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const findable = diff.view !== 'pr-list';
+  const find = useDiffFindControls(overlayRef, findable);
+
   // `diffLensDiverged` owns the close rule, including the pull-request case
   // where the captured node is null (#421).
   const capturedNodeId = diff.nodeId;
@@ -109,6 +115,7 @@ export function DiffOverlayShell({
 
   return (
     <div
+      ref={overlayRef}
       role="dialog"
       aria-label={modeLabel.title}
       className="absolute inset-0 z-30 flex flex-col bg-bg-base animate-fade-in"
@@ -136,6 +143,7 @@ export function DiffOverlayShell({
         </button>
         <div className="flex flex-1 basis-80 items-baseline gap-2 min-w-0 overflow-hidden">{breadcrumb}</div>
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+        {findable && <DiffFindButton find={find} />}
         {/* Issue #1374 — Unified/Split toggle, right-aligned with the other
             toolbar controls. `data-testid` pins the persisted-preference
             test; the label mirrors GitHub's own "Split / Unified" naming. */}
@@ -159,8 +167,11 @@ export function DiffOverlayShell({
         </span>
         </div>
       </div>
+      {find.open && <DiffFindBar find={find} />}
       <div className="flex-1 min-h-0 overflow-auto">
-        {typeof children === 'function' ? children(viewMode, setViewMode) : children}
+        <DiffFindContext.Provider value={find.request}>
+          {typeof children === 'function' ? children(viewMode, setViewMode) : children}
+        </DiffFindContext.Provider>
       </div>
     </div>
   );

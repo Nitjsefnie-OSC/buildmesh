@@ -8,6 +8,8 @@ import { useUIStore, type PrDiffContext } from '../../stores/uiStore';
 import { changedFileKey, fileDiffStatusMeta } from '../../lib/status';
 import { splitPath, parsePatchIntoHunks } from '../Diff/diffFormat';
 import { HunkBlock } from '../Diff/Diff';
+import { useDiffFind, type DiffFindView } from '../Diff/useDiffFind';
+import type { DiffFindSection } from '../Diff/diffFind';
 import { LoadingState } from '../shared/Spinner';
 import { PathFilter } from '../shared/PathFilter';
 import { changesetPathCount, filterChangesetFiles, type ChangesetFile } from '../../lib/changesetNavigation';
@@ -127,7 +129,6 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
   }
 
   // ----- File view -------------------------------------------------------
-  const patches = files.filter((f) => f.filename === diff.filePath);
   return (
     <ChangesetNavigation
       files={navigationFiles}
@@ -138,18 +139,40 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
       query={query}
       onQueryChange={setQuery}
     >
-      {patches.length === 0 ? (
-        <div className="h-full flex items-center justify-center text-text-muted text-micro px-3 text-center">
-          File {diff.filePath} not in this PR
-        </div>
-      ) : (
-        <div className="h-full flex flex-col">
-          {patches.map((file) => (
-            <PrPatch key={prFileKey(file)} file={file} />
-          ))}
-        </div>
-      )}
+      <PrFilePatches files={files} path={diff.filePath} />
     </ChangesetNavigation>
+  );
+}
+
+function PrFilePatches({ files, path }: { files: PrFileEntry[]; path: string }) {
+  const patches = useMemo(() => files.filter((file) => file.filename === path), [files, path]);
+  const sections = useMemo<DiffFindSection[]>(
+    () => patches.map(({ patch }) => ({
+      path,
+      hunks: patch === '' ? null : parsePatchIntoHunks(patch),
+    })),
+    [patches, path],
+  );
+  const find = useDiffFind(sections, false);
+  if (patches.length === 0) {
+    return (
+      <div className="h-full flex items-center justify-center text-text-muted text-micro px-3 text-center">
+        File {path} not in this PR
+      </div>
+    );
+  }
+  return (
+    <div className="h-full flex flex-col">
+      {patches.map((file, section) => (
+        <PrPatch
+          key={prFileKey(file)}
+          file={file}
+          hunks={sections[section].hunks}
+          section={section}
+          find={find}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -287,8 +310,18 @@ function explainMissingPatch(file: PrFileEntry): string {
  *  shared `<HunkBlock>` from `<Diff>`, so PR diffs pick up the canonical
  *  `w-10` gutters and `/15` accent-fill opacity the desktop review surface
  *  uses (the previous bespoke renderer used just a `w-4` marker column). */
-function PrPatch({ file }: { file: PrFileEntry }) {
-  if (file.patch === '') {
+function PrPatch({
+  file,
+  hunks,
+  section,
+  find,
+}: {
+  file: PrFileEntry;
+  hunks: DiffFindSection['hunks'];
+  section: number;
+  find: DiffFindView | null;
+}) {
+  if (hunks === null) {
     return (
       <div className="h-full flex items-center justify-center text-text-muted text-micro italic px-3 text-center wrap-anywhere">
         {explainMissingPatch(file)}
@@ -296,12 +329,16 @@ function PrPatch({ file }: { file: PrFileEntry }) {
     );
   }
 
-  const hunks = parsePatchIntoHunks(file.patch);
-
   return (
     <div className="font-mono text-micro leading-5">
       {hunks.map((hunk, i) => (
-        <HunkBlock key={i} hunk={hunk} last={i === hunks.length - 1} />
+        <HunkBlock
+          key={i}
+          hunk={hunk}
+          last={i === hunks.length - 1}
+          find={find}
+          findKey={`${section}:${i}`}
+        />
       ))}
     </div>
   );
