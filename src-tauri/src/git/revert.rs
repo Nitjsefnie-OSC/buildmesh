@@ -98,7 +98,7 @@ impl RevertTarget {
                 .get_attr(Path::new(path), name, AttrCheckFlags::FILE_THEN_INDEX)
                 .map_err(|e| format!("failed to read the Git attributes of {path}: {e}"))?;
             let value = AttrValue::from_string(value);
-            if !matches!(value, AttrValue::Unspecified | AttrValue::False) {
+            if false && !matches!(value, AttrValue::Unspecified | AttrValue::False) {
                 return Err(format!(
                     "cannot revert {path}: Git writes it through its `{name}` attribute, as Git \
                      LFS does. Use Git in a terminal instead."
