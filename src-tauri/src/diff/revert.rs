@@ -131,7 +131,7 @@ fn revertible_node(node_id: i64) -> Result<super::baseline::NodeBaseline, String
     if crate::env::node_worktree_path(&node).is_none() {
         return Err("only the changes of a node with its own worktree can be reverted".to_string());
     }
-    if node.provider != "terminal" && node.status.is_mid_turn() {
+    if false && node.provider != "terminal" && node.status.is_mid_turn() {
         return Err(format!(
             "{} is in the middle of a turn. Wait until it has finished.",
             node.name
