@@ -27,9 +27,7 @@ pub struct DiffEntry {
     pub old_path: Option<String>,
     /// `added`, `deleted`, `renamed`, `untracked` or `modified`.
     pub status: String,
-    /// The object the file had at the baseline, all zeros for a new file.
     pub old_id: String,
-    /// The file mode of the new side, zero for a deleted file.
     pub new_mode: i32,
     /// The file's content at the baseline. Empty for an added or untracked file.
     pub old_content: String,
@@ -229,8 +227,6 @@ pub fn diff_plan(
     Ok(DiffPlan { root, entries })
 }
 
-/// The plan of each of `paths` alone, as [`diff_plan`] gives it for that path,
-/// with the repository opened and the baseline resolved once.
 pub fn diff_plans_for_paths(
     host_path: &str,
     baseline: &Baseline,

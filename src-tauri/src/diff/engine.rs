@@ -322,13 +322,8 @@ impl NewSide {
     }
 }
 
-/// Past this size a file has no content identity: reading it for every refresh
-/// of a review costs more than the mark is worth.
 const MAX_IDENTIFIED_BYTES: usize = 64 * 1024 * 1024;
 
-/// What a person sees when they review a file: the object it had at the
-/// baseline, its old name, its mode and its new bytes. The change kind is left
-/// out, because staging an untracked file changes it and nothing else.
 struct ContentIdentity(sha2::Sha256);
 
 impl ContentIdentity {
@@ -346,8 +341,6 @@ impl ContentIdentity {
         Self(hash)
     }
 
-    /// The identity with `raw`, the bytes that were read from `new_side`.
-    /// `None` when the new side is there and could not be read.
     fn with(mut self, new_side: &NewSide, raw: Option<&[u8]>) -> Option<String> {
         use sha2::Digest;
         match (new_side, raw) {
@@ -375,9 +368,6 @@ impl ContentIdentity {
     }
 }
 
-/// The content identity of each of `paths` that differs from the baseline, as
-/// [`FileDiff::content_id`] gives it with the diff of that path. A path that
-/// has no identity, or no change any more, is left out.
 pub fn content_ids(
     repo_path: &str,
     baseline: &Baseline,

@@ -125,6 +125,9 @@ export const diffNodeCountsAgainstBase = (
 
 export type { DiffCounts };
 
+export const diffContentIds = (nodeId: number | null, sessionPath: string, filePaths: string[]) =>
+  _invoke<Record<string, string>>('diff_content_ids', { nodeId, sessionPath, filePaths });
+
 /** Lightweight base-relative file list for an Agent Node. The command
  * returns paths, statuses, and line counts without building or highlighting
  * hunks; the centre diff overlay loads a single file only after the user

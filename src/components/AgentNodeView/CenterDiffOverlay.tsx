@@ -59,6 +59,8 @@ import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useToastStore } from '../../stores/toastStore';
 import { useAgentChangedFiles } from '../../hooks/useAgentChangedFiles';
 import { useChangedFiles } from '../../hooks/useChangedFiles';
+import { useLocalChangesetReview } from '../../hooks/useChangesetReview';
+import { joinContentIds, type ContentId } from '../../lib/reviewMarks';
 import { useGitPathInvalidation } from '../../hooks/useGitPathInvalidation';
 import { invalidateWorktreeChanges } from '../../hooks/invalidateWorktreeChanges';
 import { Diff } from '../Diff/Diff';
@@ -176,6 +178,11 @@ function CenterPrDiff({ diff, closeDiff, parentLabel, identity }: DiffBranchProp
       <PrDiffView diff={diff} />
     </DiffOverlayShell>
   );
+}
+
+function shownContent(files: FileDiff[] | null, path: string): ContentId | undefined {
+  if (files === null || files.some((file) => file.path !== path)) return undefined;
+  return joinContentIds(files.map((file) => file.content_id));
 }
 
 // Head/base diffs fetch from the local git commands the existing review
@@ -376,6 +383,10 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const listFiles = list.files === null || (list.files.length === 0 && (list.loading || list.error))
     ? null
     : list.files;
+  const contentId = error || backgroundError ? undefined : shownContent(files, diff.filePath);
+  const review = useLocalChangesetReview(
+    baseNodeId, diff.rootPath, listFiles, list.error, { path: diff.filePath, id: contentId },
+  );
 
   // Jump-to-file: update `activeDiffFile` in the UI store so the overlay
   // body re-fetches the new file's diff via the existing `fetchDiff`
@@ -435,6 +446,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
             onSelectFile={jumpToFile}
             query={query}
             onQueryChange={setQuery}
+            review={review}
+            contentId={contentId}
           >
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">

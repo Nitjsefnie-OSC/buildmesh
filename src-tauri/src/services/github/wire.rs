@@ -236,9 +236,6 @@ pub struct PrFileEntry {
     pub patch: String,
     /// Old path for renames; null for everything else.
     pub previous_filename: Option<String>,
-    /// Which content the entry shows, from the head blob, the names and the
-    /// patch: it differs when a push or a new base changes any of them. Null
-    /// when GitHub named no blob.
     #[serde(default)]
     pub content_id: Option<String>,
     /// `"added" | "modified" | "deleted" | "renamed" | …` — GitHub's

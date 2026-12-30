@@ -4,6 +4,9 @@ import { LoadingState } from '../shared/Spinner';
 import { ChangedFileList } from '../shared/ChangedFileList';
 import { PathFilter } from '../shared/PathFilter';
 import { splitPath } from '../Diff/diffFormat';
+import type { ChangesetReview } from '../../hooks/useChangesetReview';
+import type { ReviewStatus } from '../../lib/reviewMarks';
+import { ReviewMark, ReviewProgress, reviewWords } from '../shared/ReviewProgress';
 
 const ROW_HEIGHT = 26;
 
@@ -21,6 +24,7 @@ export interface DiffFileNavDrawerProps {
   onSelectFile: (path: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  review?: ChangesetReview;
 }
 
 export function DiffFileNavDrawer({
@@ -33,6 +37,7 @@ export function DiffFileNavDrawer({
   onSelectFile,
   query,
   onQueryChange,
+  review,
 }: DiffFileNavDrawerProps) {
   return (
     <aside
@@ -56,6 +61,7 @@ export function DiffFileNavDrawer({
             matching={changesetPathCount(visibleFiles)}
             total={changesetPathCount(files)}
           />
+          {review && <ReviewProgress review={review} partial={windowNote !== null} />}
         </div>
       )}
       {error && (
@@ -87,14 +93,14 @@ export function DiffFileNavDrawer({
           data-testid="diff-file-nav-empty"
           className="px-3 py-2 text-micro text-text-muted italic"
         >
-          {files.length === 0 ? 'No changes' : 'No files match this filter'}
+          {emptyText(files.length === 0, query, review?.remainingOnly ?? false)}
         </div>
       ) : (
         <ChangedFileList
           files={visibleFiles}
           estimatedRowHeight={ROW_HEIGHT}
           selectedPath={currentFilePath}
-          resetKey={query}
+          resetKey={`${query}|${review?.remainingOnly ?? false}`}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
           spacerTag="ul"
           rowTag="li"
@@ -102,6 +108,7 @@ export function DiffFileNavDrawer({
             <DrawerRow
               file={file}
               isCurrent={file.path === currentFilePath}
+              status={review?.statusOf(file.path) ?? null}
               onSelect={() => onSelectFile(file.path)}
             />
           )}
@@ -111,23 +118,31 @@ export function DiffFileNavDrawer({
   );
 }
 
+function emptyText(unchanged: boolean, query: string, remainingOnly: boolean): string {
+  if (unchanged) return 'No changes';
+  return remainingOnly && query.trim() === '' ? 'Every file is reviewed' : 'No files match this filter';
+}
+
 /** One file row in the drawer. The badge reuses the shared
  *  `fileDiffStatusMeta` so the M/A/D colour scheme matches the file
  *  cards in the diff body and the Probe's Project Files tree. */
 function DrawerRow({
   file,
   isCurrent,
+  status,
   onSelect,
 }: {
   file: ChangesetFile;
   isCurrent: boolean;
+  status: ReviewStatus | null;
   onSelect: () => void;
 }) {
   const meta = fileDiffStatusMeta(file.status);
   const kind = fileKindWord(file);
   const { dir, name } = splitPath(file.path);
   const moved = file.previous_path && file.previous_path !== file.path ? file.previous_path : null;
-  const counts = kind ?? `+${file.additions}, -${file.deletions}`;
+  const words = reviewWords(status);
+  const counts = `${kind ?? `+${file.additions}, -${file.deletions}`}${words ? `, ${words}` : ''}`;
   return (
     <button
       type="button"
@@ -166,6 +181,7 @@ function DrawerRow({
       {!kind && file.deletions > 0 && (
         <span className="text-accent-red flex-shrink-0">-{file.deletions}</span>
       )}
+      <ReviewMark status={status} />
     </button>
   );
 }

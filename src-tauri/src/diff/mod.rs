@@ -155,9 +155,6 @@ pub fn file_against_head(
     )
 }
 
-/// The content identity of each of `paths`, of a node against its base or, with
-/// no node, of a checkout against `HEAD`: what [`FileDiff::content_id`] says of
-/// the same diff, for the files whose diff is not open.
 pub fn content_ids(
     node_id: Option<i64>,
     repo_path: &str,

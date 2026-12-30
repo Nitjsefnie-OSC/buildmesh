@@ -95,10 +95,6 @@ pub async fn diff_node_file_against_base(
     .await
 }
 
-/// The content identity of each of `file_paths` that is still changed: of a
-/// node against its base, or of the checkout at `session_path` against HEAD.
-/// The review marks compare it with the content that was marked.
-// Offloaded via `run_blocking`: it reads every named file.
 #[command]
 pub async fn diff_content_ids(
     node_id: Option<i64>,

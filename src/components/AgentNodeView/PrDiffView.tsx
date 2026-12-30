@@ -13,6 +13,9 @@ import type { DiffFindSection } from '../Diff/diffFind';
 import { LoadingState } from '../shared/Spinner';
 import { PathFilter } from '../shared/PathFilter';
 import { changesetPathCount, filterChangesetFiles, type ChangesetFile } from '../../lib/changesetNavigation';
+import { useChangesetReview, type ChangesetReview } from '../../hooks/useChangesetReview';
+import { joinContentIds, prChangeset, type ContentId } from '../../lib/reviewMarks';
+import { ReviewMark, ReviewProgress } from '../shared/ReviewProgress';
 import { ChangesetNavigation } from './ChangesetNavigation';
 
 interface PrDiffViewProps {
@@ -43,6 +46,10 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const navigationFiles = useMemo(() => files?.map(toChangesetFile) ?? null, [files]);
+  const contentIds = useMemo(() => prContentIds(files ?? []), [files]);
+  const review = useChangesetReview(
+    prNumber === undefined ? null : prChangeset(diff.meshId, prNumber), navigationFiles, contentIds,
+  );
 
   // Monotonic token — identical pattern to CenterDiffOverlay.
   // A rapid `setActiveDiffFile` switch (e.g. list → file) must not let an
@@ -123,6 +130,8 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
           onSelectFile={openFile}
           query={query}
           onQueryChange={setQuery}
+          review={review}
+          partial={completeness !== null && !completeness.complete}
         />
       </div>
     );
@@ -138,6 +147,8 @@ export function PrDiffView({ diff }: PrDiffViewProps) {
       onSelectFile={openFile}
       query={query}
       onQueryChange={setQuery}
+      review={review}
+      contentId={contentIds.get(diff.filePath)}
     >
       <PrFilePatches files={files} path={diff.filePath} />
     </ChangesetNavigation>
@@ -176,6 +187,12 @@ function PrFilePatches({ files, path }: { files: PrFileEntry[]; path: string }) 
   );
 }
 
+function prContentIds(files: PrFileEntry[]): ReadonlyMap<string, ContentId> {
+  const ids = new Map<string, Array<string | null>>();
+  for (const { filename, content_id } of files) ids.set(filename, [...ids.get(filename) ?? [], content_id]);
+  return new Map([...ids].map(([path, entries]) => [path, joinContentIds(entries)]));
+}
+
 function toChangesetFile(file: PrFileEntry): ChangesetFile {
   return {
     path: file.filename,
@@ -205,15 +222,22 @@ function PrFileList({
   onSelectFile,
   query,
   onQueryChange,
+  review,
+  partial,
 }: {
   files: PrFileEntry[];
   prNumber: number;
   onSelectFile: (filename: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  review: ChangesetReview;
+  partial: boolean;
 }) {
   const entries = useMemo(() => files.map((file) => ({ ...toChangesetFile(file), entry: file })), [files]);
-  const visible = useMemo(() => filterChangesetFiles(entries, query), [entries, query]);
+  const visible = useMemo(
+    () => review.remaining(filterChangesetFiles(entries, query)),
+    [entries, query, review],
+  );
   const totals = files.reduce(
     (acc, f) => ({
       additions: acc.additions + f.additions,
@@ -246,11 +270,14 @@ function PrFileList({
         </span>
         <div className="w-full">
           <PathFilter query={query} onQueryChange={onQueryChange} matching={changesetPathCount(visible)} total={fileCount} />
+          <ReviewProgress review={review} partial={partial} />
         </div>
       </div>
 
       {visible.length === 0 && (
-        <p className="px-3 py-2 text-micro text-text-muted italic">No files match this filter</p>
+        <p className="px-3 py-2 text-micro text-text-muted italic">
+          {review.remainingOnly && query.trim() === '' ? 'Every file is reviewed' : 'No files match this filter'}
+        </p>
       )}
       <div>
         {visible.map(({ entry: file }) => {
@@ -285,6 +312,7 @@ function PrFileList({
                   -{file.deletions}
                 </span>
               )}
+              <ReviewMark status={review.statusOf(file.filename)} />
             </button>
           );
         })}
