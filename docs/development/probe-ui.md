@@ -904,8 +904,8 @@ not per-Mesh configurable, no model call and no repository content read — and
 the 1,000-file bound. Source files come first, then tests, then the mechanical
 groups (generated files, lockfiles and snapshots). Each wire `GitStatus` row
 carries its `review_group` and `review_reason`, so no surface re-derives the
-classification. Per-file review progress and filtering remain separate
-surfaces; triage groups whatever files the list received.
+classification. Review marks (issue #2800) and the path filter only choose which
+rows show; triage groups whatever files are left.
 
 The review-size header reports files and lines that need reading (source and
 tests) versus mechanical changes. Line totals are hidden when the data window
@@ -1057,6 +1057,34 @@ through the same caches as the Probe lists, or `get_pr_files`.
   filter first and closes the overlay when the field is empty.
 
 `tests/unit/changeset-navigation.test.tsx` pins this on an 80-file changeset.
+
+## Marking files reviewed (issue #2800)
+
+A mark is one path of one changeset and the content that was on screen when the
+file was marked. `src/lib/reviewMarks.ts` compares the two and keeps the marks in
+local storage, `reviewMarksStore` holds them with the last content seen, and
+`useChangesetReview` serves the diff overlay, its drawer, Agent Changes and the
+file list of a pull request.
+
+- **Content decides, not time or status.** `content_id` on `FileDiff` is a hash
+  of the baseline blob, the old path, the file mode and the new content, so an
+  edit, another base, a rename or a deletion ends a mark, and staging or
+  committing does not. `diff_content_ids` returns the same ids for the marked
+  files alone and builds no hunks. On a pull request the id is a hash of the head
+  blob, the status, the old path and the patch.
+- **What was not shown cannot be marked.** The button takes the id that came with
+  the diff on screen. It is unavailable while the diff loads, after an error, for
+  a large file until **Load full diff**, and for one over 64 MiB, which has no id.
+- **A mark that cannot be checked counts as remaining.** The row then says
+  nothing; it reads "changed since review" only when the content differs.
+- **The count and Remaining only appear with the first mark.** The count covers
+  the whole changeset, whatever the path filter hides, and says "loaded files"
+  when the list is partial. With **Remaining only** on, **Previous** and **Next**
+  move between the remaining files.
+- **Marks are private.** They reach neither Git, GitHub nor the agent. Above
+  10,000 marks the changeset that was marked longest ago is dropped first.
+
+`tests/unit/review-marks.test.tsx` pins this, and `engine_tests.rs` the ids.
 
 ## Finding text in the open diff (issue #2799)
 

@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use crate::diff::cancel::{cancel_poll_count, set_cancel_poll_probe, DIFF_CANCELLED};
 use crate::diff::engine::{
-    build_hunk, build_hunk_with, build_sides, compute_file_diff, count_file_changes,
-    diff_against_base, diff_against_base_impl, diff_counts_against_base, group_into_hunks,
-    HunkHighlight, CONTEXT_LINES, MAX_DIFF_COMBINED_BYTES, MAX_DIFF_COMBINED_LINES,
+    build_hunk, build_hunk_with, build_sides, compute_file_diff, content_ids, count_file_changes,
+    diff_against_base, diff_against_base_impl, diff_against_base_with_options,
+    diff_counts_against_base, group_into_hunks, HunkHighlight, CONTEXT_LINES,
+    MAX_DIFF_COMBINED_BYTES, MAX_DIFF_COMBINED_LINES,
 };
 use crate::diff::file_against_head;
 use crate::diff::work_metrics;
@@ -2527,4 +2528,119 @@ fn a_submodule_marked_as_binary_is_binary_in_the_list_and_in_the_card() {
         .collect();
     assert_eq!(listed, [("vendor", true)]);
     assert_cards_in_both_views(&tmp, &[("vendor", &["modified binary submodule"])]);
+}
+
+fn content_id(root: &std::path::Path, path: &str) -> Option<String> {
+    let root = root.to_str().unwrap();
+    let baseline = crate::git::state::Baseline::BaseRef("base".to_string());
+    let listed = content_ids(root, &baseline, &[path.to_string()])
+        .unwrap()
+        .remove(path);
+    let shown: Option<Vec<String>> =
+        diff_against_base_with_options(root, "base", Some(path), None, true)
+            .unwrap()
+            .files
+            .into_iter()
+            .map(|file| file.content_id)
+            .collect();
+    let shown = shown.filter(|ids| !ids.is_empty()).map(|ids| ids.join("+"));
+    assert_eq!(listed, shown, "{path}: the list and the open diff differ");
+    listed
+}
+
+fn move_base_to_head(repo: &git2::Repository) {
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("base", &head, true).unwrap();
+}
+
+#[test]
+fn a_change_of_a_file_or_of_its_base_changes_the_content_id() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    assert_eq!(content_id(&tmp, "base.txt"), None, "an unchanged file");
+
+    let mut seen = Vec::new();
+    let mut see = |what: &str, path: &str| {
+        let id = content_id(&tmp, path).unwrap_or_else(|| panic!("{what}: no content id"));
+        assert!(!seen.contains(&id), "{what}: the content id stayed");
+        seen.push(id);
+    };
+
+    std::fs::write(tmp.join("base.txt"), "one\nTWO\nthree\n").unwrap();
+    see("an edit", "base.txt");
+    std::fs::write(tmp.join("base.txt"), "one\nTwo\nthree\n").unwrap();
+    see("an edit of the same length", "base.txt");
+
+    commit_file(&repo, &tmp, "base.txt", "another base\n");
+    move_base_to_head(&repo);
+    std::fs::write(tmp.join("base.txt"), "one\nTwo\nthree\n").unwrap();
+    see("another base below the same file", "base.txt");
+
+    std::fs::rename(tmp.join("base.txt"), tmp.join("renamed.txt")).unwrap();
+    see("the old path of a rename", "base.txt");
+    std::fs::write(tmp.join("base.txt"), "").unwrap();
+    see("an empty file after a deletion", "base.txt");
+
+    std::fs::write(tmp.join("picture.png"), b"\x89PNG\0one").unwrap();
+    see("a binary file", "picture.png");
+    std::fs::write(tmp.join("picture.png"), b"\x89PNG\0two").unwrap();
+    see("an edit of a binary file", "picture.png");
+
+    let large = "x".repeat(MAX_DIFF_COMBINED_BYTES + 1);
+    std::fs::write(tmp.join("large.txt"), &large).unwrap();
+    see("a large file", "large.txt");
+    let withheld = diff_against_base(tmp.to_str().unwrap(), "base", Some("large.txt"), None);
+    assert_eq!(withheld.unwrap().files[0].content_id, None);
+    std::fs::write(tmp.join("large.txt"), large.replacen('x', "y", 1)).unwrap();
+    see("an edit of a large file", "large.txt");
+
+    create_submodule(&repo, "module");
+    see("a submodule", "module");
+    move_submodule(&repo, "module");
+    see("a submodule at another commit", "module");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_of_the_kind_of_a_file_changes_the_content_id() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let tmp = DiffFixture::new();
+    init_repo_with_base(&tmp);
+    let file = tmp.join("base.txt");
+    std::fs::write(&file, "target").unwrap();
+    let plain = content_id(&tmp, "base.txt").unwrap();
+
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let executable = content_id(&tmp, "base.txt").unwrap();
+    assert_ne!(executable, plain);
+
+    std::fs::remove_file(&file).unwrap();
+    symlink("target", &file).unwrap();
+    let link = content_id(&tmp, "base.txt").unwrap();
+    assert_ne!(link, plain);
+    assert_ne!(link, executable);
+}
+
+#[test]
+fn staging_and_committing_keep_the_content_id() {
+    let tmp = DiffFixture::new();
+    let repo = init_repo_with_base(&tmp);
+    commit_file(&repo, &tmp, "removed.txt", "gone\n");
+    move_base_to_head(&repo);
+    std::fs::write(tmp.join("base.txt"), "one\nTWO\nthree\n").unwrap();
+    std::fs::write(tmp.join("new.txt"), "new\n").unwrap();
+    std::fs::remove_file(tmp.join("removed.txt")).unwrap();
+    let ids = || ["base.txt", "new.txt", "removed.txt"].map(|path| content_id(&tmp, path));
+
+    let edited = ids();
+    assert!(edited.iter().all(Option::is_some), "{edited:?}");
+    let mut index = repo.index().unwrap();
+    index
+        .add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None)
+        .unwrap();
+    index.write().unwrap();
+    assert_eq!(ids(), edited, "staged");
+    commit_all(&repo, "agent work");
+    assert_eq!(ids(), edited, "committed");
 }

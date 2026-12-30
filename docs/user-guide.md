@@ -295,6 +295,13 @@ To find text in the open diff, press `Ctrl+F` (`⌘F` on macOS) or **Find**. Ent
 and Shift+Enter move between the matches, and Escape closes the search. It
 covers the open file only.
 
+To keep your place in a long review, select **Mark reviewed** above an open
+diff. Agent Changes, the files of a pull request and **Show files** then show
+how many files are reviewed, and **Remaining only** hides the reviewed ones.
+When a marked file changes, it asks for another review; staging or committing it
+does not. The marks stay on this computer: they approve nothing, and neither the
+agent nor GitHub sees them.
+
 Agent Changes and the phone's Changes view order a Node Change Set by review
 weight: source first, then tests, then generated files, lockfiles and
 snapshots collapsed with the reason shown. The header separates files and
