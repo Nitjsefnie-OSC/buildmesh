@@ -3399,6 +3399,79 @@ fn circuit_step_budget_fails_a_run_without_a_retry_gate() {
     assert_eq!(status_of(&run, "spawn"), StepStatus::Failed);
 }
 
+fn person_facts(run: &mut RunView, at_ms: i64, asked: &[bool]) {
+    use super::super::observation::{
+        CircuitObservation, HumanWaitKind, ObservationIdentity, ObservedWorkFact,
+    };
+    let identity = ObservationIdentity {
+        run_id: run.run_id,
+        step_id: "work".into(),
+        attempt: 1,
+        agent_node_id: 11,
+        session_incarnation: Some("100".into()),
+        session_id: Some("session".into()),
+        turn_id: Some("turn".into()),
+        report_revision: None,
+    };
+    let observations = asked
+        .iter()
+        .map(|asks| {
+            let wait_kind = HumanWaitKind::Question;
+            let request_id = "question".to_string();
+            CircuitObservation {
+                identity: identity.clone(),
+                source: "claude_native_hook".into(),
+                source_id: Some(format!("{at_ms}:{asks}")),
+                observed_at_ms: at_ms,
+                authoritative: true,
+                fact: if *asks {
+                    ObservedWorkFact::HumanWaitRequested {
+                        wait_kind,
+                        request_id,
+                    }
+                } else {
+                    ObservedWorkFact::HumanResponse {
+                        wait_kind,
+                        request_id,
+                    }
+                },
+            }
+        })
+        .collect();
+    let transition = advance(
+        run,
+        &CircuitEvent::ObservationBatch {
+            receipt_id: at_ms,
+            expected: identity,
+            observations,
+            stale: false,
+            input_guard: None,
+        },
+    );
+    assert!(
+        transition.observations.iter().all(|record| {
+            record.disposition == super::super::observation::ObservationDisposition::Accepted
+        }),
+        "{:?}",
+        transition.observations
+    );
+}
+
+#[test]
+fn circuit_step_budget_starts_again_after_a_wait_for_a_person_that_no_poll_saw() {
+    for receipts in [vec![vec![true], vec![false]], vec![vec![true, false]]] {
+        let mut run = budgeted_run(2);
+        budget_poll(&mut run, 0);
+        for (index, asked) in receipts.iter().enumerate() {
+            person_facts(&mut run, 1_000 + index as i64, asked);
+        }
+        assert_eq!(run.evidence_deadline_ms("work"), None);
+        assert!(budget_poll(&mut run, STEP_BUDGET_MS).effects.is_empty());
+        assert_eq!(status_of(&run, "work"), StepStatus::Running);
+        assert_eq!(run.evidence_deadline_ms("work"), Some(2 * STEP_BUDGET_MS));
+    }
+}
+
 #[test]
 fn circuit_step_budget_does_not_run_while_a_person_is_asked_or_the_run_is_paused() {
     let mut run = budgeted_run(2);
