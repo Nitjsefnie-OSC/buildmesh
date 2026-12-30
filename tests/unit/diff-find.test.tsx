@@ -132,7 +132,8 @@ describe('diffFindStatus', () => {
     expect(diffFindStatus('total', report(section(hunk([['add', 'x']]))))).toBe('No matches');
     expect(diffFindStatus('total', report([unloaded]))).toBe('Diff not loaded');
     expect(diffFindStatus('total', report([unloaded, ...section(MIXED)]))).toBe('1 of 6 in the loaded part');
-    expect(diffFindStatus('total', null)).toBe('Diff not loaded');
+    expect(diffFindStatus('total', null)).toBe('');
+    expect(diffFindStatus('total', report([]))).toBe('');
     expect(diffFindStatus('', report(section(MIXED)))).toBe('');
   });
 });
@@ -197,9 +198,9 @@ const PR_FILE: DiffContext = {
 let diffFiles: FileDiff[];
 let prFiles: unknown[];
 
-function prFile(patch: string) {
+function prFile(patch: string, filename = 'src/app.ts') {
   return {
-    filename: 'src/app.ts', previous_filename: null, status: 'modified',
+    filename, previous_filename: null, status: 'modified',
     additions: 1, deletions: 1, changes: 2, patch, blob_url: '', raw_url: '',
   };
 }
@@ -406,14 +407,74 @@ describe('find in the open diff', () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  it('searches the next file with the same words', async () => {
-    const { rerender } = render(<CenterDiffOverlay diff={FILE} />);
-    fireEvent.click(screen.getByTestId('diff-find-toggle'));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Find in this file' }), { target: { value: 'total' } });
+  it('starts a new query at the first match', async () => {
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    const input = await openFind();
+    fireEvent.change(input, { target: { value: 'total' } });
     await waitFor(() => expect(status()).toBe('1 of 6'));
-    diffFiles = [fileDiff([hunk([['add', 'one total']])], { path: 'src/next.ts' })];
-    rerender(<CenterDiffOverlay diff={{ ...FILE, filePath: 'src/next.ts' }} />);
-    await waitFor(() => expect(status()).toBe('1 of 1'));
+    for (let step = 0; step < 3; step++) fireEvent.keyDown(input, { key: 'Enter' });
+    expect(status()).toBe('4 of 6');
+    scrolled.mockClear();
+    fireEvent.change(input, { target: { value: 'o' } });
+    expect(status()).toBe('1 of 8');
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['a local diff', FILE], ['a pull request', PR_FILE]])(
+    'goes to the first match of every file it opens in %s',
+    async (_, first) => {
+      const scrolled = vi.fn();
+      HTMLElement.prototype.scrollIntoView = scrolled;
+      const patch = '@@ -1,1 +1,3 @@\n const total = 0;\n+one total\n+two total\n';
+      prFiles = [prFile(patch), prFile(patch, 'src/next.ts')];
+      vi.mocked(invoke).mockImplementation(((original) => (command: string, args?: unknown) => {
+        if (command !== 'diff_node_file_against_base') return original(command, args as never);
+        const path = (args as { filePath: string }).filePath;
+        const rows: Row[] = [['context', 'const total = 0;'], ['add', 'one total'], ['add', 'two total']];
+        return Promise.resolve({ files: [fileDiff([hunk(rows)], { path })] });
+      })(vi.mocked(invoke).getMockImplementation()!));
+      const { rerender } = render(<CenterDiffOverlay diff={first} />);
+      await screen.findByTestId('changeset-position');
+      fireEvent.click(screen.getByTestId('diff-find-toggle'));
+      const input = screen.getByRole('textbox', { name: 'Find in this file' });
+      fireEvent.change(input, { target: { value: 'total' } });
+      await waitFor(() => expect(status()).toBe('1 of 3'));
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(status()).toBe('2 of 3');
+      for (const filePath of ['src/next.ts', 'src/app.ts']) {
+        scrolled.mockClear();
+        rerender(<CenterDiffOverlay diff={{ ...first, filePath } as DiffContext} />);
+        await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+        expect(status()).toBe('1 of 3');
+        expect(scrolled.mock.contexts[0]).toHaveProperty('textContent', 'const total = 0;');
+      }
+    },
+  );
+
+  it('leaves loading and a failed load to the diff, and searches after a retry', async () => {
+    let fail: (error: Error) => void = () => {};
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation((command, args) => command === 'diff_node_file_against_base'
+      ? new Promise((_, reject) => { fail = reject; })
+      : original(command, args));
+    const input = await openFind();
+    fireEvent.change(input, { target: { value: 'total' } });
+    expect(screen.getByText('Loading diff…')).toBeTruthy();
+    expect(status()).toBe('');
+    await act(async () => fail(new Error('git is busy')));
+    expect(screen.getByText('git is busy')).toBeTruthy();
+    expect(status()).toBe('');
+    vi.mocked(invoke).mockImplementation(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(status()).toBe('1 of 6'));
+  });
+
+  it('does not count matches for a file that is not in the pull request', async () => {
+    const input = await openFind({ ...PR_FILE, filePath: 'src/gone.ts' });
+    fireEvent.change(input, { target: { value: 'total' } });
+    await screen.findByText('File src/gone.ts not in this PR');
+    expect(status()).toBe('');
   });
 
   it('has no find in the file list of a pull request', async () => {

@@ -100,7 +100,7 @@ export function DiffOverlayShell({
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const findable = diff.view !== 'pr-list';
-  const find = useDiffFindControls(overlayRef, findable);
+  const find = useDiffFindControls(overlayRef, findable, findable ? diff.filePath : null);
 
   // `diffLensDiverged` owns the close rule, including the pull-request case
   // where the captured node is null (#421).

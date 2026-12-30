@@ -83,11 +83,9 @@ export function currentMatchIndex(
 }
 
 export function diffFindStatus(query: string, report: DiffFindReport | null): string {
-  if (query === '') return '';
-  const unloaded = report?.sections.filter(({ hunks }) => hunks === null).length ?? 0;
-  if (report === null || (unloaded > 0 && unloaded === report.sections.length)) {
-    return 'Diff not loaded';
-  }
+  if (query === '' || report === null || report.sections.length === 0) return '';
+  const unloaded = report.sections.filter(({ hunks }) => hunks === null).length;
+  if (unloaded === report.sections.length) return 'Diff not loaded';
   const scope = unloaded > 0 ? ' in the loaded part' : '';
   return report.matches.length === 0
     ? `No matches${scope}`

@@ -30,6 +30,7 @@ export interface DiffFindControls {
 export function useDiffFindControls(
   overlayRef: RefObject<HTMLElement | null>,
   findable: boolean,
+  filePath: string | null,
 ): DiffFindControls {
   const [opened, setOpened] = useState(false);
   const [query, setQuery] = useState('');
@@ -41,6 +42,12 @@ export function useDiffFindControls(
   const inputRef = useRef<HTMLInputElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
   const open = opened && findable;
+
+  const [searchedPath, setSearchedPath] = useState(filePath);
+  if (searchedPath !== filePath) {
+    setSearchedPath(filePath);
+    setAnchor(null);
+  }
 
   const show = useCallback(() => {
     if (inputRef.current) {
@@ -68,6 +75,7 @@ export function useDiffFindControls(
 
   const search = useCallback((next: string) => {
     setQuery(next);
+    setAnchor(null);
     setJump((count) => count + 1);
   }, []);
 

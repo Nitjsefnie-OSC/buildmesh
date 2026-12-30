@@ -1073,10 +1073,13 @@ matches of what they show (`useDiffFind`) and report them back for the count.
   setting their HTML again would drop the marks and the selection. A webview
   without the API outlines the row of the current match.
 - **The diff scrolls only when the reader asks:** for a new query, a step, a
-  change of view or another file. A refresh searches the new content and keeps
-  the place.
+  change of view or another file. A new query and another file start at the first
+  match. A refresh searches the new content and keeps the place.
 - **A diff that was not loaded says so.** A binary or large file, or a patch that
-  GitHub left out, reads "Diff not loaded" instead of "No matches".
+  GitHub left out, reads "Diff not loaded" instead of "No matches". While the
+  diff loads, and when there is none to search because the load failed, the file
+  has no changes or it is not in the pull request, the bar has no status: the
+  diff area says which it is.
 - **The keys are those of the terminal's find,** and `Ctrl+F` on Windows and
   Linux. `diffFindHasKeyboard` leaves them to a focused terminal, a text field
   outside the overlay, another dialog and a menu. While it holds, `Ctrl+F` does
