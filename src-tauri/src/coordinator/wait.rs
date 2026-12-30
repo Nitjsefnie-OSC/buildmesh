@@ -45,6 +45,18 @@ pub struct Wait {
     timeout_seconds: Option<u64>,
 }
 
+impl Wait {
+    pub fn invalid(&self) -> Option<&'static str> {
+        if self.until.as_ref().is_some_and(Vec::is_empty) {
+            Some("until must name at least one state")
+        } else if self.timeout_seconds == Some(0) {
+            Some("timeout_seconds must be at least 1")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Ended {
     pub row: NodeRow,
@@ -65,11 +77,7 @@ pub fn wake() {
 }
 
 pub fn node_row(node_id: i64) -> Result<NodeRow, Unavailable> {
-    ReadOutcome::ok_or_unavailable(db::list_coordinator_node_rows())
-        .into_result()?
-        .into_iter()
-        .find(|(node, _, _)| node.id == node_id)
-        .ok_or(Unavailable::Absent)
+    ReadOutcome::absent_or_unavailable(db::get_coordinator_node_row(node_id)).into_result()
 }
 
 pub fn cursor(node: &AgentNode) -> String {
@@ -77,13 +85,15 @@ pub fn cursor(node: &AgentNode) -> String {
     format!("{}@{}", node.status.to_db_str(), changed.to_rfc3339())
 }
 
-pub async fn current_cursor(node_id: i64) -> Option<String> {
-    crate::commands::run_blocking_typed::<_, Unavailable, _>("http_coordinator_cursor", move || {
-        ReadOutcome::absent_or_unavailable(db::get_agent_node_by_id(node_id)).into_result()
+pub async fn current_cursor(node_id: i64) -> Result<Option<String>, Unavailable> {
+    crate::commands::run_blocking_typed("http_coordinator_cursor", move || {
+        match ReadOutcome::absent_or_unavailable(db::get_agent_node_by_id(node_id)).into_result() {
+            Ok(node) => Ok(Some(cursor(&node))),
+            Err(Unavailable::Absent) => Ok(None),
+            Err(failure) => Err(failure),
+        }
     })
     .await
-    .ok()
-    .map(|node| cursor(&node))
 }
 
 fn reached(node: &AgentNode, wait: &Wait) -> Option<Value> {
@@ -100,34 +110,37 @@ fn reached(node: &AgentNode, wait: &Wait) -> Option<Value> {
     unseen.then(|| json!("no_lifecycle_signal"))
 }
 
-pub async fn for_node<D>(
+pub async fn for_node<D: Send + 'static>(
     node_id: i64,
     wait: Wait,
     client_gone: Arc<Notify>,
-    denied: impl Fn() -> Option<D>,
+    denied: impl Fn() -> Option<D> + Send + Sync + 'static,
 ) -> Result<Ended, WaitError<D>> {
     let mut changes = events::subscribe();
     let mut woken = WAKE.subscribe();
     let seconds = wait.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT_SECONDS);
     let deadline = Instant::now() + Duration::from_secs(seconds.min(MAX_TIMEOUT_SECONDS));
     let wait = Arc::new(wait);
+    let denied = Arc::new(denied);
     let mut place = None;
     loop {
-        if let Some(denial) = denied() {
-            return Err(WaitError::Denied(denial));
-        }
         let expired = Instant::now() >= deadline;
         let wanted = Arc::clone(&wait);
-        let (row, reason) = crate::commands::run_blocking_typed::<_, Unavailable, _>(
+        let denied = Arc::clone(&denied);
+        let read = crate::commands::run_blocking_typed::<_, Unavailable, _>(
             "http_coordinator_wait",
             move || {
+                if let Some(denial) = denied() {
+                    return Ok(Err(denial));
+                }
                 let row = node_row(node_id)?;
                 let reason = reached(&row.0, &wanted);
-                Ok((row, reason))
+                Ok(Ok((row, reason)))
             },
         )
         .await
         .map_err(WaitError::Read)?;
+        let (row, reason) = read.map_err(WaitError::Denied)?;
         if reason.is_some() || expired {
             return Ok(Ended {
                 row,

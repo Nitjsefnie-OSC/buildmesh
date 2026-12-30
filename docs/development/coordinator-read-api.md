@@ -335,9 +335,9 @@ scope. Every field of the body is optional:
 
 | Field | Meaning |
 |---|---|
-| `until` | The states to stop at. By default every state in which the node is not working: all but `running`, `spawning` and `pending`. |
+| `until` | The states to stop at, at least one. By default every state in which the node is not working: all but `running`, `spawning` and `pending`. |
 | `after` | A cursor from `POST /nodes/{id}/prompt` or an earlier wait. The state it stands for does not end the wait, so only a later change counts. |
-| `timeout_seconds` | 30 by default; more than 60 counts as 60. |
+| `timeout_seconds` | At least 1; 30 by default; more than 60 counts as 60. |
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
@@ -400,6 +400,9 @@ request again returns the recorded verdict with `replayed: true` and a `null`
 `cursor`, and types nothing. A retry that arrives while the first request is still running waits up
 to five seconds for its verdict, then answers `409` `in_progress`. If the first
 request was refused, the retry sends the prompt itself.
+
+When the node's state from before the write cannot be read, the request answers
+`503`. Nothing was written, so send the same request again.
 
 A node whose input box may hold unsent text answers `409` with an `error` that
 starts with `unsent_input`. So does one whose terminal is in the middle of a

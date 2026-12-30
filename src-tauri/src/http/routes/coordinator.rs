@@ -199,7 +199,11 @@ pub async fn wait_body(req: &ParsedRequest, node_id: i64, body: &[u8]) -> Respon
             return Response::json_error("400 Bad Request", &format!("Invalid JSON: {error}"));
         }
     };
-    let denied = || match auth::authorize(&req.headers, RequiredScope::CoordinatorRead, None) {
+    if let Some(message) = wait.invalid() {
+        return Response::json_error("400 Bad Request", message);
+    }
+    let headers = req.headers.clone();
+    let denied = move || match auth::authorize(&headers, RequiredScope::CoordinatorRead, None) {
         auth::AuthOutcome::Ok(_) => None,
         auth::AuthOutcome::Unavailable => Some(Response::json_error(
             "503 Service Unavailable",
@@ -259,7 +263,10 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
         }
     };
 
-    let cursor = wait::current_cursor(node_id).await;
+    let cursor = match wait::current_cursor(node_id).await {
+        Ok(cursor) => cursor,
+        Err(failure) => return read_response(&failure, "Unknown node"),
+    };
 
     // The idempotency replay lives *inside* `drive_node_with_key_async` and
     // short-circuits before any liveness check, so a duplicate key is a clean

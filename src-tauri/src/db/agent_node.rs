@@ -757,8 +757,25 @@ pub fn list_coordinator_node_rows(
     list_coordinator_node_rows_inner(&db)
 }
 
+pub fn get_coordinator_node_row(
+    id: i64,
+) -> SqlResult<(AgentNode, String, chrono::DateTime<chrono::Utc>)> {
+    let db = read_conn()?;
+    coordinator_node_rows(&db, "AND a.id = ?1", &[&id])?
+        .pop()
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
 pub fn list_coordinator_node_rows_inner(
     conn: &Connection,
+) -> SqlResult<Vec<(AgentNode, String, chrono::DateTime<chrono::Utc>)>> {
+    coordinator_node_rows(conn, "", &[])
+}
+
+fn coordinator_node_rows(
+    conn: &Connection,
+    filter: &str,
+    params: &[&dyn rusqlite::ToSql],
 ) -> SqlResult<Vec<(AgentNode, String, chrono::DateTime<chrono::Utc>)>> {
     // Qualify AGENT_NODE_COLUMNS with the `a.` alias (derived, never drifts)
     // so the join with `meshes` has no ambiguous `name`/`created_at`/`position`.
@@ -770,11 +787,11 @@ pub fn list_coordinator_node_rows_inner(
     let sql = format!(
         "SELECT {qualified}, m.name \
          FROM agent_nodes a JOIN meshes m ON a.mesh_id = m.id \
-         WHERE a.status != 'archived' \
+         WHERE a.status != 'archived' {filter} \
          ORDER BY a.mesh_id ASC, a.position ASC, a.created_at ASC"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map(params, |row| {
         // `AGENT_NODE_COLUMNS` occupies indices 0..23, including the
         // lifecycle snapshot at 22 and status_changed_at at 23. The joined
         // mesh name follows at index 24. Keep this projection derived from

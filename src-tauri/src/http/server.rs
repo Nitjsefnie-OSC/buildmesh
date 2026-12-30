@@ -486,9 +486,7 @@ pub(crate) fn client_gone() -> Arc<Notify> {
 }
 
 async fn until_client_gone(lines: &mut tokio::io::BufStream<MaybeTls>) {
-    if matches!(lines.fill_buf().await, Ok(sent) if !sent.is_empty()) {
-        std::future::pending::<()>().await;
-    }
+    let _ = tokio::io::copy(lines, &mut tokio::io::sink()).await;
 }
 
 async fn handle_admitted_connection(
