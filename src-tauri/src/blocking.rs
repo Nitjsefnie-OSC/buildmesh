@@ -152,6 +152,7 @@ fn lane_for(label: &str) -> BlockingLane {
             | "create_test_mesh"
             | "delete_agent_node"
             | "delete_mesh"
+            | "diff_content_ids"
             | "diff_file_against_head"
             | "diff_files"
             | "diff_node_against_base"

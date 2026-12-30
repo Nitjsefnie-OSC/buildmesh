@@ -397,6 +397,7 @@ fn git_diff() -> crate::models::DiffResult {
             }],
             status: "modified".to_string(),
             old_path: None,
+            content_id: None,
             additions: 1,
             deletions: 0,
             binary: false,

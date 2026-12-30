@@ -16,7 +16,7 @@ status: string,
 /**
  * For renames, the path the file moved *from*; `None` otherwise.
  */
-old_path: string | null, 
+old_path: string | null, content_id?: string, 
 /**
  * Added / removed line counts across the whole file (not just the
  * context-bounded hunks), so summaries match `git diff --stat`.

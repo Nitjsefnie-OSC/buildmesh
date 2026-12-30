@@ -5,6 +5,9 @@ import {
   type ChangesetFile,
   type ChangesetStep,
 } from '../../lib/changesetNavigation';
+import type { ChangesetReview } from '../../hooks/useChangesetReview';
+import type { ContentId } from '../../lib/reviewMarks';
+import { reviewCount } from '../shared/ReviewProgress';
 import { DiffFileNavDrawer } from './DiffFileNavDrawer';
 
 export interface ChangesetNavigationProps {
@@ -16,6 +19,9 @@ export interface ChangesetNavigationProps {
   onSelectFile: (path: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  review: ChangesetReview;
+  contentId: ContentId | undefined;
+  noContentReason: string;
   children: ReactNode;
 }
 
@@ -28,15 +34,21 @@ export function ChangesetNavigation({
   onSelectFile,
   query,
   onQueryChange,
+  review,
+  contentId,
+  noContentReason,
   children,
 }: ChangesetNavigationProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const visible = useMemo(() => filterChangesetFiles(files ?? [], query), [files, query]);
+  const visible = useMemo(
+    () => review.remaining(filterChangesetFiles(files ?? [], query)),
+    [files, query, review],
+  );
   const step = useMemo(
     () => changesetStep(files ?? [], visible, currentPath),
     [files, visible, currentPath],
   );
-  const filtered = query.trim() !== '';
+  const filtered = query.trim() !== '' || review.remainingOnly;
 
   return (
     <div className="h-full flex min-h-0">
@@ -51,6 +63,7 @@ export function ChangesetNavigation({
           onSelectFile={onSelectFile}
           query={query}
           onQueryChange={onQueryChange}
+          review={review}
         />
       )}
       <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -78,6 +91,17 @@ export function ChangesetNavigation({
               </>
             )}
           </span>
+          <MarkReviewedButton
+            review={review}
+            path={currentPath}
+            contentId={contentId}
+            noContentReason={noContentReason}
+          />
+          <span role="status" data-testid="review-status" className="text-micro text-text-secondary">
+            {review.statusOf(currentPath) === 'changed' && 'Changed since review'}
+            {review.statusOf(currentPath) === 'changed' && review.started && ' · '}
+            {review.started && reviewCount(review, windowNote !== null)}
+          </span>
         </div>
         <div key={currentPath} className="flex-1 min-h-0 overflow-auto">
           {children}
@@ -95,6 +119,43 @@ function positionText(step: ChangesetStep, filtered: boolean, listed: boolean, p
   }
   if (step.index >= 0) return `${step.index + 1} of ${count}`;
   return step.count === 0 ? 'No changed files' : `Not in the file list · ${count}`;
+}
+
+function MarkReviewedButton({
+  review,
+  path,
+  contentId,
+  noContentReason,
+}: {
+  review: ChangesetReview;
+  path: string;
+  contentId: ContentId | undefined;
+  noContentReason: string;
+}) {
+  const reviewed = review.statusOf(path) === 'reviewed';
+  const available = reviewed || Boolean(contentId);
+  return (
+    <button
+      type="button"
+      data-testid="mark-reviewed"
+      aria-label="Mark reviewed"
+      aria-pressed={reviewed}
+      aria-disabled={!available}
+      title={available ? 'Only you see this mark. It ends when the file changes.' : noContentReason}
+      onClick={() => {
+        if (reviewed) review.mark(path, null);
+        else if (contentId) review.mark(path, contentId);
+      }}
+      className={`inline-flex min-h-[24px] items-center gap-1 rounded-md border border-border-subtle px-2 text-micro transition-colors ${
+        available
+          ? 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'
+          : 'cursor-default text-text-muted'
+      }`}
+    >
+      {reviewed && <span aria-hidden="true" className="text-accent-green">✓</span>}
+      {reviewed ? 'Reviewed' : 'Mark reviewed'}
+    </button>
+  );
 }
 
 function StepButton({

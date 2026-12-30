@@ -336,3 +336,29 @@ fn pull_request_wire_row_reports_a_merge_time_only_when_merged() {
         serde_json::from_value(open).expect("a row without the field still parses");
     assert_eq!(legacy.merged_at, None);
 }
+
+#[test]
+fn a_pull_request_file_changes_its_content_id_with_its_content_patch_or_name() {
+    let id = |changed: serde_json::Value| {
+        let mut file = serde_json::json!({
+            "filename": "src/a.ts",
+            "status": "modified",
+            "patch": "@@ -1 +1 @@\n-one\n+two",
+            "sha": "bbcd538c8e72b8c175046e27cc8f907076331401",
+        });
+        let fields = file.as_object_mut().unwrap();
+        fields.extend(changed.as_object().unwrap().clone());
+        pr_file_content_id(&serde_json::from_value(file).unwrap())
+    };
+    let same = id(serde_json::json!({}));
+    assert!(same.is_some());
+    assert_eq!(id(serde_json::json!({ "additions": 1 })), same);
+    for changed in [
+        serde_json::json!({ "sha": "aaaa538c8e72b8c175046e27cc8f907076331401" }),
+        serde_json::json!({ "patch": "@@ -1 +1 @@\n-zero\n+two" }),
+        serde_json::json!({ "status": "renamed", "previous_filename": "src/b.ts" }),
+    ] {
+        assert_ne!(id(changed.clone()), same, "{changed}");
+    }
+    assert_eq!(id(serde_json::json!({ "sha": null })), None);
+}

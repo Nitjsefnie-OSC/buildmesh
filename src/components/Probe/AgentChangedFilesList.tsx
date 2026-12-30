@@ -13,9 +13,12 @@ import {
 } from '../../lib/changeSetReview';
 import { addToast } from '../../stores/toastStore';
 import { useAgentChangedFiles } from '../../hooks/useAgentChangedFiles';
+import { useLocalChangesetReview } from '../../hooks/useChangesetReview';
 import { filterChangesetFiles } from '../../lib/changesetNavigation';
+import type { ReviewStatus } from '../../lib/reviewMarks';
 import { LoadingState } from '../shared/Spinner';
 import { PathFilter } from '../shared/PathFilter';
+import { ReviewMark, ReviewProgress, reviewWords } from '../shared/ReviewProgress';
 import { VirtualRowList } from '../shared/VirtualRowList';
 
 interface AgentChangedFilesListProps {
@@ -50,9 +53,13 @@ export function AgentChangedFilesList({
   const [splitError, setSplitError] = useState<string | null>(null);
 
   const review = useMemo(() => reviewForFiles(files, serverReview), [files, serverReview]);
-  const visibleFiles = useMemo(() => filterChangesetFiles(files, query), [files, query]);
+  const progress = useLocalChangesetReview(nodeId, rootPath, files, error);
+  const visibleFiles = useMemo(
+    () => progress.remaining(filterChangesetFiles(files, query)),
+    [files, query, progress],
+  );
   const sections = useMemo(() => groupChangedFiles(visibleFiles), [visibleFiles]);
-  const filtered = query.trim() !== '';
+  const filtered = query.trim() !== '' || progress.remainingOnly;
 
   useEffect(() => {
     setQuery('');
@@ -144,6 +151,7 @@ export function AgentChangedFilesList({
       {files.length > 0 && (
         <div className="shrink-0 border-b border-border-subtle bg-bg-overlay px-3 py-1.5">
           <PathFilter query={query} onQueryChange={setQuery} matching={visibleFiles.length} total={files.length} />
+          <ReviewProgress review={progress} partial={truncated} />
         </div>
       )}
       {files.length === 0 ? (
@@ -157,7 +165,7 @@ export function AgentChangedFilesList({
           estimatedRowHeight={ROW_HEIGHT}
           selectedIndex={selectedIndex}
           selectedKey={selectedFile}
-          resetKey={`${nodeId}|${query}`}
+          resetKey={`${nodeId}|${query}|${progress.remainingOnly}`}
           windowStatusTotal={visibleFiles.length}
           className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden"
           header={(
@@ -220,7 +228,9 @@ export function AgentChangedFilesList({
                 </div>
               )}
               {visibleFiles.length === 0 && (
-                <p className="border-t border-border-subtle px-3 py-2 text-text-muted italic">No files match this filter</p>
+                <p className="border-t border-border-subtle px-3 py-2 text-text-muted italic">
+                  {progress.remainingOnly && query.trim() === '' ? 'Every file is reviewed' : 'No files match this filter'}
+                </p>
               )}
             </div>
           )}
@@ -249,6 +259,7 @@ export function AgentChangedFilesList({
               <ChangedFileRow
                 file={row.file}
                 selectedFile={selectedFile}
+                status={progress.statusOf(row.file.path)}
                 onOpenFile={onOpenFile}
               />
             );
@@ -262,20 +273,23 @@ export function AgentChangedFilesList({
 function ChangedFileRow({
   file,
   selectedFile,
+  status,
   onOpenFile,
 }: {
   file: GitStatus;
   selectedFile: string | null;
+  status: ReviewStatus | null;
   onOpenFile: (path: string) => void;
 }) {
   const meta = fileDiffStatusMeta(file.status);
   const kind = fileKindWord(file);
+  const words = reviewWords(status);
 
   return (
     <button
       type="button"
       onClick={() => onOpenFile(file.path)}
-      aria-label={`Open ${file.path} (${meta.label}, ${kind ?? `+${file.additions}, -${file.deletions}`}) in the center diff overlay`}
+      aria-label={`Open ${file.path} (${meta.label}, ${kind ?? `+${file.additions}, -${file.deletions}`}${words ? `, ${words}` : ''}) in the center diff overlay`}
       title={file.path}
       className={`w-full h-[33px] flex items-center gap-2 px-3 text-micro font-mono text-left border-b border-border-subtle transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan ${FILE_CHANGE_TEXT_COLOURS} ${
         selectedFile === file.path ? 'bg-bg-selection' : 'hover:bg-bg-card-hover'
@@ -293,6 +307,7 @@ function ChangedFileRow({
         {!kind && file.deletions > 0 && (
           <span className="text-accent-red">-{file.deletions}</span>
         )}
+        <ReviewMark status={status} />
       </span>
     </button>
   );

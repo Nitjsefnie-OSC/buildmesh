@@ -8,7 +8,9 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use crate::db::test_support::unique_synthetic_node_id;
-use crate::diff::cancel::{acquire_diff_cancel, current_cancel_token, release_diff_cancel};
+use crate::diff::cancel::{
+    acquire_diff_cancel, current_cancel_token, release_diff_cancel, CancelKey,
+};
 
 /// Acquiring a fresh token returns a non-cancelled flag, so the
 /// first invocation of a `node_id` walks the full diff.
@@ -69,4 +71,22 @@ fn release_after_replace_is_a_no_op() {
     );
 
     release_diff_cancel(node_id, &token_b);
+}
+
+#[test]
+fn a_check_of_content_ids_and_an_open_diff_do_not_cancel_each_other() {
+    let node_id = unique_synthetic_node_id();
+    let check = CancelKey::ContentIds(node_id);
+    let diff = acquire_diff_cancel(node_id);
+    let first = acquire_diff_cancel(check);
+    let second = acquire_diff_cancel(check);
+    assert!(!diff.load(Ordering::SeqCst), "the check cancelled the diff");
+    assert!(first.load(Ordering::SeqCst), "the older check goes on");
+    let newer_diff = acquire_diff_cancel(node_id);
+    assert!(
+        !second.load(Ordering::SeqCst),
+        "the diff cancelled the check"
+    );
+    release_diff_cancel(node_id, &newer_diff);
+    release_diff_cancel(check, &second);
 }

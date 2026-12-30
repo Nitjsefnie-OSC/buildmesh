@@ -95,6 +95,19 @@ pub async fn diff_node_file_against_base(
     .await
 }
 
+#[command]
+pub async fn diff_content_ids(
+    node_id: Option<i64>,
+    session_path: String,
+    file_paths: Vec<String>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    crate::commands::run_blocking("diff_content_ids", move || {
+        crate::diff::content_ids(node_id, &session_path, &file_paths)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
 /// The total added/removed lines in an Agent Node's change set.
 ///
 /// The turn-finished banner's read (issue #2726): same merge-base baseline,

@@ -6,6 +6,7 @@
 //! rendering is now lean: production output leaves the legacy whole-hunk
 //! HTML fields empty (issue #2726).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -321,6 +322,86 @@ impl NewSide {
     }
 }
 
+const MAX_IDENTIFIED_BYTES: usize = 64 * 1024 * 1024;
+
+struct ContentIdentity(sha2::Sha256);
+
+impl ContentIdentity {
+    fn of(entry: &DiffEntry) -> Self {
+        use sha2::Digest;
+        let mut hash = sha2::Sha256::new();
+        for part in [
+            entry.old_id.as_str(),
+            entry.old_path.as_deref().unwrap_or_default(),
+            &entry.new_mode.to_string(),
+        ] {
+            hash.update(part);
+            hash.update([0]);
+        }
+        Self(hash)
+    }
+
+    fn with(mut self, new_side: &NewSide, raw: Option<&[u8]>) -> Option<String> {
+        use sha2::Digest;
+        match (new_side, raw) {
+            (NewSide::Missing, _) => self.0.update(b"missing"),
+            (_, Some(bytes)) if bytes.len() <= MAX_IDENTIFIED_BYTES => {
+                self.0.update(b"content\0");
+                self.0.update(bytes);
+            }
+            _ => return None,
+        }
+        Some(super::short_digest(self.0))
+    }
+
+    fn read(self, new_side: &NewSide) -> Option<String> {
+        if new_side.size() > MAX_IDENTIFIED_BYTES {
+            return None;
+        }
+        self.with(new_side, new_side.read().as_deref())
+    }
+}
+
+pub fn content_ids(
+    repo_path: &str,
+    baseline: &Baseline,
+    paths: &[String],
+    cancel: Option<&AtomicBool>,
+) -> Result<BTreeMap<String, String>, DiffError> {
+    let mut ids = paths
+        .iter()
+        .map(|path| Some((repo_relative_path(path)?, Vec::new())))
+        .collect::<Option<BTreeMap<_, _>>>()
+        .ok_or(DiffError::InvalidPath)?;
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    if cancel_requested(cancel) {
+        return Err(DiffError::Cancelled);
+    }
+    let wanted: Vec<&str> = ids.keys().copied().collect();
+    let host = to_host_path(repo_path);
+    let plan = crate::git::diff::diff_plan_for_paths(&host, baseline, &wanted)
+        .map_err(|e| DiffError::Git(e.to_string()))?;
+    for entry in &plan.entries {
+        if cancel_requested(cancel) {
+            return Err(DiffError::Cancelled);
+        }
+        let path = entry.path.strip_suffix('/').unwrap_or(&entry.path);
+        if let Some(ids) = ids.get_mut(path) {
+            ids.push(ContentIdentity::of(entry).read(&NewSide::of(&plan.root, entry)));
+        }
+    }
+    Ok(ids
+        .into_iter()
+        .filter(|(_, ids)| !ids.is_empty())
+        .filter_map(|(path, ids)| {
+            let ids = ids.into_iter().collect::<Option<Vec<_>>>()?;
+            Some((path.to_string(), ids.join("+")))
+        })
+        .collect())
+}
+
 fn entry_content(new_side: &NewSide, entry: &DiffEntry) -> (Option<Vec<u8>>, bool) {
     let raw = new_side.read();
     let is_binary = entry.binary
@@ -432,6 +513,7 @@ pub(super) fn diff_against_base_impl(
             return Err(DiffError::Cancelled);
         }
         let new_side = NewSide::of(&root, &entry);
+        let identity = ContentIdentity::of(&entry);
         let rel = entry.path;
         let status = entry.status;
         let old_path = entry.old_path;
@@ -446,6 +528,7 @@ pub(super) fn diff_against_base_impl(
                 path: rel,
                 status,
                 old_path,
+                content_id: identity.read(&new_side),
                 binary: true,
                 old_bytes,
                 new_bytes,
@@ -462,6 +545,7 @@ pub(super) fn diff_against_base_impl(
                     path: rel,
                     status,
                     old_path,
+                    content_id: identity.read(&new_side),
                     binary: true,
                     old_bytes,
                     new_bytes,
@@ -492,6 +576,7 @@ pub(super) fn diff_against_base_impl(
                 path: rel,
                 status,
                 old_path,
+                content_id: identity.with(&new_side, raw.as_deref()),
                 binary: true,
                 old_bytes,
                 new_bytes: raw.as_ref().map(|b| b.len()).unwrap_or(new_bytes),
@@ -523,6 +608,7 @@ pub(super) fn diff_against_base_impl(
             continue;
         }
 
+        let content_id = identity.with(&new_side, raw.as_deref());
         let new_content = raw
             .map(|b| String::from_utf8_lossy(&b).to_string())
             .unwrap_or_default();
@@ -546,6 +632,7 @@ pub(super) fn diff_against_base_impl(
             hunks,
             status: status.to_string(),
             old_path,
+            content_id,
             additions,
             deletions,
             binary: false,

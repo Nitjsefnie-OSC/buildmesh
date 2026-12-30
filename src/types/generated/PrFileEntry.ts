@@ -28,7 +28,7 @@ patch: string,
 /**
  * Old path for renames; null for everything else.
  */
-previous_filename: string | null, 
+previous_filename: string | null, content_id: string | null, 
 /**
  * `"added" | "modified" | "deleted" | "renamed" | …` — GitHub's
  * vocabulary, used by the overlay to colour the file card badge.

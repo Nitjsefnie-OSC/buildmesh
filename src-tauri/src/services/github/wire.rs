@@ -236,6 +236,8 @@ pub struct PrFileEntry {
     pub patch: String,
     /// Old path for renames; null for everything else.
     pub previous_filename: Option<String>,
+    #[serde(default)]
+    pub content_id: Option<String>,
     /// `"added" | "modified" | "deleted" | "renamed" | …` — GitHub's
     /// vocabulary, used by the overlay to colour the file card badge.
     pub status: String,

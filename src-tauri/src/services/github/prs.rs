@@ -212,6 +212,8 @@ pub struct PrFile {
     /// Unified diff text — empty for binary files (which omit `patch`).
     #[serde(default)]
     pub patch: String,
+    #[serde(default)]
+    pub sha: Option<String>,
     /// For renames, the path the file had on the base branch. `None` for
     /// everything else.
     #[serde(default)]

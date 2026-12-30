@@ -155,6 +155,33 @@ pub fn file_against_head(
     )
 }
 
+pub fn content_ids(
+    node_id: Option<i64>,
+    repo_path: &str,
+    paths: &[String],
+) -> Result<std::collections::BTreeMap<String, String>, DiffError> {
+    use crate::git::state::Baseline;
+    match node_id {
+        Some(node_id) => {
+            let key = cancel::CancelKey::ContentIds(node_id);
+            let token = cancel::acquire_diff_cancel(key);
+            let _guard = cancel::DiffCancelGuard::new(key, Arc::clone(&token));
+            let node = node_baseline(node_id)?;
+            let baseline = Baseline::BaseRef(node.base_ref);
+            engine::content_ids(&node.repo_path, &baseline, paths, Some(&token))
+        }
+        None => engine::content_ids(repo_path, &Baseline::WorkingTree, paths, None),
+    }
+}
+
+pub(crate) fn short_digest(hash: sha2::Sha256) -> String {
+    use sha2::Digest;
+    hash.finalize()[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// Every file an Agent Node changed since it branched — committed *and*
 /// uncommitted (ADR 0005) — with its per-file diff.
 ///

@@ -25,7 +25,19 @@ use std::sync::{Arc, Mutex};
 #[path = "cancel_tests.rs"]
 mod tests;
 
-static DIFF_NODE_CANCEL: Lazy<Mutex<HashMap<i64, Arc<AtomicBool>>>> =
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CancelKey {
+    Diff(i64),
+    ContentIds(i64),
+}
+
+impl From<i64> for CancelKey {
+    fn from(node_id: i64) -> Self {
+        Self::Diff(node_id)
+    }
+}
+
+static DIFF_NODE_CANCEL: Lazy<Mutex<HashMap<CancelKey, Arc<AtomicBool>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Sentinel returned to the frontend so a caller can distinguish
@@ -41,22 +53,24 @@ pub const DIFF_CANCELLED: &str = "diff cancelled";
 /// invocation. Acquired inside the `run_blocking` closure, never in
 /// the async wrapper, so an async-cancel between the `#[command]`
 /// entry and `spawn_blocking` can't leak a map entry.
-pub fn acquire_diff_cancel(node_id: i64) -> Arc<AtomicBool> {
+pub fn acquire_diff_cancel(key: impl Into<CancelKey>) -> Arc<AtomicBool> {
+    let key = key.into();
     let mut map = DIFF_NODE_CANCEL
         .lock()
         .expect("DIFF_NODE_CANCEL mutex poisoned");
-    if let Some(prev) = map.get(&node_id) {
+    if let Some(prev) = map.get(&key) {
         prev.store(true, Ordering::SeqCst);
     }
     let token = Arc::new(AtomicBool::new(false));
-    map.insert(node_id, Arc::clone(&token));
+    map.insert(key, Arc::clone(&token));
     token
 }
 
 /// Lenient cleanup: ignore a poisoned mutex (the cleanup is best-effort
 /// anyway, and the next `acquire_diff_cancel` for this `node_id` will
 /// overwrite whatever stale entry we leave behind).
-pub fn release_diff_cancel(node_id: i64, token: &Arc<AtomicBool>) {
+pub fn release_diff_cancel(key: impl Into<CancelKey>, token: &Arc<AtomicBool>) {
+    let key = key.into();
     let Ok(mut map) = DIFF_NODE_CANCEL.lock() else {
         return;
     };
@@ -64,10 +78,10 @@ pub fn release_diff_cancel(node_id: i64, token: &Arc<AtomicBool>) {
     // arrival will already have replaced us, and we mustn't stomp
     // their flag.
     if map
-        .get(&node_id)
+        .get(&key)
         .is_some_and(|current| Arc::ptr_eq(current, token))
     {
-        map.remove(&node_id);
+        map.remove(&key);
     }
 }
 
@@ -80,20 +94,23 @@ pub fn release_diff_cancel(node_id: i64, token: &Arc<AtomicBool>) {
 /// the lifecycle explicit and ensures the map doesn't transiently hold
 /// a `Arc<AtomicBool>` whose only reader has already exited.
 pub struct DiffCancelGuard {
-    node_id: i64,
+    key: CancelKey,
     token: Arc<AtomicBool>,
 }
 
 impl DiffCancelGuard {
     /// Take the guard for `node_id` and its freshly acquired token.
-    pub fn new(node_id: i64, token: Arc<AtomicBool>) -> Self {
-        Self { node_id, token }
+    pub fn new(key: impl Into<CancelKey>, token: Arc<AtomicBool>) -> Self {
+        Self {
+            key: key.into(),
+            token,
+        }
     }
 }
 
 impl Drop for DiffCancelGuard {
     fn drop(&mut self) {
-        release_diff_cancel(self.node_id, &self.token);
+        release_diff_cancel(self.key, &self.token);
     }
 }
 
@@ -157,7 +174,11 @@ pub(crate) fn cancel_poll_count() -> usize {
 #[cfg(test)]
 // allow-test-in-production: the registry reader is the seam the cancellation test asserts on.
 pub(crate) fn current_cancel_token(node_id: i64) -> Option<Arc<AtomicBool>> {
-    DIFF_NODE_CANCEL.lock().ok()?.get(&node_id).cloned()
+    DIFF_NODE_CANCEL
+        .lock()
+        .ok()?
+        .get(&CancelKey::Diff(node_id))
+        .cloned()
 }
 
 /// Announce a poll that is about to load the token, handing the probe the
