@@ -1,0 +1,90 @@
+name: OSC adv android emulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to validate'
+        required: true
+        type: string
+      base_ref:
+        description: '40-character commit SHA to compare the whole suite with'
+        required: true
+        type: string
+      test_class:
+        description: 'Instrumentation class that has to pass on the target and fail on the mutant'
+        required: true
+        type: string
+      mutant:
+        description: 'sed expression applied under android/app/src/main for the mutant'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: ${{ matrix.leg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [target class, mutant class, target suite, base suite]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.leg == 'base suite' && inputs.base_ref || inputs.target_ref }}
+      - name: Provenance
+        run: printf 'checked-out SHA %s\n' "$(git rev-parse HEAD)"
+      - name: Apply the mutant
+        if: matrix.leg == 'mutant class'
+        env:
+          MUTANT: ${{ inputs.mutant }}
+        run: |
+          find android/app/src/main -name '*.kt' -exec sed -i "$MUTANT" {} +
+          git diff --stat
+          ! git diff --quiet
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash android/gradlew -p android assembleDebug assembleDebugAndroidTest --console=plain
+      - name: Run on a 360dp phone
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          CLASS_ARG: ${{ contains(matrix.leg, 'class') && format('-Pandroid.testInstrumentationRunnerArguments.class={0}', inputs.test_class) || '' }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 720x1280
+          script: |
+            adb shell wm density 320
+            adb shell wm size
+            bash android/gradlew -p android connectedDebugAndroidTest $CLASS_ARG --console=plain
+      - name: Print the results
+        if: always()
+        run: |
+          python3 - <<'P'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob('android/app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True):
+              for c in E.parse(f).iter('testcase'):
+                  bad = c.find('failure')
+                  print('RESULT', 'FAIL' if bad is not None else 'ok', c.get('classname'), c.get('name'), (bad.text or '').split('\n')[0] if bad is not None else '')
+          P
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: results-${{ matrix.leg }}
+          path: android/app/build/outputs/androidTest-results/
