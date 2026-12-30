@@ -212,6 +212,10 @@ pub struct PrFile {
     /// Unified diff text — empty for binary files (which omit `patch`).
     #[serde(default)]
     pub patch: String,
+    /// The blob of the file at the head of the PR; for a removed file, the one
+    /// it had on the base branch.
+    #[serde(default)]
+    pub sha: Option<String>,
     /// For renames, the path the file had on the base branch. `None` for
     /// everything else.
     #[serde(default)]

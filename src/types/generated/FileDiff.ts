@@ -18,6 +18,11 @@ status: string,
  */
 old_path: string | null, 
 /**
+ * Which content this diff shows: it differs when either side of the file
+ * does. Absent when the diff withholds the content, for a large file.
+ */
+content_id?: string, 
+/**
  * Added / removed line counts across the whole file (not just the
  * context-bounded hunks), so summaries match `git diff --stat`.
  */

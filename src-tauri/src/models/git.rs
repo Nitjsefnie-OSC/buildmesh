@@ -124,6 +124,11 @@ pub struct FileDiff {
     /// For renames, the path the file moved *from*; `None` otherwise.
     #[serde(default)]
     pub old_path: Option<String>,
+    /// Which content this diff shows: it differs when either side of the file
+    /// does. Absent when the diff withholds the content, for a large file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub content_id: Option<String>,
     /// Added / removed line counts across the whole file (not just the
     /// context-bounded hunks), so summaries match `git diff --stat`.
     #[serde(default)]

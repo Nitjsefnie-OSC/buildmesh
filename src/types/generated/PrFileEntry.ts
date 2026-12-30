@@ -30,6 +30,12 @@ patch: string,
  */
 previous_filename: string | null, 
 /**
+ * Which content the entry shows, from the head blob, the names and the
+ * patch: it differs when a push or a new base changes any of them. Null
+ * when GitHub named no blob.
+ */
+content_id: string | null, 
+/**
  * `"added" | "modified" | "deleted" | "renamed" | …` — GitHub's
  * vocabulary, used by the overlay to colour the file card badge.
  */

@@ -27,6 +27,10 @@ pub struct DiffEntry {
     pub old_path: Option<String>,
     /// `added`, `deleted`, `renamed`, `untracked` or `modified`.
     pub status: String,
+    /// The object the file had at the baseline, all zeros for a new file.
+    pub old_id: String,
+    /// The file mode of the new side, zero for a deleted file.
+    pub new_mode: i32,
     /// The file's content at the baseline. Empty for an added or untracked file.
     pub old_content: String,
     pub new_content: Option<String>,
@@ -122,6 +126,16 @@ pub(crate) fn build_diff<'r>(
     renames: RenameDetection,
 ) -> Result<(Diff<'r>, Option<Tree<'r>>), GitQueryError> {
     let base_tree = baseline_tree(repo, baseline);
+    let diff = diff_from_tree(repo, base_tree.as_ref(), only, renames)?;
+    Ok((diff, base_tree))
+}
+
+fn diff_from_tree<'r>(
+    repo: &'r Repository,
+    base_tree: Option<&Tree<'r>>,
+    only: Option<&str>,
+    renames: RenameDetection,
+) -> Result<Diff<'r>, GitQueryError> {
     let mut opts = super::status_stats::diff_options();
     if let Some(path) = only {
         opts.pathspec(path)
@@ -129,7 +143,7 @@ pub(crate) fn build_diff<'r>(
             .disable_pathspec_match(true);
     }
     let mut diff = repo
-        .diff_tree_to_workdir_with_index(base_tree.as_ref(), Some(&mut opts))
+        .diff_tree_to_workdir_with_index(base_tree, Some(&mut opts))
         .map_err(GitQueryError::Read)?;
     if renames == RenameDetection::Collapse {
         let mut find = DiffFindOptions::new();
@@ -137,7 +151,7 @@ pub(crate) fn build_diff<'r>(
         // A failure here only costs rename detection, not the diff itself.
         let _ = diff.find_similar(Some(&mut find));
     }
-    Ok((diff, base_tree))
+    Ok(diff)
 }
 
 /// The change kind of a delta, in Buildmesh's vocabulary.
@@ -211,6 +225,45 @@ pub fn diff_plan(
         .ok_or(GitQueryError::NoWorkingDirectory)?
         .to_path_buf();
     let (diff, base_tree) = build_diff(&repo, baseline, only, RenameDetection::Collapse)?;
+    let entries = plan_entries(&repo, &diff, base_tree.as_ref());
+    Ok(DiffPlan { root, entries })
+}
+
+/// The plan of each of `paths` alone, as [`diff_plan`] gives it for that path,
+/// with the repository opened and the baseline resolved once.
+pub fn diff_plans_for_paths(
+    host_path: &str,
+    baseline: &Baseline,
+    paths: &[&str],
+) -> Result<Vec<DiffPlan>, GitQueryError> {
+    let repo = super::primitives::open_at(host_path)?;
+    let root = repo
+        .workdir()
+        .ok_or(GitQueryError::NoWorkingDirectory)?
+        .to_path_buf();
+    let base_tree = baseline_tree(&repo, baseline);
+    paths
+        .iter()
+        .map(|path| {
+            let diff = diff_from_tree(
+                &repo,
+                base_tree.as_ref(),
+                Some(path),
+                RenameDetection::Collapse,
+            )?;
+            Ok(DiffPlan {
+                root: root.clone(),
+                entries: plan_entries(&repo, &diff, base_tree.as_ref()),
+            })
+        })
+        .collect()
+}
+
+fn plan_entries(
+    repo: &Repository,
+    diff: &Diff<'_>,
+    base_tree: Option<&Tree<'_>>,
+) -> Vec<DiffEntry> {
     let mut entries = Vec::new();
     for idx in 0..diff.deltas().len() {
         let Some(delta) = diff.get_delta(idx) else {
@@ -231,18 +284,20 @@ pub fn diff_plan(
         };
         let submodule = delta_mode(&delta) == git2::FileMode::Commit;
         let (old_content, new_content) = if submodule {
-            let (old, new) = patch_sides(&diff, idx);
+            let (old, new) = patch_sides(diff, idx);
             (old, Some(new))
         } else if matches!(status, "added" | "untracked") {
             (String::new(), None)
         } else {
             let path = old_path.as_deref().unwrap_or(&rel);
-            (tree_blob_string(&repo, base_tree.as_ref(), path), None)
+            (tree_blob_string(repo, base_tree, path), None)
         };
         entries.push(DiffEntry {
             path: rel,
             old_path,
             status: status.to_string(),
+            old_id: delta.old_file().id().to_string(),
+            new_mode: delta.new_file().mode().into(),
             old_content,
             new_content,
             binary: delta.new_file().is_binary() || delta.old_file().is_binary(),
@@ -250,5 +305,5 @@ pub fn diff_plan(
             submodule,
         });
     }
-    Ok(DiffPlan { root, entries })
+    entries
 }

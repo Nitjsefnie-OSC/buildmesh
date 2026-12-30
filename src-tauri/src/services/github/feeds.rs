@@ -651,6 +651,27 @@ where
         .collect()
 }
 
+fn pr_file_content_id(file: &super::prs::PrFile) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in [
+        file.sha.as_deref()?,
+        &file.status,
+        file.previous_filename.as_deref().unwrap_or_default(),
+        &file.patch,
+    ] {
+        hash.update(part);
+        hash.update([0]);
+    }
+    let digest = hash.finalize();
+    Some(
+        digest[..16]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
+}
+
 /// Sync core for [`get_pr_files`](crate::commands::pr::get_pr_files) — see [`get_repo_issues_blocking`](crate::services::github::feeds::get_repo_issues_blocking).
 pub(crate) fn get_pr_files_blocking(mesh_id: i64, pr_number: i64) -> Result<PrFileFeed, String> {
     let mesh = db::get_mesh_by_id(mesh_id).map_err(|e| e.to_string())?;
@@ -665,6 +686,7 @@ pub(crate) fn get_pr_files_blocking(mesh_id: i64, pr_number: i64) -> Result<PrFi
         .items
         .into_iter()
         .map(|f| PrFileEntry {
+            content_id: pr_file_content_id(&f),
             filename: f.filename,
             status: f.status,
             additions: f.additions,

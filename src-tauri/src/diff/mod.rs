@@ -155,6 +155,24 @@ pub fn file_against_head(
     )
 }
 
+/// The content identity of each of `paths`, of a node against its base or, with
+/// no node, of a checkout against `HEAD`: what [`FileDiff::content_id`] says of
+/// the same diff, for the files whose diff is not open.
+pub fn content_ids(
+    node_id: Option<i64>,
+    repo_path: &str,
+    paths: &[String],
+) -> Result<std::collections::BTreeMap<String, String>, DiffError> {
+    use crate::git::state::Baseline;
+    match node_id {
+        Some(node_id) => {
+            let node = node_baseline(node_id)?;
+            engine::content_ids(&node.repo_path, &Baseline::BaseRef(node.base_ref), paths)
+        }
+        None => engine::content_ids(repo_path, &Baseline::WorkingTree, paths),
+    }
+}
+
 /// Every file an Agent Node changed since it branched — committed *and*
 /// uncommitted (ADR 0005) — with its per-file diff.
 ///
