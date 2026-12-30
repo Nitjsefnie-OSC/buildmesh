@@ -102,6 +102,7 @@ a drive token also sees the drive tools. The Admin (mobile) token is refused.
 |---|---|---|
 | `list_nodes` | read | `GET /nodes` |
 | `get_node` (`node_id`) | read | one element of `GET /nodes` |
+| `wait_for_node` (`node_id`, optional `until`, `after`, `timeout_seconds`) | read | `POST /nodes/{id}/wait` |
 | `get_node_log` (`node_id`, optional `tail`) | read | `GET /nodes/{id}/log?tail=N` |
 | `get_node_report` (`node_id`) | read | MCP only: the node's whole last message |
 | `get_node_changes` (`node_id`, optional `path`) | read | MCP only: changed files, commits, recent prompts and commands, or one file's diff |
@@ -326,11 +327,62 @@ Response shape:
 }
 ```
 
+## Wait for a node to finish or need attention
+
+`POST /nodes/{id}/wait` holds the request until the node is no longer working,
+so a Coordinator does not have to ask for it in a loop. It needs the `read`
+scope. Every field of the body is optional:
+
+| Field | Meaning |
+|---|---|
+| `until` | The states to stop at. By default every state in which the node is not working: all but `running`, `spawning` and `pending`. |
+| `after` | A cursor from `POST /nodes/{id}/prompt` or an earlier wait. The state it stands for does not end the wait, so only a later change counts. |
+| `timeout_seconds` | 30 by default; more than 60 counts as 60. |
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
+  -d '{"timeout_seconds": 60}' http://127.0.0.1:1992/nodes/42/wait
+```
+
+```json
+{
+  "node": { "id": 42, "status": "awaiting_input", "needs_feedback": true },
+  "reason": "permission_requested",
+  "timed_out": false,
+  "cursor": "awaiting_input@2026-06-14T10:00:00.123456789+00:00"
+}
+```
+
+- `node` is the node's digest, as in `GET /nodes` (shortened above).
+- `reason` is what the harness reported, for example `turn_completed`,
+  `permission_requested`, `question_requested` or `session_exited`. It is
+  `input_required` when the harness did not say what it waits for, and the
+  `status` when the last change was not a report.
+- `no_lifecycle_signal` is the reason, at once, for a working node whose turns
+  Buildmesh cannot see: a plain terminal, or a harness without a working hook.
+- A timeout is a normal `200` with `timed_out: true` and the reason `timeout`.
+  Send the request again with the new `cursor` as `after`.
+- `cursor` is opaque. Only pass it back.
+
+To wait for what a prompt leads to, pass the `cursor` of the prompt's answer as
+`after`: a turn that ended before the wait began is then returned at once. A
+prompt typed into a node that is still busy can end the wait with the turn that
+was under way. A wait reports the state the node is in, so a state that has
+already passed again is not returned.
+
+Sixteen waits can be held at a time, for all Coordinators together. A further
+one that would have to wait answers `429` with an `error` that starts with
+`too_many_waits` and `Retry-After: 5`; other requests are not affected. A client
+that disconnects frees its place. Replacing the token or switching the API off
+ends the waits it opened with `401`, and a node that is closed during a wait
+answers `404`.
+
 ## Send a prompt to a live node
 
 `POST /nodes/{id}/prompt` needs the `drive` token. The body carries `prompt` and
-`idempotency_key`; a `200` answers with `verdict`, `idempotency_key` and
-`replayed`. Buildmesh types the prompt into the agent's input box, waits a
+`idempotency_key`; a `200` answers with `verdict`, `idempotency_key`, `replayed`
+and `cursor`, the node's state from before the write, for
+[a wait](#wait-for-a-node-to-finish-or-need-attention). Buildmesh types the prompt into the agent's input box, waits a
 second, presses Enter once and types nothing more, so a request takes about a
 second. A plain terminal gets the prompt and a line feed in one write instead.
 
@@ -344,8 +396,8 @@ second. A plain terminal gets the prompt and a line feed in one write instead.
   Buildmesh leaves the node's attention state alone, so check its terminal.
 
 Neither verdict proves that the agent accepted the prompt. Sending the same
-request again returns the recorded verdict with `replayed: true` and types
-nothing. A retry that arrives while the first request is still running waits up
+request again returns the recorded verdict with `replayed: true` and a `null`
+`cursor`, and types nothing. A retry that arrives while the first request is still running waits up
 to five seconds for its verdict, then answers `409` `in_progress`. If the first
 request was refused, the retry sends the prompt itself.
 

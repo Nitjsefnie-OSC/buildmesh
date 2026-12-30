@@ -270,6 +270,7 @@ async fn tools_list_offers_drive_tools_only_to_a_drive_token() {
         [
             "list_nodes",
             "get_node",
+            "wait_for_node",
             "get_node_log",
             "get_node_report",
             "get_node_changes",
@@ -410,6 +411,14 @@ async fn read_tools_answer_what_the_http_routes_answer() {
     let one = call(&tokens.read, "get_node", json!({ "node_id": node.id })).await;
     assert_eq!(one["isError"], false);
     assert_eq!(result_json(&one), json_body(&http_nodes)[0]);
+
+    crate::db::update_agent_node_status(node.id, crate::models::SessionStatus::Ready).unwrap();
+    let waited = call(&tokens.read, "wait_for_node", json!({ "node_id": node.id })).await;
+    assert_eq!(waited["isError"], false, "{waited}");
+    let route = format!("/nodes/{}/wait", node.id);
+    let http_wait = send("POST", &route, Some(&tokens.read), "", b"").await;
+    assert_eq!(result_json(&waited), json_body(&http_wait));
+    assert_eq!(result_json(&waited)["reason"], "ready");
 
     let log = call(
         &tokens.read,

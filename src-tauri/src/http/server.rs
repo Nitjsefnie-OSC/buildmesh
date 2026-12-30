@@ -8,12 +8,12 @@
 //! The only remaining special branch is WebSocket upgrade.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::diagnostics::ipc::IpcEmitter;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
@@ -477,6 +477,20 @@ where
     }
 }
 
+tokio::task_local! {
+    static CLIENT_GONE: Arc<Notify>;
+}
+
+pub(crate) fn client_gone() -> Arc<Notify> {
+    CLIENT_GONE.try_with(Arc::clone).unwrap_or_default()
+}
+
+async fn until_client_gone(lines: &mut tokio::io::BufStream<MaybeTls>) {
+    if matches!(lines.fill_buf().await, Ok(sent) if !sent.is_empty()) {
+        std::future::pending::<()>().await;
+    }
+}
+
 async fn handle_admitted_connection(
     stream: MaybeTls,
     addr: SocketAddr,
@@ -547,11 +561,21 @@ async fn handle_admitted_connection(
         secure,
         ids: (None, None),
     };
+    let gone = Arc::new(Notify::new());
 
     // Subscribe before authorization so revocation between ticket consumption
     // and WebSocket subscription cannot leave an already-revoked phone live.
     let mut revocations = crate::http::revocation::subscribe();
-    match dispatch_matched(req, matched).await {
+    let dispatch = CLIENT_GONE.scope(gone.clone(), dispatch_matched(req, matched));
+    tokio::pin!(dispatch);
+    let result = tokio::select! {
+        result = &mut dispatch => result,
+        () = until_client_gone(&mut lines) => {
+            gone.notify_one();
+            dispatch.await
+        }
+    };
+    match result {
         DispatchResult::Http(response) => {
             let _ = request::write_response(&mut lines, &response).await;
         }

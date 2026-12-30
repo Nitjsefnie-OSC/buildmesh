@@ -146,6 +146,7 @@ fn delete_with(
     if let Some(node) = node.as_ref() {
         let removal = removal_path.as_deref().map(|p| (p, node.name.as_str()));
         db::delete_agent_node_enqueueing_removal(session_id, removal)?;
+        crate::coordinator::wait::wake();
         // The row is gone, so this is the first moment the node is *permanently*
         // deleted and its PTY fanout channel can be retired (issue #2019). After
         // the commit, not before: a tombstone refuses channel creation, so
