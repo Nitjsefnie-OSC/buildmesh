@@ -238,7 +238,7 @@ pub fn diff_plan_for_paths(
         .ok_or(GitQueryError::NoWorkingDirectory)?
         .to_path_buf();
     let base_tree = baseline_tree(&repo, baseline);
-    let diff = diff_from_tree(&repo, base_tree.as_ref(), paths, RenameDetection::Separate)?;
+    let diff = diff_from_tree(&repo, base_tree.as_ref(), paths, RenameDetection::Collapse)?;
     let entries = plan_entries(&repo, &diff, None);
     Ok(DiffPlan { root, entries })
 }
