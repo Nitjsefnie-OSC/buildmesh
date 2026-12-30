@@ -21,7 +21,5 @@ export type CircuitNodeKind = { "type": "manual" } | { "type": "interval", inter
  * the `WaitObserved.timeout_ms` the stepper enforces; the
  * orchestrator also carries it via
  * `ExplicitSpawnOverrides::timeout_seconds` for launch logging.
- * Process-level enforcement (cancelling stuck spawns) is still
- * a follow-up.
  */
 timeout_seconds: number | null, } | { "type": "inject_pty", prompt: string, target_node_id: string | null, } | { "type": "github_action", action: GithubActionKind, open_pr_policy: OpenPrPolicy | null, label: string | null, comment: string | null, } | { "type": "set_node_status", status: SessionStatusKind, target_node_id: string | null, } | { "type": "close_agent_node", target_node_id: string | null, } | { "type": "notify", message: string, } | { "type": "llm_turn_classifier", target_node_id: string | null, } | { "type": "await_agent_turn", target_node_id: string | null, } | { "type": "review_verdict", target_node_id: string | null, } | { "type": "deterministic_verification", command: string, target_node_id: string | null, timeout_seconds: number | null, } | { "type": "collaborator_check", require_approval: boolean, } | { "type": "retry_limit", max_retries: number, } | { "type": "all_completed" } | { "type": "any_completed" };

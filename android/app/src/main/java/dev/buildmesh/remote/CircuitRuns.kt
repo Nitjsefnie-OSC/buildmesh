@@ -1,8 +1,6 @@
 package dev.buildmesh.remote
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -122,10 +120,10 @@ fun CircuitRunPanel(run: NodeCircuitRun, vm: BuildmeshViewModel, openTerminal: (
         if (run.state in setOf("pending", "running", "paused")) MeshTextButton(enabled = !state.busy, onClick = { choose("cancel") }) { Text("Cancel run") }
     }
     val offered = decision?.takeIf { state.busy || decisionOffered(it, run) }
-    if (offered != null) AlertDialog(
+    if (offered != null) MeshAlertDialog(
         onDismissRequest = { if (!state.busy) decision = null },
         title = { Text(when (offered.kind) { "approve" -> "Approve this step?"; "cancel" -> "Cancel this run?"; "recover" -> "Record completed work"; else -> checkpointLabels[offered.action] ?: offered.action }) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+        text = { Column {
             if (state.error.isNotEmpty()) Text(state.error, color = MeshColors.amberStrong)
             Text("This changes Circuit Run #${run.run_id} on the desktop.")
             if (offered.kind in setOf("outcome", "recover")) OutlinedTextField(value = reason, onValueChange = { reason = it }, enabled = !state.busy,
@@ -178,8 +176,8 @@ fun StartReviewButton(nodeId: Long, vm: BuildmeshViewModel, modifier: Modifier =
         catch (e: Exception) { readError = friendlyError(e); vm.report(e) }
     }
     OutlinedButton(colors = buildmeshSecondaryButtonColors(), shape = MaterialTheme.shapes.small, enabled = !state.busy, onClick = { vm.dismissError(); reviewer = ""; open = true }, modifier = modifier) { Text("Start review…") }
-    if (open) AlertDialog(onDismissRequest = { if (!state.busy) open = false }, title = { Text("Start review") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (open) MeshAlertDialog(onDismissRequest = { if (!state.busy) open = false }, title = { Text("Start review") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (readError.isNotEmpty()) {
                 Text(readError, color = MeshColors.amberStrong)
                 MeshTextButton(onClick = { vm.dismissError(); vm.retry() }) { Text("Retry review choices") }

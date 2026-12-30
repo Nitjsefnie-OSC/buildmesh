@@ -193,7 +193,7 @@ private fun OwnedPullRequestsPanel(api: BuildmeshApi, meshId: Long, vm: Buildmes
         }
     }
     sharedBranchSpawn?.let { pending ->
-        AlertDialog(onDismissRequest = { if (!state.busy) sharedBranchSpawn = null }, title = { Text("Confirm shared branch") },
+        MeshAlertDialog(onDismissRequest = { if (!state.busy) sharedBranchSpawn = null }, title = { Text("Confirm shared branch") },
             text = { Text("Branch ${pending.pr.head} already has an active agent node. Attach another agent anyway?\n\n${pending.message}") },
             confirmButton = { MeshTextButton(enabled = !state.busy && !merging, onClick = {
                 if (start(pending.pr, pending.option, confirmSharedBranch = true)) sharedBranchSpawn = null
@@ -201,7 +201,7 @@ private fun OwnedPullRequestsPanel(api: BuildmeshApi, meshId: Long, vm: Buildmes
             dismissButton = { MeshTextButton(quiet = true, enabled = !state.busy, onClick = { sharedBranchSpawn = null }) { Text("Cancel") } })
     }
     confirming?.let { pr ->
-        AlertDialog(onDismissRequest = { if (!merging) confirming = null }, title = { Text("Confirm squash merge") },
+        MeshAlertDialog(onDismissRequest = { if (!merging) confirming = null }, title = { Text("Confirm squash merge") },
             text = { Text("Squash-merge PR #${pr.number} and delete its branch on GitHub?") },
             confirmButton = { MeshTextButton(enabled = !state.busy && !merging && pr.canMerge, onClick = {
                 merging = true

@@ -78,7 +78,7 @@ fun LaunchMenuSheet(label: String, options: List<JsonObject>, enabled: Boolean,
     val canDismiss by rememberUpdatedState(enabled)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
         confirmValueChange = { canDismiss })
-    ModalBottomSheet(onDismissRequest = { if (enabled) onDismiss() }, sheetState = sheetState,
+    MeshBottomSheet(onDismissRequest = { if (enabled) onDismiss() }, sheetState = sheetState,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = enabled)) {
         Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
         MeshTextButton(quiet = true, enabled = enabled, onClick = onDismiss, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Cancel") }

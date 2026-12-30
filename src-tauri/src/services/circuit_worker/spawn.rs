@@ -551,6 +551,16 @@ pub(super) fn spawn_circuit_agent_in_background(
     Ok(())
 }
 
+pub(super) fn stop_overdue_agent(agent_id: i64) -> Result<(), String> {
+    if db::agent_spawn_claim(agent_id)
+        .map_err(|error| error.to_string())?
+        .is_some()
+    {
+        return Err("it is still starting".into());
+    }
+    crate::agent::process::kill_agent_blocking(agent_id)
+}
+
 /// Retire a circuit spawn that lost a cancellation/delete race. The row may
 /// already have been removed by the command layer, so process-registry cleanup
 /// is deliberately attempted even when the normal Agent Node delete cannot

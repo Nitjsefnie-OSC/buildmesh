@@ -509,12 +509,30 @@ impl RunView {
             .is_some_and(|gap| gap_settlement(self, node_id, gap).is_some())
     }
 
+    fn waits_for_person(&self, node_id: &str) -> bool {
+        self.has_human_wait(node_id)
+            || self.context.get(&format!("node.{node_id}.classification")) == Some("blocked")
+    }
+
+    fn budgeted_agent(&self, node_id: &str) -> Option<i64> {
+        let explicit = self
+            .context
+            .get(&format!("{}.explicit_budget", wait_prefix(node_id)))
+            == Some("1");
+        let spawns = matches!(
+            self.graph.node(node_id).map(|node| &node.kind),
+            Some(CircuitNodeKind::SpawnAgentNode { .. })
+        );
+        (explicit && spawns)
+            .then(|| self.step(node_id)?.agent_node_id)
+            .flatten()
+    }
+
     pub fn evidence_deadline_ms(&self, node_id: &str) -> Option<i64> {
         let step = self.step(node_id)?;
         if self.state != RunState::Running
             || step.status != StepStatus::Running
-            || self.has_human_wait(node_id)
-            || self.context.get(&format!("node.{node_id}.classification")) == Some("blocked")
+            || self.waits_for_person(node_id)
         {
             return None;
         }
@@ -528,11 +546,12 @@ impl RunView {
         {
             return None;
         }
-        let start = self
-            .context
-            .get(&format!("{prefix}.since_ms"))?
-            .parse::<i64>()
-            .ok()?;
+        let start_key = if self.budgeted_agent(node_id).is_some() {
+            budget_start_key(node_id)
+        } else {
+            format!("{prefix}.since_ms")
+        };
+        let start = self.context.get(&start_key)?.parse::<i64>().ok()?;
         let timeout = self
             .context
             .get(&format!("{prefix}.timeout_ms"))?
@@ -1054,9 +1073,49 @@ fn describe_window(ms: i64) -> String {
     }
 }
 
+fn describe_elapsed(ms: i64) -> String {
+    const MINUTE_MS: i64 = 60_000;
+    describe_window(if ms < MINUTE_MS {
+        ms
+    } else {
+        ms / MINUTE_MS * MINUTE_MS
+    })
+}
+
 /// Run-context key prefix for a step's wait bookkeeping.
 fn wait_prefix(node_id: &str) -> String {
     format!("node.{node_id}.wait")
+}
+
+fn budget_start_key(node_id: &str) -> String {
+    format!("{}.began_ms", wait_prefix(node_id))
+}
+
+fn overdue_key(node_id: &str, attempt: i32) -> String {
+    format!("{}.overdue.{attempt}", wait_prefix(node_id))
+}
+
+fn restart_budget_when_wait_changed(run: &mut RunView, node_id: &str, waited: bool) {
+    if run.waits_for_person(node_id) != waited {
+        run.context.remove(&budget_start_key(node_id));
+    }
+}
+
+fn set_step_error(
+    run: &mut RunView,
+    t: &mut Transition,
+    node_id: &str,
+    attempt: i32,
+    error: Option<String>,
+) {
+    if let Some(step) = run.step_mut(node_id) {
+        if step.error != error {
+            step.error = error.clone();
+            let mut write = StepWrite::for_existing(node_id, step.status, attempt);
+            write.error = Some(error);
+            t.step_writes.push(write);
+        }
+    }
 }
 
 /// One observed fact from outside the pure core. Kept minimal: every
@@ -1208,6 +1267,11 @@ pub enum CircuitEvent {
         explicit_budget: bool,
         reason: String,
         timeout_ms: i64,
+    },
+    AgentStopped {
+        node_id: String,
+        attempt: i32,
+        error: Option<String>,
     },
     /// The seam observed the injected prompt's target process is now live.
     AgentReady {
@@ -1401,6 +1465,10 @@ pub enum Effect {
         node_id: String,
         target_node_id: Option<String>,
     },
+    StopAgent {
+        node_id: String,
+        agent_node_id: i64,
+    },
     Notify {
         message: String,
     },
@@ -1477,7 +1545,8 @@ impl Effect {
             } => EffectPersistence::AgentStatus { node_id, status },
             Self::ContinueAgentTurn { node_id, .. }
             | Self::NudgeIdleAgent { node_id, .. }
-            | Self::CloseAgentNode { node_id, .. } => EffectPersistence::Unjournaled {
+            | Self::CloseAgentNode { node_id, .. }
+            | Self::StopAgent { node_id, .. } => EffectPersistence::Unjournaled {
                 node_id: Some(node_id),
             },
             Self::Notify { .. } => EffectPersistence::Unjournaled { node_id: None },
@@ -1709,10 +1778,12 @@ fn apply_observation(
     if disposition == D::Rejected {
         return false;
     }
+    let waited = run.waits_for_person(&expected.step_id);
     run.context.set(
         &key,
         serde_json::to_string(&evidence).expect("observation contains serializable values"),
     );
+    restart_budget_when_wait_changed(run, &expected.step_id, waited);
     if evidence.has_human_wait() {
         run.context
             .set(&format!("node.{}.human_wait", expected.step_id), "1");
@@ -2378,6 +2449,21 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                     .set(&format!("{prefix}.explicit_budget"), explicit_value);
                 t.context_changed = true;
             }
+            let budgeted = run.budgeted_agent(node_id);
+            let mut began = None;
+            if budgeted.is_some() && !run.waits_for_person(node_id) {
+                let key = budget_start_key(node_id);
+                began = run
+                    .context
+                    .get(&key)
+                    .filter(|_| same_attempt)
+                    .and_then(|s| s.parse::<i64>().ok());
+                if began.is_none() {
+                    began = Some(*now_ms);
+                    run.context.set(&key, now_ms.to_string());
+                    t.context_changed = true;
+                }
+            }
             let ever_observed = run.context.get(&format!("{prefix}.observed")) == Some("1");
             let elapsed = if reset {
                 0
@@ -2404,6 +2490,20 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                 );
                 return t;
             }
+            let overdue = overdue_key(node_id, *attempt);
+            let stopping = run.context.get(&overdue).is_some();
+            if let Some(agent_node_id) = budgeted.filter(|_| expired || stopping) {
+                if !stopping {
+                    let ran_ms = now_ms.saturating_sub(began.unwrap_or(*now_ms));
+                    run.context.set(&overdue, ran_ms.to_string());
+                    t.context_changed = true;
+                }
+                t.effects.push(Effect::StopAgent {
+                    node_id: node_id.clone(),
+                    agent_node_id,
+                });
+                return t;
+            }
             if expired {
                 // The step stays Running through a self-clearing observation
                 // wait, so its checkpoint names what that wait was for.
@@ -2424,15 +2524,47 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                 unverify_step(run, &mut t, node_id, format!("Evidence window ended after {}: {detail}. Recheck evidence after inspecting the agent.", describe_window(*timeout_ms)));
                 return t;
             }
-            if let Some(step) = run.step_mut(node_id) {
-                let error = (!reason.is_empty()).then(|| reason.clone());
-                if step.error != error {
-                    step.error = error.clone();
-                    let mut write = StepWrite::for_existing(node_id, step.status, *attempt);
-                    write.error = Some(error);
-                    t.step_writes.push(write);
-                }
+            let error = (!reason.is_empty()).then(|| reason.clone());
+            set_step_error(run, &mut t, node_id, *attempt, error);
+        }
+        CircuitEvent::AgentStopped {
+            node_id,
+            attempt,
+            error,
+        } => {
+            let number = |key: &str| run.context.get(key)?.parse::<i64>().ok();
+            let ran_ms = number(&overdue_key(node_id, *attempt));
+            let budget_ms = number(&format!("{}.timeout_ms", wait_prefix(node_id)));
+            let Some((ran_ms, budget_ms)) = ran_ms.zip(budget_ms).filter(|_| {
+                run.state == RunState::Running
+                    && run.step(node_id).is_some_and(|step| {
+                        step.attempt == *attempt
+                            && matches!(step.status, StepStatus::Running | StepStatus::Blocked)
+                    })
+            }) else {
+                return t;
+            };
+            let timeout = format!(
+                "Step timeout: the agent was still running after {}, and the step budget is {}.",
+                describe_elapsed(ran_ms),
+                describe_window(budget_ms)
+            );
+            if let Some(error) = error {
+                let error =
+                    format!("{timeout} Its process could not be stopped, retrying: {error}");
+                set_step_error(run, &mut t, node_id, *attempt, Some(error));
+                return t;
             }
+            fail_step(
+                run,
+                &mut t,
+                node_id,
+                format!(
+                    "{timeout} Its process was stopped, and its worktree keeps the partial work."
+                ),
+            );
+            cascade_after_completion(run, &mut t);
+            finish_run_if_done(run, &mut t);
         }
         CircuitEvent::PromptDelivered { node_id, attempt } => {
             if run.state == RunState::Running
@@ -2724,6 +2856,7 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                     &format!("node.{node_id}.evaluated_attempt"),
                     attempt.to_string(),
                 );
+                let waited = run.waits_for_person(node_id);
                 run.context.set(
                     &format!("node.{node_id}.classification"),
                     match classification {
@@ -2734,6 +2867,7 @@ fn advance_inner(run: &mut RunView, event: &CircuitEvent) -> Transition {
                         None => "unavailable",
                     },
                 );
+                restart_budget_when_wait_changed(run, node_id, waited);
                 t.context_changed = true;
                 let evidence = run.classifier_evidence(node_id);
                 let lifecycle_verified =
