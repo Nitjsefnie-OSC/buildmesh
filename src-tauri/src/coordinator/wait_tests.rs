@@ -194,6 +194,62 @@ async fn the_cursor_of_a_prompt_catches_a_turn_that_ended_before_the_wait() {
 }
 
 #[tokio::test]
+async fn a_prompt_whose_cursor_cannot_be_read_is_a_503_and_sends_nothing() {
+    let _serial = db::test_support::shared_global_db();
+    let node_id = working_node("unread", "claude");
+    complete_turn(node_id);
+    let before = cursor(&db::get_agent_node_by_id(node_id).unwrap());
+    let _agent = LiveAgent::start(node_id);
+    let prompt = br#"{"prompt":"continue","idempotency_key":"k-wait-unread"}"#;
+
+    let busy = {
+        let _db = db::test_support::isolated();
+        let _held = db::test_support::saturate_readers();
+        crate::http::routes::coordinator::prompt_body(node_id, prompt).await
+    };
+    assert_eq!(busy.status_code(), 503, "{:?}", answer(&busy));
+
+    let sent = crate::http::routes::coordinator::prompt_body(node_id, prompt).await;
+    let (status, sent) = answer(&sent);
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["replayed"], false, "the refused request was recorded");
+    assert_eq!(sent["cursor"], before);
+
+    db::write_conn()
+        .execute("DELETE FROM agent_nodes WHERE id = ?1", [node_id])
+        .unwrap();
+    let replay = crate::http::routes::coordinator::prompt_body(node_id, prompt).await;
+    let (status, replay) = answer(&replay);
+    assert_eq!(status, 200, "{replay}");
+    assert_eq!(replay["replayed"], true);
+    assert!(replay["cursor"].is_null(), "{replay}");
+}
+
+#[tokio::test]
+async fn access_is_checked_off_the_runtime_on_entry_and_on_every_wake() {
+    let _serial = db::test_support::shared_global_db();
+    let node_id = working_node("threads", "claude");
+    let checks = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&checks);
+    let denied = move || {
+        seen.lock().unwrap().push(std::thread::current().id());
+        None::<()>
+    };
+    let gone = Arc::new(Notify::new());
+    let held = tokio::spawn(for_node(node_id, Wait::default(), gone, denied));
+    open_waits(1).await;
+    complete_turn(node_id);
+    wake();
+    let ended = tokio::time::timeout(PROMPTLY, held).await.unwrap().unwrap();
+    assert!(!ended.unwrap().timed_out);
+
+    let checks = checks.lock().unwrap();
+    assert!(checks.len() >= 2, "{checks:?}");
+    let runtime = std::thread::current().id();
+    assert!(!checks.contains(&runtime), "a check ran on the runtime");
+}
+
+#[tokio::test]
 async fn the_reason_is_what_the_harness_reported_and_never_a_guess() {
     let _serial = db::test_support::shared_global_db();
     let token = read_token();
@@ -286,18 +342,22 @@ async fn a_client_that_disconnects_frees_its_place() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        let (stream, peer) = listener.accept().await.unwrap();
-        crate::http::server::handle_connection(crate::http::MaybeTls::Plain(stream), peer).await;
+        while let Ok((stream, peer)) = listener.accept().await {
+            crate::http::server::handle_connection(crate::http::MaybeTls::Plain(stream), peer)
+                .await;
+        }
     });
-    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
-    let head = format!(
-        "POST /nodes/{node_id}/wait HTTP/1.1\r\nHost: localhost\r\n\
-         Authorization: Bearer {token}\r\nContent-Length: 2\r\n\r\n{{}}"
-    );
-    client.write_all(head.as_bytes()).await.unwrap();
-    open_waits(1).await;
-    drop(client);
-    open_waits(0).await;
+    for trailing in ["", "\r\n"] {
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let head = format!(
+            "POST /nodes/{node_id}/wait HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\nContent-Length: 2\r\n\r\n{{}}{trailing}"
+        );
+        client.write_all(head.as_bytes()).await.unwrap();
+        open_waits(1).await;
+        drop(client);
+        open_waits(0).await;
+    }
 }
 
 #[tokio::test]
@@ -307,7 +367,9 @@ async fn a_malformed_wait_is_a_400_and_an_unknown_node_a_404() {
     let node_id = working_node("malformed", "claude");
     for body in [
         r#"{"until":["finished"]}"#,
+        r#"{"until":[]}"#,
         r#"{"timeout_seconds":-1}"#,
+        r#"{"timeout_seconds":0}"#,
         "wait",
     ] {
         let refused = request(token.clone(), node_id, body.to_string()).await;
