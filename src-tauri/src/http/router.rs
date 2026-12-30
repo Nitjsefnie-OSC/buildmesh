@@ -198,6 +198,7 @@ enum Handler {
     CoordinatorNodes,
     CoordinatorLog,
     CoordinatorPrompt,
+    CoordinatorWait,
     CoordinatorMeshes,
     Mcp,
     McpMethodNotAllowed,
@@ -400,6 +401,16 @@ const ROUTES: &[Route] = &[
         scope: RouteScope::CoordinatorWrite,
         body: BodyPolicy::Cap(256 * 1024),
         handler: Handler::CoordinatorPrompt,
+    },
+    Route {
+        method: "POST",
+        m: RouteMatch::OneId {
+            prefix: "/nodes/",
+            suffix: "/wait",
+        },
+        scope: RouteScope::CoordinatorRead,
+        body: BodyPolicy::Cap(16 * 1024),
+        handler: Handler::CoordinatorWait,
     },
     Route {
         method: "GET",
@@ -1109,6 +1120,7 @@ async fn run_handler(
         Handler::CoordinatorNodes => Http(routes::coordinator::list(req).await),
         Handler::CoordinatorLog => Http(routes::coordinator::log(req).await),
         Handler::CoordinatorPrompt => Http(routes::coordinator::prompt(req).await),
+        Handler::CoordinatorWait => Http(routes::coordinator::wait(req).await),
         Handler::CoordinatorMeshes => Http(routes::meshes::coordinator_list(req).await),
         Handler::Mcp => Http(routes::mcp::handle(req, role).await),
         Handler::McpMethodNotAllowed => Http(routes::mcp::method_not_allowed()),

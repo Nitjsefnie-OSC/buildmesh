@@ -123,6 +123,7 @@ POST /admin/devices/{id}/revoke -> Admin
 GET /nodes -> CoordinatorRead
 GET /nodes/{id}/log -> CoordinatorRead
 POST /nodes/{id}/prompt -> CoordinatorWrite
+POST /nodes/{id}/wait -> CoordinatorRead
 GET /meshes -> CoordinatorRead
 POST /mcp -> Mcp (coordinator token or Mesh Setup token)
 * /mcp -> Mcp (coordinator token or Mesh Setup token)

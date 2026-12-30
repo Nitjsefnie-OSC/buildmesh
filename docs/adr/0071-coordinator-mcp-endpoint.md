@@ -1,6 +1,6 @@
 # 71. The Coordinator API is also an MCP endpoint on the embedded server
 
-Status: accepted (2026-12-10); amended by ADR-0076 and 2026-12-27
+Status: accepted (2026-12-10); amended by ADR-0076, 2026-12-27 and 2026-12-30
 
 ## Context
 
@@ -75,6 +75,27 @@ repository. Node diffs and commands pass the same secret scrubber as transcripts
 GitHub text does not. Provider quotas and balances are readable too, without
 account emails. A diff over the engine's size limit is reported as too
 large instead of returned. No read tool changes anything.
+
+### Amendment, 2026-12-30: a wait is a held POST
+
+A Coordinator that prompted a node had to call `get_node` in a loop to learn
+that the turn ended, and each poll of an LLM-driven Coordinator is a model turn
+([issue #3370](https://github.com/alondero/buildmesh/issues/3370)).
+`wait_for_node`, and its route `POST /nodes/{id}/wait`, hold the request until
+the node reaches a state the caller named and answer with ordinary JSON, so the
+endpoint stays stateless and needs no server-initiated stream.
+
+- **The lifecycle events wake it, the database decides.** The wait subscribes to
+  the event broadcast before it reads the node, and reads again after an event
+  for that node, after lost events and at the deadline. It adds no detection.
+- **The cursor is the node's status with the time of its last change**, which
+  every lifecycle write moves, so no new column is needed. It is compared for
+  equality only. `send_prompt` returns the one from before its write.
+- **Waits have their own limit**, 16 of the server's 64 connections, so that
+  Coordinators cannot lock a phone out. A client that disconnects frees its
+  place.
+- **Access is checked again** each time a wait wakes, and a change of a
+  Coordinator token or switch wakes every wait.
 
 ## Considered alternatives
 

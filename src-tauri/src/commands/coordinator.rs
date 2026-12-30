@@ -7,6 +7,7 @@
 //! Pure sync — single SQLite read/write per command, run on Tauri's IPC
 //! worker (not the bounded tokio pool). Issue #1380 review point 4.
 
+use crate::coordinator::wait;
 use crate::db;
 use tauri::command;
 use ts_rs::TS;
@@ -37,14 +38,18 @@ pub fn get_coordinator_status() -> Result<CoordinatorStatus, String> {
 /// the surface is closed until the user explicitly opts in.
 #[command]
 pub fn set_coordinator_api_enabled(enabled: bool) -> Result<(), String> {
-    db::set_coordinator_api_enabled(enabled).map_err(|e| e.to_string())
+    db::set_coordinator_api_enabled(enabled).map_err(|e| e.to_string())?;
+    wait::wake();
+    Ok(())
 }
 
 /// Mint (or replace) the read-scoped coordinator token and return it for the
 /// user to copy. Replacing invalidates any previously issued token.
 #[command]
 pub fn generate_coordinator_read_token() -> Result<String, String> {
-    db::generate_coordinator_read_token().map_err(|e| e.to_string())
+    let token = db::generate_coordinator_read_token().map_err(|e| e.to_string())?;
+    wait::wake();
+    Ok(token)
 }
 
 // --- Drive (write) side (issue #319) ---
@@ -57,12 +62,16 @@ pub fn generate_coordinator_read_token() -> Result<String, String> {
 /// the ability to write to a node's PTY.
 #[command]
 pub fn set_coordinator_drive_enabled(enabled: bool) -> Result<(), String> {
-    db::set_coordinator_drive_enabled(enabled).map_err(|e| e.to_string())
+    db::set_coordinator_drive_enabled(enabled).map_err(|e| e.to_string())?;
+    wait::wake();
+    Ok(())
 }
 
 /// Mint (or replace) the drive-scoped coordinator token and return it for the
 /// user to copy. Distinct from the read token: a read token can never drive.
 #[command]
 pub fn generate_coordinator_drive_token() -> Result<String, String> {
-    db::generate_coordinator_drive_token().map_err(|e| e.to_string())
+    let token = db::generate_coordinator_drive_token().map_err(|e| e.to_string())?;
+    wait::wake();
+    Ok(token)
 }

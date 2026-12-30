@@ -11,8 +11,9 @@
 //! `auth::authorize(.., CoordinatorRead | CoordinatorWrite)` (issue #500) before any
 //! handler is reached.
 
-use crate::coordinator::{drive, enrichment, node_digest};
+use crate::coordinator::{drive, enrichment, node_digest, wait};
 use crate::db;
+use crate::http::auth::{self, RequiredScope};
 use crate::http::read_status::{read_response, serialized};
 use crate::http::response::Response;
 use crate::http::router::ParsedRequest;
@@ -69,12 +70,8 @@ where
 }
 
 pub fn node_json_blocking(node_id: i64) -> Result<Response, Unavailable> {
-    let rows = ReadOutcome::ok_or_unavailable(db::list_coordinator_node_rows()).into_result()?;
-    let (node, mesh, changed) = rows
-        .iter()
-        .find(|(node, _, _)| node.id == node_id)
-        .ok_or(Unavailable::Absent)?;
-    serialized("200 OK", &layered_digest(node, mesh, *changed)).map_err(Unavailable::Read)
+    let (node, mesh, changed) = wait::node_row(node_id)?;
+    serialized("200 OK", &layered_digest(&node, &mesh, changed)).map_err(Unavailable::Read)
 }
 
 fn layered_digest(
@@ -186,6 +183,72 @@ pub async fn prompt(req: &ParsedRequest) -> Response {
     prompt_body(req.id0(), &req.body).await
 }
 
+pub async fn wait(req: &ParsedRequest) -> Response {
+    wait_body(req, req.id0(), &req.body).await
+}
+
+pub async fn wait_body(req: &ParsedRequest, node_id: i64, body: &[u8]) -> Response {
+    let body = if body.is_empty() {
+        b"{}".as_slice()
+    } else {
+        body
+    };
+    let wait: wait::Wait = match serde_json::from_slice(body) {
+        Ok(wait) => wait,
+        Err(error) => {
+            return Response::json_error("400 Bad Request", &format!("Invalid JSON: {error}"));
+        }
+    };
+    if let Some(message) = wait.invalid() {
+        return Response::json_error("400 Bad Request", message);
+    }
+    let headers = req.headers.clone();
+    let denied = move || match auth::authorize(&headers, RequiredScope::CoordinatorRead, None) {
+        auth::AuthOutcome::Ok(_) => None,
+        auth::AuthOutcome::Unavailable => Some(Response::json_error(
+            "503 Service Unavailable",
+            "The coordinator token could not be checked",
+        )),
+        auth::AuthOutcome::Unauthorized | auth::AuthOutcome::Forbidden => {
+            Some(Response::json_error(
+                "401 Unauthorized",
+                "The coordinator token is no longer valid",
+            ))
+        }
+    };
+    let ended =
+        match wait::for_node(node_id, wait, crate::http::server::client_gone(), denied).await {
+            Ok(ended) => ended,
+            Err(wait::WaitError::Denied(response)) => return response,
+            Err(wait::WaitError::Read(failure)) => return read_response(&failure, "Unknown node"),
+            Err(wait::WaitError::TooManyWaits) => {
+                return Response::json_error(
+                    "429 Too Many Requests",
+                    &format!(
+                        "too_many_waits: {} waits are open; retry when one has ended",
+                        wait::MAX_OPEN_WAITS
+                    ),
+                )
+                .with_header("Retry-After", "5");
+            }
+            Err(wait::WaitError::ClientGone) => {
+                return Response::empty("499 Client Closed Request");
+            }
+        };
+    node_off_runtime(move || {
+        let (node, mesh, changed) = &ended.row;
+        let answer = serde_json::json!({
+            "node": layered_digest(node, mesh, *changed),
+            "reason": ended.reason,
+            "timed_out": ended.timed_out,
+            "cursor": wait::cursor(node),
+        });
+        serialized("200 OK", &answer).map_err(Unavailable::Read)
+    })
+    .await
+    .unwrap_or_else(|failure| read_response(&failure, "Unknown node"))
+}
+
 pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
     let parsed: PromptRequest = match serde_json::from_slice(body) {
         Ok(r) => r,
@@ -198,6 +261,11 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
         Err((status, message)) => {
             return Response::json_error(status, message);
         }
+    };
+
+    let cursor = match wait::current_cursor(node_id).await {
+        Ok(cursor) => cursor,
+        Err(failure) => return read_response(&failure, "Unknown node"),
     };
 
     // The idempotency replay lives *inside* `drive_node_with_key_async` and
@@ -223,6 +291,7 @@ pub async fn prompt_body(node_id: i64, body: &[u8]) -> Response {
                 // caller learns exactly what a retry must send to dedup.
                 "idempotency_key": idempotency_key,
                 "replayed": outcome.replayed,
+                "cursor": cursor.filter(|_| !outcome.replayed),
             })
             .to_string();
             Response::json("200 OK", body)
