@@ -306,6 +306,16 @@ impl SessionStatus {
             SessionStatus::Lost => "lost",
         }
     }
+
+    pub fn is_mid_turn(self) -> bool {
+        matches!(
+            self,
+            SessionStatus::Running
+                | SessionStatus::AwaitingInput
+                | SessionStatus::Pending
+                | SessionStatus::Spawning
+        )
+    }
 }
 /// A paired mobile/admin client identified by a persistent per-device token
 /// (issue #502, PRD #494). Generated to `src/types/generated/DeviceSession.ts`

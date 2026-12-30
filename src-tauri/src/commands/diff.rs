@@ -11,8 +11,11 @@
 //! [`crate::git::state`]: this module asks for a baseline and gets plain
 //! data back.
 
-use crate::commands::git::{ChangedFileList, GitStatus, GitSummary};
-use crate::models::{DiffCounts, DiffResult, MeshOverlapReport, OverlapPairConflict};
+use crate::commands::git::{reject_traversal, ChangedFileList, GitStatus, GitSummary};
+use crate::models::{
+    DiffCounts, DiffResult, HunkRange, MeshOverlapReport, NodeRevert, OverlapPairConflict,
+    RevertedPath,
+};
 use tauri::command;
 
 /// Diff two files on disk.
@@ -104,6 +107,31 @@ pub async fn diff_content_ids(
     crate::commands::run_blocking("diff_content_ids", move || {
         crate::diff::content_ids(node_id, &session_path, &file_paths)
             .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+#[command]
+pub async fn revert_node_change(
+    node_id: i64,
+    file_path: String,
+    content_id: String,
+    hunk: Option<HunkRange>,
+) -> Result<NodeRevert, String> {
+    crate::commands::run_blocking("revert_node_change", move || {
+        reject_traversal(&file_path)?;
+        crate::diff::revert::revert_node_change(node_id, &file_path, &content_id, hunk)
+    })
+    .await
+}
+
+#[command]
+pub async fn undo_node_revert(node_id: i64, files: Vec<RevertedPath>) -> Result<(), String> {
+    crate::commands::run_blocking("undo_node_revert", move || {
+        for file in &files {
+            reject_traversal(&file.path)?;
+        }
+        crate::diff::revert::undo_node_revert(node_id, &files)
     })
     .await
 }

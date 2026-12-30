@@ -13,9 +13,9 @@ use std::sync::atomic::AtomicBool;
 use difference_rs::{Changeset, Difference};
 
 use crate::env::to_host_path;
-use crate::git::diff::DiffEntry;
+use crate::git::diff::{DiffEntry, DiffPlan};
 use crate::git::state::Baseline;
-use crate::models::{DiffCounts, DiffHunk, DiffLine, DiffResult, FileDiff};
+use crate::models::{DiffCounts, DiffHunk, DiffLine, DiffResult, FileDiff, HunkRange};
 
 use super::cancel::cancel_requested;
 #[cfg(test)] // allow-test-in-production: the legacy whole-hunk renderer is a test seam.
@@ -255,10 +255,12 @@ pub fn build_hunk_with(
             )
         }
     };
-    let old_start = group.iter().find_map(|l| l.old_num).unwrap_or(0);
-    let new_start = group.iter().find_map(|l| l.new_num).unwrap_or(0);
-    let old_lines = group.iter().filter(|l| l.line_type != "add").count();
-    let new_lines = group.iter().filter(|l| l.line_type != "remove").count();
+    let HunkRange {
+        old_start,
+        old_lines,
+        new_start,
+        new_lines,
+    } = HunkRange::of(group);
     let lines_highlighted = highlight_group_lines_cancellable(group, highlight_path, cancel)?;
     Ok(DiffHunk {
         old_start,
@@ -270,6 +272,17 @@ pub fn build_hunk_with(
         lines: group.to_vec(),
         lines_highlighted,
     })
+}
+
+impl HunkRange {
+    pub(super) fn of(group: &[DiffLine]) -> Self {
+        Self {
+            old_start: group.iter().find_map(|l| l.old_num).unwrap_or(0),
+            new_start: group.iter().find_map(|l| l.new_num).unwrap_or(0),
+            old_lines: group.iter().filter(|l| l.line_type != "add").count(),
+            new_lines: group.iter().filter(|l| l.line_type != "remove").count(),
+        }
+    }
 }
 
 enum NewSide {
@@ -360,6 +373,19 @@ impl ContentIdentity {
         }
         self.with(new_side, new_side.read().as_deref())
     }
+}
+
+pub(super) fn shown_content_id(plan: &DiffPlan, now: Option<&[u8]>) -> Option<String> {
+    let has_file = plan.entries.iter().any(|entry| entry.status != "deleted");
+    if plan.entries.is_empty() || has_file != now.is_some() {
+        return None;
+    }
+    let ids = plan
+        .entries
+        .iter()
+        .map(|entry| ContentIdentity::of(entry).with(&NewSide::of(&plan.root, entry), now))
+        .collect::<Option<Vec<_>>>()?;
+    Some(ids.join("+"))
 }
 
 pub fn content_ids(

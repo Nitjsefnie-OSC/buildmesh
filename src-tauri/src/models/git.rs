@@ -191,6 +191,42 @@ pub struct DiffHunk {
     pub lines_highlighted: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "HunkRange.ts")]
+pub struct HunkRange {
+    #[ts(as = "i32")]
+    pub old_start: usize,
+    #[ts(as = "i32")]
+    pub old_lines: usize,
+    #[ts(as = "i32")]
+    pub new_start: usize,
+    #[ts(as = "i32")]
+    pub new_lines: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "StoredContent.ts")]
+pub struct StoredContent {
+    pub symlink: bool,
+    pub permissions: Option<u32>,
+    pub blob: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "RevertedPath.ts")]
+pub struct RevertedPath {
+    pub path: String,
+    pub before: Option<StoredContent>,
+    pub after: Option<StoredContent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "NodeRevert.ts")]
+pub struct NodeRevert {
+    pub files: Vec<RevertedPath>,
+    pub was_committed: bool,
+}
+
 /// A single line in a diff.
 ///
 /// Generated to src/types/generated/DiffLine.ts (issue #404). `Option<usize>`

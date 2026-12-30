@@ -585,6 +585,8 @@ pub fn run() {
             commands::diff::diff_node_file_against_base,
             commands::diff::diff_node_counts_against_base,
             commands::diff::diff_content_ids,
+            commands::diff::revert_node_change,
+            commands::diff::undo_node_revert,
             commands::diff::node_changed_files,
             commands::diff::node_changed_summary,
             commands::diff::get_mesh_overlap_report,

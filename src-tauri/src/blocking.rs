@@ -190,7 +190,9 @@ fn lane_for(label: &str) -> BlockingLane {
             | "spawn_issue_agent_mesh"
             | "spawn_new_agent_impl_create"
             | "revert_file"
+            | "revert_node_change"
             | "stage_file"
+            | "undo_node_revert"
     ) {
         BlockingLane::Git
     } else {
