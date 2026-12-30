@@ -79,7 +79,7 @@ fn without_hunk(
     let kept = hunk
         .iter()
         .filter_map(|line| match (line.old_num, line.new_num) {
-            (Some(_), Some(number)) => new_lines.get(number - 1),
+            (Some(number), Some(_)) => old_lines.get(number - 1),
             (Some(number), None) => old_lines.get(number - 1),
             _ => None,
         });
