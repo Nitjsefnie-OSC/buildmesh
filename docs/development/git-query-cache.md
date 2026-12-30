@@ -137,10 +137,11 @@ window.
 
 ### Write-path invalidation for Stage and Revert
 
-**Stage File** and **Revert File** in the diff overlay change what git says
+**Stage File**, **Revert File**, **Revert hunk** and its **Undo** in the diff overlay change what git says
 about a file, and staging in a linked worktree sends no `GIT_CHANGED`: the index
-of such a worktree lies outside the folder the watcher observes. After either
-one succeeds, the overlay calls `invalidateWorktreeChanges(gitPath)`
+of such a worktree lies outside the folder the watcher observes. After any of
+them succeeds, and after a revert to the merge-base that was refused, the overlay
+calls `invalidateWorktreeChanges(gitPath)`
 (`src/hooks/invalidateWorktreeChanges.ts`). It drops the cached working-tree
 status, the Node Change Set of every node on that path, the repository summary
 and the health of every Mesh whose root is that path, and refetches those that

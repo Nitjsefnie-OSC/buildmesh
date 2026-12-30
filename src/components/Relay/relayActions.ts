@@ -55,6 +55,12 @@ export function draftReply(nodeId: number): void {
   draftTo(nodeId, useRelayStore.getState().draft, true);
 }
 
+export function draftNote(nodeId: number, note: string): void {
+  const draft = useRelayStore.getState().draft.trimEnd();
+  draftTo(nodeId, `${draft}${draft && '\n\n'}${escapeDraft(note)}`, true);
+  backToRelay();
+}
+
 export function draftDiagnosis(card: RollupCard): void {
   const subject = card.nodeId === undefined ? card.nodeName : `${card.meshName} / ${card.nodeName}`;
   updateRelayComposer({
