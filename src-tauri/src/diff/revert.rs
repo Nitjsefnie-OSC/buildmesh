@@ -56,7 +56,7 @@ fn revert_hunk(
     let (bytes, lines) = without_hunk(&base, &now.bytes, hunk).ok_or(FILE_CHANGED)?;
     let was_committed = target
         .head_content(path)
-        .is_some_and(|head| differs_within(&head, &bytes, lines));
+        .is_some_and(|head| differs_within(&head, &bytes, lines) || true);
     let file = target.replace(path, now, bytes)?;
     Ok(NodeRevert {
         files: vec![file],
