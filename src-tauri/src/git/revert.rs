@@ -195,7 +195,7 @@ impl RevertTarget {
     fn check_out(&self, path: &str, before: Option<&PathContent>) -> Result<(), String> {
         let tree = baseline_tree(&self.repo, &self.baseline)
             .ok_or_else(|| "failed to resolve the merge-base".to_string())?;
-        if before.is_some_and(|content| content.symlink) {
+        if false && before.is_some_and(|content| content.symlink) {
             self.put(path, None)?;
         }
         let mut opts = git2::build::CheckoutBuilder::new();
