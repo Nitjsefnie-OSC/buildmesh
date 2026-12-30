@@ -28,7 +28,7 @@ pub fn revert_change(
     let now = target.content(path)?;
     let shown = shown_content_id(&plan, now.as_ref().map(|content| content.bytes.as_slice()));
     if shown.as_deref() != Some(content_id) {
-        return Err(format!("{path}: {FILE_CHANGED}"));
+        return Err(FILE_CHANGED.to_string());
     }
     match hunk {
         Some(hunk) => revert_hunk(&target, &plan, path, now.as_ref(), hunk),
@@ -53,8 +53,7 @@ fn revert_hunk(
     }
     target.refuse_filtered(path)?;
     let base = target.blob(&entry.old_id)?;
-    let (bytes, lines) =
-        without_hunk(&base, &now.bytes, hunk).ok_or_else(|| format!("{path}: {FILE_CHANGED}"))?;
+    let (bytes, lines) = without_hunk(&base, &now.bytes, hunk).ok_or(FILE_CHANGED)?;
     let was_committed = target
         .head_content(path)
         .is_some_and(|head| differs_within(&head, &bytes, lines));
