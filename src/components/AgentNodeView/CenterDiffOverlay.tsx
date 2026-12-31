@@ -234,6 +234,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const reqId = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const includeLargeRef = useRef(false);
+  const [loadedLarge, setLoadedLarge] = useState(false);
+  const viewRef = useRef<object | null>(null);
 
   const fetchDiff = useCallback(
     (opts?: { background?: boolean; includeLarge?: boolean }) => {
@@ -260,6 +262,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
         .then((d) => {
           if (reqId.current !== myId) return;
           if (opts?.includeLarge) includeLargeRef.current = true;
+          setLoadedLarge(includeLarge);
           setFiles(d.files);
           // A successful refresh — background OR explicit — clears the
           // chip so a transient error doesn't haunt the overlay past
@@ -301,6 +304,11 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
 
   useEffect(() => {
     includeLargeRef.current = false;
+    viewRef.current = {};
+    return () => {
+      viewRef.current = null;
+      setRevertConfirm(null);
+    };
   }, [diff.filePath, diff.source, diff.nodeId, diff.rootPath]);
 
   const loadLargeFile = useCallback(
@@ -345,7 +353,9 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     || Boolean(!failed && files?.some((file) => file.large && file.new_bytes <= MAX_IDENTIFIED_BYTES));
   const revertBlocked = nodeRevert
     ? nodeRevert.blocked ?? (canIdentify ? null : noContentReason(files, diff.filePath, failed, 'reverted'))
-    : null;
+    : diff.source === 'base' && !identity ? 'The agent has not loaded' : null;
+  const hunkBlocked = revertBlocked
+    ?? (loadedLarge ? 'The diff is too large to revert one hunk. Revert the whole file instead' : null);
   const quickActions = {
     onStageFile: () => {
       const path = diff.filePath;
@@ -369,8 +379,10 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
         setRevertConfirm({ path, contentId: contentId ?? null });
         return;
       }
+      const view = viewRef.current;
       diffContentIds(diff.nodeId, diff.rootPath, [path])
         .then((ids) => {
+          if (viewRef.current !== view) return;
           if (!ids[path]) throw new Error('its content could not be read');
           setRevertConfirm({ path, contentId: ids[path] });
         })
@@ -534,7 +546,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   mode={viewMode}
                   onModeChange={setViewMode}
                   onLoadLargeFile={loadLargeFile}
-                  hunkRevert={nodeRevert ? { blocked: revertBlocked, run: revertHunk } : undefined}
+                  hunkRevert={nodeRevert ? { blocked: hunkBlocked, run: revertHunk } : undefined}
                 />
                 </>}
           </ChangesetNavigation>

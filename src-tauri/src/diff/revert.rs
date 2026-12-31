@@ -1,5 +1,8 @@
+use std::borrow::Cow;
+
 use super::engine::{
-    compute_file_diff, group_into_hunks, repo_relative_path, shown_content_id, CONTEXT_LINES,
+    compute_file_diff, group_into_hunks, repo_relative_path, shown_content_id, too_large_to_diff,
+    CONTEXT_LINES,
 };
 use crate::env::to_host_path;
 use crate::git::diff::DiffPlan;
@@ -26,7 +29,18 @@ pub fn revert_change(
         .map_err(|e| e.to_string())?;
     let target = RevertTarget::open(repo_path, baseline)?;
     let now = target.content(path)?;
-    let shown = shown_content_id(&plan, now.as_ref().map(|content| content.bytes.as_slice()));
+    let shown_bytes = now.as_ref().map(|content| {
+        if content.symlink {
+            Cow::Owned(
+                String::from_utf8_lossy(&content.bytes)
+                    .into_owned()
+                    .into_bytes(),
+            )
+        } else {
+            Cow::Borrowed(content.bytes.as_slice())
+        }
+    });
+    let shown = shown_content_id(&plan, shown_bytes.as_deref());
     if shown.as_deref() != Some(content_id) {
         return Err(FILE_CHANGED.to_string());
     }
@@ -53,10 +67,16 @@ fn revert_hunk(
     }
     target.refuse_filtered(path)?;
     let base = target.blob(&entry.old_id)?;
+    let head = target.head_content(path);
+    if [Some(&base), head.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|old| too_large_to_diff(old, &now.bytes))
+    {
+        return Err(whole_file_only());
+    }
     let (bytes, lines) = without_hunk(&base, &now.bytes, hunk).ok_or(FILE_CHANGED)?;
-    let was_committed = target
-        .head_content(path)
-        .is_some_and(|head| differs_within(&head, &bytes, lines));
+    let was_committed = head.is_some_and(|head| differs_within(&head, &bytes, lines));
     let file = target.replace(path, now, bytes)?;
     Ok(NodeRevert {
         files: vec![file],

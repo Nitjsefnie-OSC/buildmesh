@@ -41,14 +41,7 @@ impl RevertTarget {
     }
 
     pub fn content(&self, path: &str) -> Result<Option<PathContent>, String> {
-        let rel = Path::new(path);
-        if let Some(place) = not_a_folder_above(&self.root, rel) {
-            return Err(format!(
-                "cannot revert {path}: {} is in the way",
-                place.display()
-            ));
-        }
-        let full = self.root.join(rel);
+        let full = self.place_of(path)?;
         let failed = |e: std::io::Error| format!("failed to read {path}: {e}");
         let found = match std::fs::symlink_metadata(&full) {
             Ok(found) => found,
@@ -77,6 +70,36 @@ impl RevertTarget {
             permissions: permissions_of(&found),
             bytes: std::fs::read(&full).map_err(failed)?,
         }))
+    }
+
+    fn content_after_rename(
+        &self,
+        path: &str,
+        renamed: &[String],
+    ) -> Result<Option<PathContent>, String> {
+        let (rel, full) = (Path::new(path), self.root.join(path));
+        let gave_way = renamed.iter().map(Path::new).any(|other| {
+            not_a_folder_above(&self.root, rel) == Some(other)
+                || holds_only(&full, &self.root.join(other))
+        });
+        if gave_way {
+            return Ok(None);
+        }
+        self.content(path)
+    }
+
+    fn place_of(&self, path: &str) -> Result<PathBuf, String> {
+        let rel = Path::new(path);
+        if rel.iter().any(|part| part.eq_ignore_ascii_case(".git")) {
+            return Err(format!("cannot revert {path}: it belongs to Git"));
+        }
+        if let Some(place) = not_a_folder_above(&self.root, rel) {
+            return Err(format!(
+                "cannot revert {path}: {} is in the way",
+                place.display()
+            ));
+        }
+        Ok(self.root.join(rel))
     }
 
     pub fn blob(&self, id: &str) -> Result<Vec<u8>, String> {
@@ -141,37 +164,51 @@ impl RevertTarget {
                 "cannot revert {path}: it was a submodule. Use Git in a terminal instead."
             )),
             _ => {
-                let mut changed = Vec::new();
-                if let Some(old_path) = renamed_from(&self.repo, &self.baseline, rel)? {
-                    let old = old_path.to_string_lossy().into_owned();
-                    self.refuse_filtered(&old)?;
-                    if let Some(blocker) = in_the_way_of(&self.root, &old_path) {
-                        return Err(format!(
-                            "cannot restore {old}: {} is in the way",
-                            blocker.display()
-                        ));
-                    }
-                    self.check_out(&old, None)?;
-                    changed.push((old, None));
+                let Some(old_path) = renamed_from(&self.repo, &self.baseline, rel)? else {
+                    self.put(path, None)?;
+                    return self.outcome(base.as_ref(), vec![(path.to_string(), stored)]);
+                };
+                let old = old_path.to_string_lossy().into_owned();
+                self.refuse_filtered(&old)?;
+                let old_place = self.root.join(&old_path);
+                let gives_way = |place: &Path| {
+                    place == rel
+                        || (place == old_path && holds_only(&old_place, &self.root.join(rel)))
+                };
+                if let Some(blocker) =
+                    in_the_way_of(&self.root, &old_path).filter(|place| !gives_way(place))
+                {
+                    return Err(format!(
+                        "cannot restore {old}: {} is in the way",
+                        blocker.display()
+                    ));
                 }
                 self.put(path, None)?;
-                changed.push((path.to_string(), stored));
-                self.outcome(base.as_ref(), changed)
+                self.check_out(&old, None)
+                    .and_then(|()| {
+                        let changed = vec![(old.clone(), None), (path.to_string(), stored)];
+                        self.outcome(base.as_ref(), changed)
+                    })
+                    .map_err(|error| {
+                        self.put(&old, None).ok();
+                        also(error, self.put(path, before))
+                    })
             }
         }
     }
 
     pub fn undo(&self, files: &[RevertedPath]) -> Result<(), String> {
-        let mut earlier = Vec::new();
+        let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+        let mut steps = Vec::new();
         for file in files {
-            let now = self.content(&file.path)?;
+            let now = self.content_after_rename(&file.path, &paths)?;
             if self.fingerprint(now.as_ref())? != file.after {
                 return Err(format!(
                     "{} has changed since the revert, so nothing was undone.",
                     file.path
                 ));
             }
-            let content = match &file.before {
+            let earlier = match &file.before {
                 Some(stored) => Some(PathContent {
                     symlink: stored.symlink,
                     permissions: stored.permissions,
@@ -179,11 +216,16 @@ impl RevertTarget {
                 }),
                 None => None,
             };
-            earlier.push((&file.path, content));
+            steps.push((&file.path, now, earlier));
         }
-        earlier.sort_by_key(|(_, content)| content.is_none());
-        for (path, content) in &earlier {
-            self.put(path, content.as_ref())?;
+        steps.sort_by_key(|(_, _, earlier)| earlier.is_some());
+        for (done, (path, _, earlier)) in steps.iter().enumerate() {
+            if let Err(error) = self.put(path, earlier.as_ref()) {
+                let back = steps[..done].iter().rev();
+                return Err(back.fold(error, |error, (path, now, _)| {
+                    also(error, self.put(path, now.as_ref()))
+                }));
+            }
         }
         Ok(())
     }
@@ -195,8 +237,18 @@ impl RevertTarget {
     fn check_out(&self, path: &str, before: Option<&PathContent>) -> Result<(), String> {
         let tree = baseline_tree(&self.repo, &self.baseline)
             .ok_or_else(|| "failed to resolve the merge-base".to_string())?;
-        if before.is_some_and(|content| content.symlink) {
+        let place = self.root.join(path);
+        let failed = |e: std::io::Error| format!("failed to restore {path}: {e}");
+        let libgit2_needs_a_folder_there = matches!(
+            entry_at(self.head_tree().as_ref(), Path::new(path)),
+            Some((_, _, Some(ObjectType::Tree)))
+        );
+        remove_empty_folders(&place).map_err(failed)?;
+        if libgit2_needs_a_folder_there || before.is_some_and(|content| content.symlink) {
             self.put(path, None)?;
+        }
+        if libgit2_needs_a_folder_there {
+            std::fs::create_dir_all(&place).map_err(failed)?;
         }
         let mut opts = git2::build::CheckoutBuilder::new();
         opts.force();
@@ -207,13 +259,12 @@ impl RevertTarget {
                     .map(drop)
                     .ok_or_else(|| format!("failed to restore {path}: git did not write the file"))
             });
-        if let Err(error) = written {
-            if let Some(before) = before {
-                self.put(path, Some(before))?;
-            }
-            return Err(error);
-        }
-        Ok(())
+        written.map_err(|error| {
+            let back = remove_empty_folders(&place)
+                .map_err(failed)
+                .and_then(|()| self.put(path, before));
+            also(error, back)
+        })
     }
 
     fn outcome(
@@ -226,10 +277,12 @@ impl RevertTarget {
             let path = Path::new(path);
             entry_at(base, path) != entry_at(head.as_ref(), path)
         });
+        let paths: Vec<String> = changed.iter().map(|(path, _)| path.clone()).collect();
         let files = changed
             .into_iter()
             .map(|(path, before)| {
-                let after = self.fingerprint(self.content(&path)?.as_ref())?;
+                let now = self.content_after_rename(&path, &paths)?;
+                let after = self.fingerprint(now.as_ref())?;
                 Ok(RevertedPath {
                     path,
                     before,
@@ -255,7 +308,7 @@ impl RevertTarget {
     }
 
     fn put(&self, path: &str, content: Option<&PathContent>) -> Result<(), String> {
-        let full = self.root.join(path);
+        let full = self.place_of(path)?;
         let written = match content {
             Some(content) => write_content(&full, content),
             None => match std::fs::remove_file(&full) {
@@ -295,7 +348,40 @@ fn not_a_folder_above<'p>(root: &Path, path: &'p Path) -> Option<&'p Path> {
     })
 }
 
+fn holds_only(folder: &Path, file: &Path) -> bool {
+    let is_folder =
+        |place: &Path| std::fs::symlink_metadata(place).is_ok_and(|found| found.is_dir());
+    file != folder
+        && std::fs::symlink_metadata(file).is_ok()
+        && file.starts_with(folder)
+        && file
+            .ancestors()
+            .skip(1)
+            .take_while(|place| place.starts_with(folder))
+            .all(|place| {
+                is_folder(place) && std::fs::read_dir(place).is_ok_and(|found| found.count() == 1)
+            })
+}
+
+fn remove_empty_folders(place: &Path) -> std::io::Result<()> {
+    if !std::fs::symlink_metadata(place).is_ok_and(|found| found.is_dir()) {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(place)? {
+        remove_empty_folders(&entry?.path())?;
+    }
+    std::fs::remove_dir(place)
+}
+
+fn also(error: String, next: Result<(), String>) -> String {
+    match next {
+        Ok(()) => error,
+        Err(next) => format!("{error}. Then it {next}"),
+    }
+}
+
 fn write_content(path: &Path, content: &PathContent) -> std::io::Result<()> {
+    remove_empty_folders(path)?;
     let folder = path.parent().unwrap_or(path);
     std::fs::create_dir_all(folder)?;
     let mut builder = tempfile::Builder::new();

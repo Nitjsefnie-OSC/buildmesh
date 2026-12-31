@@ -43,6 +43,7 @@ const hunk = (start: number, types: string): DiffHunk => {
 const REVERTED = { files: [{ path: PATH, before: null, after: null }], was_committed: true };
 let file: Partial<FileDiff>;
 let answer: () => Promise<unknown>;
+let identify: () => Promise<unknown>;
 
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -58,20 +59,21 @@ beforeEach(() => {
   resetPathInvalidatedCacheForTests();
   file = { content_id: 'shown', hunks: [hunk(10, '  -++  '), hunk(40, '  --  ')] };
   answer = () => Promise.resolve(REVERTED);
+  identify = () => Promise.resolve({ [PATH]: 'large-id' });
   vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation((cmd: string) => {
+  vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
     switch (cmd) {
       case 'diff_node_file_against_base':
       case 'diff_file_against_head':
         return Promise.resolve({ files: [{
-          path: PATH, status: 'modified', old_path: null, additions: 2, deletions: 1, binary: false, large: false,
+          path: (args as { filePath: string }).filePath, status: 'modified', old_path: null, additions: 2, deletions: 1, binary: false, large: false,
           old_bytes: 1, new_bytes: 1, ...file,
         }] });
       case 'node_changed_files':
       case 'get_git_status':
         return Promise.resolve(changedFileList([{ path: PATH, status: 'modified', additions: 2, deletions: 1 }]));
       case 'diff_content_ids':
-        return Promise.resolve({ [PATH]: 'large-id' });
+        return identify();
       case 'revert_node_change':
       case 'undo_node_revert':
         return answer();
@@ -128,6 +130,56 @@ describe('Reverting a part of an agent\'s changes (issue #3372)', () => {
     await screen.findByTestId('reverted-bar');
     expect(calls('revert_node_change')).toEqual([{ nodeId: 7, filePath: PATH, contentId, hunk: null }]);
     expect(calls('revert_file')).toEqual([]);
+  });
+
+  it.each([
+    ['another file is on screen', () => ({ ...BASE, filePath: 'src/b.ts' })],
+    ['the diff is closed', () => null],
+  ])('asks nothing about a large file once %s', async (_what, next) => {
+    file = { ...file, large: true, content_id: undefined, hunks: [] };
+    let found: (ids: unknown) => void = () => {};
+    identify = () => new Promise((resolve) => { found = resolve; });
+    const { rerender } = render(<CenterDiffOverlay diff={BASE} />);
+    await screen.findByText(/Large file/);
+    fireEvent.click(button('Revert File'));
+    await waitFor(() => expect(calls('diff_content_ids')).toHaveLength(1));
+    const diff = next();
+    rerender(diff ? <CenterDiffOverlay diff={diff} /> : <></>);
+    if (diff) await waitFor(() => expect(button('Revert File').getAttribute('aria-disabled')).toBe('false'));
+    await act(async () => found({ [PATH]: 'large-id' }));
+    expect(screen.queryByText(/You can undo this/)).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it('drops the question about a file that is no longer on screen', async () => {
+    const { rerender } = render(<CenterDiffOverlay diff={BASE} />);
+    await screen.findAllByText(/^@@/);
+    fireEvent.click(button('Revert File'));
+    await screen.findByText(/You can undo this/);
+    rerender(<CenterDiffOverlay diff={{ ...BASE, filePath: 'src/b.ts' }} />);
+    await waitFor(() => expect(screen.queryByText(/You can undo this/)).toBeNull());
+  });
+
+  it('reverts a large file only as a whole, also once its diff is loaded', async () => {
+    const hunks = file.hunks;
+    file = { ...file, large: true, content_id: undefined, hunks: [] };
+    await open();
+    file = { ...file, large: false, content_id: 'shown', hunks };
+    fireEvent.click(button('Load full diff'));
+    await screen.findAllByText(/^@@/);
+    expect(blocked(/^Revert hunk @@ -10/)).toBe(true);
+    expect(button(/^Revert hunk @@ -10/).title).toContain('Revert the whole file');
+    expect(blocked('Revert File')).toBe(false);
+  });
+
+  it('never falls back to HEAD while the agent of the diff is unknown', async () => {
+    seedAgentNodes([], null);
+    await open();
+    expect(blocked('Revert File')).toBe(true);
+    fireEvent.click(button('Revert File'));
+    expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull();
+    act(() => seedAgentNodes([node()], 7));
+    expect(blocked('Revert File')).toBe(false);
   });
 
   it('waits while the agent is mid-turn, and names the reason', async () => {

@@ -42,6 +42,11 @@ pub(crate) fn count_lines(bytes: &[u8]) -> usize {
     newlines + usize::from(!bytes.is_empty() && bytes.last() != Some(&b'\n'))
 }
 
+pub(super) fn too_large_to_diff(old: &[u8], new: &[u8]) -> bool {
+    old.len() + new.len() > MAX_DIFF_COMBINED_BYTES
+        || count_lines(old) + count_lines(new) > MAX_DIFF_COMBINED_LINES
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LineChange {
     Context,
