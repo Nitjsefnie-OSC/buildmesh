@@ -39,6 +39,7 @@ pub mod baseline;
 pub mod cancel;
 pub mod engine;
 pub mod highlight;
+pub mod revert;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

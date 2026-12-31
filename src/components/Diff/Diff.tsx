@@ -247,11 +247,42 @@ export const DiffLineRow = memo(function DiffLineRow({
   );
 });
 
+export interface HunkRevert {
+  blocked: string | null;
+  run: (file: FileDiff, hunk: DiffHunk) => void;
+}
+
 interface HunkBlockProps {
   hunk: DiffHunk;
   last: boolean;
+  revert?: { blocked: string | null; run: () => void };
   find?: DiffFindView | null;
   findKey?: string;
+}
+
+function HunkHeader({ hunk, revert }: Pick<HunkBlockProps, 'hunk' | 'revert'>) {
+  const range = `@@ -${hunk.old_start},${hunk.old_lines} +${hunk.new_start},${hunk.new_lines} @@`;
+  return (
+    <div className="flex items-center gap-3 px-2 py-0.5 bg-bg-overlay/60 text-text-muted select-none">
+      <span>{range}</span>
+      {revert && (
+        <button
+          type="button"
+          aria-label={`Revert hunk ${range}`}
+          aria-disabled={revert.blocked !== null}
+          title={revert.blocked ?? 'Put these lines back as they were when this agent branched'}
+          onClick={() => {
+            if (revert.blocked === null) revert.run();
+          }}
+          className={`min-h-[24px] rounded-md px-2 text-micro transition-colors ${
+            revert.blocked === null ? 'text-text-secondary hover:bg-bg-card-hover hover:text-accent-red' : 'cursor-default'
+          }`}
+        >
+          Revert hunk
+        </button>
+      )}
+    </div>
+  );
 }
 
 function currentLineIn(find: DiffFindView | null | undefined, findKey: string): number {
@@ -263,7 +294,7 @@ function currentLineIn(find: DiffFindView | null | undefined, findKey: string): 
  *  can package a section of its raw patch text into a `HunkBlock` and render
  *  it through the same body — `PrPatch` builds `DiffLine[]` per `@@` group
  *  and threads them through here. */
-export function HunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProps) {
+export function HunkBlock({ hunk, last, revert, find, findKey = '' }: HunkBlockProps) {
   const currentLine = currentLineIn(find, findKey);
   const rows = useWindowedReveal(hunk.lines.length, DIFF_ROW_WINDOW, currentLine + 1);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -271,9 +302,7 @@ export function HunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProps) {
   const outlinedLine = canHighlight() ? -1 : currentLine;
   return (
     <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
-      <div className="px-2 py-0.5 bg-bg-overlay/60 text-text-muted select-none">
-        @@ -{hunk.old_start},{hunk.old_lines} +{hunk.new_start},{hunk.new_lines} @@
-      </div>
+      <HunkHeader hunk={hunk} revert={revert} />
       {hunk.lines.slice(0, rows.visible).map((line, i) => (
         <DiffLineRow key={i} index={i} line={line} html={hunk.lines_highlighted?.[i]} outlined={i === outlinedLine} />
       ))}
@@ -356,7 +385,7 @@ const SplitRowView = memo(function SplitRowView({
 /** A hunk rendered side-by-side: `@@ … @@` header + aligned rows. Rows are
  *  paired by `alignHunkRows` (issue #1374) — a remove+add run shares one
  *  row, so left and right panes stay in sync without line desynchronization. */
-export function SplitHunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProps) {
+export function SplitHunkBlock({ hunk, last, revert, find, findKey = '' }: HunkBlockProps) {
   const aligned = useMemo(() => {
     const indexes = lineIndexes(hunk);
     const indexOf = (line: DiffLine | null) => (line === null ? undefined : indexes.get(line));
@@ -376,9 +405,7 @@ export function SplitHunkBlock({ hunk, last, find, findKey = '' }: HunkBlockProp
   const outlinedRow = canHighlight() ? -1 : currentRow;
   return (
     <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
-      <div className="px-2 py-0.5 bg-bg-overlay/60 text-text-muted select-none">
-        @@ -{hunk.old_start},{hunk.old_lines} +{hunk.new_start},{hunk.new_lines} @@
-      </div>
+      <HunkHeader hunk={hunk} revert={revert} />
       {aligned.slice(0, rows.visible).map((aligned, i) => (
         <SplitRowView key={i} {...aligned} outlined={i === outlinedRow} />
       ))}
@@ -454,10 +481,12 @@ export function FileDiffCard({
   onLoadLargeFile,
   mode,
   onModeChange,
+  hunkRevert,
   find,
   section = 0,
 }: {
   file: FileDiff;
+  hunkRevert?: HunkRevert;
   find?: DiffFindView | null;
   section?: number;
   defaultOpen?: boolean;
@@ -492,6 +521,9 @@ export function FileDiffCard({
   // (`useDiffViewMode()` is the canonical sink).
   const meta = fileDiffStatusMeta(file.status);
   const kind = fileKindWord(file);
+  const revertOf = (hunk: DiffHunk) => (hunkRevert && file.status === 'modified' && !kind && !file.submodule
+    ? { blocked: hunkRevert.blocked, run: () => hunkRevert.run(file, hunk) }
+    : undefined);
   const { dir, name } = splitPath(file.path);
 
   return (
@@ -627,6 +659,7 @@ export function FileDiffCard({
                         key={i}
                         hunk={hunk}
                         last={i === file.hunks.length - 1}
+                        revert={revertOf(hunk)}
                         find={find}
                         findKey={`${section}:${i}`}
                       />
@@ -638,6 +671,7 @@ export function FileDiffCard({
                         key={i}
                         hunk={hunk}
                         last={i === file.hunks.length - 1}
+                        revert={revertOf(hunk)}
                         find={find}
                         findKey={`${section}:${i}`}
                       />
@@ -687,8 +721,10 @@ export function Diff({
   onLoadLargeFile,
   mode,
   onModeChange,
+  hunkRevert,
 }: {
   files: FileDiff[];
+  hunkRevert?: HunkRevert;
   /** Threaded to each card's "open in center overlay" affordance (#379). */
   onOpenFile?: (path: string) => void;
   onLoadLargeFile?: (path: string) => void | Promise<void>;
@@ -723,6 +759,7 @@ export function Diff({
           onLoadLargeFile={onLoadLargeFile}
           mode={mode}
           onModeChange={onModeChange}
+          hunkRevert={hunkRevert}
           find={find}
           section={section}
         />

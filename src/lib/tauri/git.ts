@@ -5,6 +5,9 @@ import type { DiffCounts } from '../../types/generated/DiffCounts';
 import type { DiffHunk } from '../../types/generated/DiffHunk';
 import type { DiffLine } from '../../types/generated/DiffLine';
 import type { DiffResult } from '../../types/generated/DiffResult';
+import type { HunkRange } from '../../types/generated/HunkRange';
+import type { NodeRevert } from '../../types/generated/NodeRevert';
+import type { RevertedPath } from '../../types/generated/RevertedPath';
 import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
 import type { WorktreeDeleteRequest } from '../../types/generated/WorktreeDeleteRequest';
 import type { FileDiff } from '../../types/generated/FileDiff';
@@ -127,6 +130,12 @@ export type { DiffCounts };
 
 export const diffContentIds = (nodeId: number | null, sessionPath: string, filePaths: string[]) =>
   _invoke<Record<string, string>>('diff_content_ids', { nodeId, sessionPath, filePaths });
+
+export const revertNodeChange = (nodeId: number, filePath: string, contentId: string, hunk: HunkRange | null) =>
+  _invoke<NodeRevert>('revert_node_change', { nodeId, filePath, contentId, hunk });
+
+export const undoNodeRevert = (nodeId: number, files: RevertedPath[]) =>
+  _invoke<void>('undo_node_revert', { nodeId, files });
 
 /** Lightweight base-relative file list for an Agent Node. The command
  * returns paths, statuses, and line counts without building or highlighting

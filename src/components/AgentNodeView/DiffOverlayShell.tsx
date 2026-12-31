@@ -66,6 +66,7 @@ export interface DiffOverlayShellProps {
 export interface DiffQuickActions {
   onStageFile: () => void;
   onRevertFile: () => void;
+  revertBlocked?: string | null;
   onCopyDiff: () => void;
 }
 
@@ -181,6 +182,7 @@ export function DiffOverlayShell({
  *  icon+text buttons so the toolbar stays scannable; each button's error
  *  handling lives in the action callbacks the head/base body provides. */
 function DiffQuickActionsButtons({ actions }: { actions: DiffQuickActions }) {
+  const revertBlocked = actions.revertBlocked ?? null;
   return (
     <div className="flex items-center gap-1 shrink-0" data-testid="diff-quick-actions">
       <button
@@ -193,9 +195,16 @@ function DiffQuickActionsButtons({ actions }: { actions: DiffQuickActions }) {
       </button>
       <button
         type="button"
-        onClick={actions.onRevertFile}
-        title="Revert this file's changes"
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro text-text-secondary hover:text-accent-red hover:bg-bg-card transition-colors border border-border-subtle"
+        onClick={() => {
+          if (revertBlocked === null) actions.onRevertFile();
+        }}
+        aria-disabled={revertBlocked !== null}
+        title={revertBlocked ?? "Revert this file's changes"}
+        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro transition-colors border border-border-subtle ${
+          revertBlocked === null
+            ? 'text-text-secondary hover:text-accent-red hover:bg-bg-card'
+            : 'cursor-default text-text-muted'
+        }`}
       >
         Revert File
       </button>

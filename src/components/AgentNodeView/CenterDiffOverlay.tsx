@@ -43,8 +43,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   diffFileAgainstHead,
   diffNodeFileAgainstBase,
+  diffContentIds,
   stageFile,
   revertFile,
+  type DiffHunk,
   type DiffResult,
   type FileDiff,
 } from '../../lib/tauri';
@@ -62,12 +64,14 @@ import { useChangedFiles } from '../../hooks/useChangedFiles';
 import { useLocalChangesetReview } from '../../hooks/useChangesetReview';
 import { joinContentIds, type ContentId } from '../../lib/reviewMarks';
 import { useGitPathInvalidation } from '../../hooks/useGitPathInvalidation';
+import { useNodeRevert } from '../../hooks/useNodeRevert';
 import { invalidateWorktreeChanges } from '../../hooks/invalidateWorktreeChanges';
 import { Diff } from '../Diff/Diff';
 import { buildDiffClipboardText } from '../Diff/diffPatchText';
 import { PrDiffView } from './PrDiffView';
 import { DiffOverlayShell } from './DiffOverlayShell';
 import { ChangesetNavigation } from './ChangesetNavigation';
+import { RevertedBar } from './RevertedBar';
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { LoadingState } from '../shared/Spinner';
 import { NodeIdentityBranch } from '../shared/NodeIdentityMeta';
@@ -187,11 +191,11 @@ function shownContent(files: FileDiff[] | null, path: string): ContentId | undef
 
 const MAX_IDENTIFIED_BYTES = 64 * 1024 * 1024;
 
-function noContentReason(files: FileDiff[] | null, path: string, failed: boolean): string {
+function noContentReason(files: FileDiff[] | null, path: string, failed: boolean, action = 'marked'): string {
   if (failed) return 'The diff could not be loaded';
   if (files === null || files.some((file) => file.path !== path)) return 'The diff has not loaded';
   if (files.length === 0) return 'The file has no changes';
-  if (files.some((file) => file.new_bytes > MAX_IDENTIFIED_BYTES)) return 'A file over 64 MiB cannot be marked';
+  if (files.some((file) => file.new_bytes > MAX_IDENTIFIED_BYTES)) return `A file over 64 MiB cannot be ${action}`;
   if (files.some((file) => file.large)) return 'The whole diff has to load first';
   return 'The file could not be read';
 }
@@ -215,7 +219,10 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   // (Revert discards uncommitted work for tracked files, outright
   // deletes untracked files). Stage is non-destructive (the file's
   // working copy is unchanged) so it does NOT need a confirm gate.
-  const [revertConfirmFilePath, setRevertConfirmFilePath] = useState<string | null>(null);
+  const [revertConfirm, setRevertConfirm] = useState<{ path: string; contentId: string | null } | null>(null);
+  const nodeRevert = useNodeRevert(
+    diff.source === 'base' && identity?.isWorktree ? diff.nodeId : null, diff.rootPath,
+  );
 
   // Issue #1181 — per-file diffs also go through `run_blocking`, and rapid
   // file switching in
@@ -227,6 +234,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const reqId = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const includeLargeRef = useRef(false);
+  const [loadedLarge, setLoadedLarge] = useState(false);
+  const viewRef = useRef<object | null>(null);
 
   const fetchDiff = useCallback(
     (opts?: { background?: boolean; includeLarge?: boolean }) => {
@@ -253,6 +262,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
         .then((d) => {
           if (reqId.current !== myId) return;
           if (opts?.includeLarge) includeLargeRef.current = true;
+          setLoadedLarge(includeLarge);
           setFiles(d.files);
           // A successful refresh — background OR explicit — clears the
           // chip so a transient error doesn't haunt the overlay past
@@ -294,6 +304,11 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
 
   useEffect(() => {
     includeLargeRef.current = false;
+    viewRef.current = {};
+    return () => {
+      viewRef.current = null;
+      setRevertConfirm(null);
+    };
   }, [diff.filePath, diff.source, diff.nodeId, diff.rootPath]);
 
   const loadLargeFile = useCallback(
@@ -332,6 +347,15 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   // block; its only failure mode is clipboard access denied, which the
   // OS surfaces natively.
   const addToast = useToastStore((s) => s.addToast);
+  const failed = Boolean(error || backgroundError);
+  const contentId = failed ? undefined : shownContent(files, diff.filePath);
+  const canIdentify = Boolean(contentId)
+    || Boolean(!failed && files?.some((file) => file.large && file.new_bytes <= MAX_IDENTIFIED_BYTES));
+  const revertBlocked = nodeRevert
+    ? nodeRevert.blocked ?? (canIdentify ? null : noContentReason(files, diff.filePath, failed, 'reverted'))
+    : diff.source === 'base' && !identity ? 'The agent has not loaded' : null;
+  const hunkBlocked = revertBlocked
+    ?? (loadedLarge ? 'The diff is too large to revert one hunk. Revert the whole file instead' : null);
   const quickActions = {
     onStageFile: () => {
       const path = diff.filePath;
@@ -350,8 +374,21 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     },
     onRevertFile: () => {
       // Open the confirm modal; the actual revert happens on confirm.
-      setRevertConfirmFilePath(diff.filePath);
+      const path = diff.filePath;
+      if (!nodeRevert || !files?.some((file) => file.large)) {
+        setRevertConfirm({ path, contentId: contentId ?? null });
+        return;
+      }
+      const view = viewRef.current;
+      diffContentIds(diff.nodeId, diff.rootPath, [path])
+        .then((ids) => {
+          if (viewRef.current !== view) return;
+          if (!ids[path]) throw new Error('its content could not be read');
+          setRevertConfirm({ path, contentId: ids[path] });
+        })
+        .catch((e) => addToast('Review', `Revert failed for ${path}: ${formatError(e)}`, 'error'));
     },
+    revertBlocked,
     onCopyDiff: () => {
       const text = buildDiffClipboardText(diff.filePath, files);
       navigator.clipboard.writeText(text).catch((e) => {
@@ -365,9 +402,13 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   };
 
   const doRevert = useCallback(() => {
-    const path = revertConfirmFilePath;
-    if (!path) return;
-    setRevertConfirmFilePath(null);
+    if (!revertConfirm) return;
+    const { path, contentId: shownId } = revertConfirm;
+    setRevertConfirm(null);
+    if (nodeRevert) {
+      if (shownId) void nodeRevert.revert(path, shownId, null);
+      return;
+    }
     revertFile(diff.rootPath, path)
       .then((restored) => {
         invalidateWorktreeChanges(diff.rootPath);
@@ -384,7 +425,11 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
           'error',
         );
       });
-  }, [revertConfirmFilePath, diff.rootPath, addToast]);
+  }, [revertConfirm, nodeRevert, diff.rootPath, addToast]);
+
+  const revertHunk = (file: FileDiff, hunk: DiffHunk) => {
+    if (nodeRevert && file.content_id) void nodeRevert.revert(file.path, file.content_id, hunk);
+  };
 
   const [query, setQuery] = useState('');
   const baseNodeId = diff.source === 'base' ? diff.nodeId : null;
@@ -394,8 +439,6 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
   const listFiles = list.files === null || (list.files.length === 0 && (list.loading || list.error))
     ? null
     : list.files;
-  const failed = Boolean(error || backgroundError);
-  const contentId = failed ? undefined : shownContent(files, diff.filePath);
   const review = useLocalChangesetReview(
     baseNodeId, diff.rootPath, listFiles, list.error, { path: diff.filePath, id: contentId },
   );
@@ -462,6 +505,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
             contentId={contentId}
             noContentReason={noContentReason(files, diff.filePath, failed)}
           >
+                {nodeRevert && diff.nodeId !== null && <RevertedBar nodeId={diff.nodeId} actions={nodeRevert} />}
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">
                     <p className="max-w-full break-words">{error}</p>
@@ -502,19 +546,22 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   mode={viewMode}
                   onModeChange={setViewMode}
                   onLoadLargeFile={loadLargeFile}
+                  hunkRevert={nodeRevert ? { blocked: hunkBlocked, run: revertHunk } : undefined}
                 />
                 </>}
           </ChangesetNavigation>
         )
       }
       </DiffOverlayShell>
-      {revertConfirmFilePath && (
+      {revertConfirm && (
         <ConfirmDialog
           title="Revert file?"
-          message={`Revert ${revertConfirmFilePath}? This discards any uncommitted edits to tracked files (or deletes the file outright if it's untracked). The change can't be undone.`}
+          message={nodeRevert
+            ? `Put ${revertConfirm.path} back as it was when this agent branched? A file that the agent added is deleted, and a renamed file gets its old name back. You can undo this.`
+            : `Revert ${revertConfirm.path}? This discards any uncommitted edits to tracked files (or deletes the file outright if it's untracked). The change can't be undone.`}
           confirmLabel="Revert"
           onConfirm={doRevert}
-          onCancel={() => setRevertConfirmFilePath(null)}
+          onCancel={() => setRevertConfirm(null)}
         />
       )}
     </>

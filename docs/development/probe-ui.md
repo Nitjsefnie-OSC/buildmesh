@@ -1058,6 +1058,29 @@ through the same caches as the Probe lists, or `get_pr_files`.
 
 `tests/unit/changeset-navigation.test.tsx` pins this on an 80-file changeset.
 
+## Reverting a hunk or a file (issue #3372)
+
+`useNodeRevert` serves the `vs base` diff of a node with its own worktree.
+Everywhere else **Revert File** is `revert_file`, which goes back to `HEAD`.
+
+- **The content on screen is named, not guessed.** `revert_node_change` takes the
+  `content_id` that came with the diff and the four numbers of the hunk. The
+  backend computes the id from the bytes it is about to change; with another id it
+  writes nothing. A large file is not on screen, so its id is read when
+  **Revert File** is pressed.
+- **A hunk is cut from bytes.** The line diff only says which lines belong to it.
+  Kept lines come from the working file and removed ones from the merge-base blob,
+  so line endings, a missing final newline and text that is not UTF-8 survive.
+- **Undo is a description, not a copy.** `NodeRevert` lists each path before and
+  after. The earlier bytes are a blob in the object store that no ref names, so
+  `git gc` may drop it later. `nodeRevertStore` holds the last revert of each node
+  until the app closes.
+- **The backend refuses too:** a Root Node, a node that is mid-turn
+  (`SessionStatus::is_mid_turn`, the twin of `MID_TURN_STATUSES`), a path with a
+  `filter` or `working-tree-encoding` attribute, and a path below a link.
+
+`src-tauri/src/diff/revert_tests.rs` and `tests/unit/node-revert.test.tsx` pin this.
+
 ## Marking files reviewed (issue #2800)
 
 A mark is one path of one changeset and the content that was on screen when the

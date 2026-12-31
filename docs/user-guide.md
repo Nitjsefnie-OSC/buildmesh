@@ -268,13 +268,28 @@ shows the path it points to. Outside a merge conflict, the diff of a submodule
 shows its old and new commit as `Subproject commit` lines, and the new one ends
 in `-dirty` if the submodule has uncommitted changes. **Stage File** and
 **Revert File** above a diff act on that file, and a message confirms when it is
-done. Revert puts the file back as it is in the last commit, or deletes a file
-that commit does not have. Reverting a file that is in a merge conflict ends the
+done. In a diff `vs HEAD`, and for a node without a worktree of its own, Revert
+puts the file back as it is in the last commit, or deletes a file that commit
+does not have. Reverting a file that is in a merge conflict ends the
 conflict of that file and leaves the conflicts of other files open. If
 `git diff HEAD` shows the file as renamed, Stage also stages the removal of the
 old file, and Revert deletes the new file and brings the old one back. If Revert
 cannot bring the old file back, for example because something else now sits at
 the old path, it stops with an error and keeps the new file.
+
+In the changes of an agent with its own worktree (`vs base`), Revert goes back to
+the state from which the agent branched, also for what it has committed:
+**Revert hunk** above a hunk takes out those lines, and **Revert File** the whole
+file. Commits and staged changes stay as they are, so the revert of a committed
+change is a new uncommitted edit. New, deleted, renamed and binary files, links
+and files too large to show go back as a whole only. If the file has changed
+since the diff was drawn, nothing is written and the diff reloads. The line above
+the diff then has **Undo**, which puts the removed content back unless the file
+has changed again, and **Tell the agent**, which writes a note to the agent into
+Relay for you to edit and send. Only the last revert of a node can be undone, and
+closing Buildmesh ends that too. While the agent is in the middle of a turn, all
+of this waits. Files that Git writes through a filter, such as Git LFS, are
+refused.
 
 Revert does not act on a checked-out submodule or on another Git repository
 inside this one: it stops with an error and changes nothing. Use Git in a
