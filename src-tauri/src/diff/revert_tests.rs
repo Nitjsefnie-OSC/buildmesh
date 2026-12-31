@@ -5,9 +5,11 @@ use std::path::Path;
 use git2::Repository;
 
 use super::*;
-use crate::diff::engine::{content_ids, diff_against_base_with_options};
+use crate::diff::engine::{
+    content_ids, diff_against_base_with_options, MAX_DIFF_COMBINED_BYTES, MAX_DIFF_COMBINED_LINES,
+};
 use crate::env::test_helpers::TestDir;
-use crate::models::FileDiff;
+use crate::models::{FileDiff, StoredContent};
 
 struct Fixture {
     repo: Repository,
@@ -289,6 +291,139 @@ fn reverting_a_renamed_file_brings_the_old_one_back() {
 }
 
 #[test]
+fn a_file_and_a_folder_that_changed_places_come_back_and_can_be_undone() {
+    let cases = [
+        ("place", "place/new.txt"),
+        ("place", "place/a/b/new.txt"),
+        ("place/old.txt", "place"),
+        ("place/a/b/old.txt", "place"),
+    ];
+    for (old, new) in cases {
+        let what = format!("{old} -> {new}");
+        let fixture = Fixture::new(&[(old, b"1\n2\n3\n4\n5\n6\n7\n8\n")]);
+        let base_state = fixture.files();
+        let at = |path: &str| fixture.dir.path().join(path);
+        fs::rename(at(old), at("moved")).unwrap();
+        if at("place").is_dir() {
+            fs::remove_dir_all(at("place")).unwrap();
+        }
+        fs::create_dir_all(at(new).parent().unwrap()).unwrap();
+        fs::rename(at("moved"), at(new)).unwrap();
+        commit(&fixture.repo);
+        let renamed_state = fixture.files();
+
+        let revert = fixture.revert(new, None).expect(&what);
+        assert_eq!(fixture.files(), base_state, "{what}: reverted");
+        fixture.undo(&revert).expect(&what);
+        assert_eq!(fixture.files(), renamed_state, "{what}: undone");
+
+        if new.starts_with("place/") {
+            fixture.write("place/mine.txt", "mine\n");
+            let state = fixture.files();
+            let error = fixture.revert(new, None).unwrap_err();
+            assert!(error.contains("in the way"), "{what}: {error}");
+            assert_eq!(fixture.files(), state, "{what}: refused");
+        }
+    }
+}
+
+#[cfg(unix)]
+struct Locked(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Locked {
+    fn new(file: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = file.parent().unwrap().to_path_buf();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        Self(folder)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+#[cfg(windows)]
+struct Locked(#[allow(dead_code)] fs::File);
+
+#[cfg(windows)]
+impl Locked {
+    fn new(file: &Path) -> Self {
+        use std::os::windows::fs::OpenOptionsExt;
+        let read_and_write_but_not_delete = 1 | 2;
+        let mut open = fs::OpenOptions::new();
+        open.read(true).share_mode(read_and_write_but_not_delete);
+        Self(open.open(file).unwrap())
+    }
+}
+
+fn renamed(old: &str, new: &str) -> Fixture {
+    let fixture = Fixture::new(&[
+        (old, b"1\n2\n3\n4\n5\n6\n7\n8\n"),
+        ("dir/keep.txt", b"keep\n"),
+    ]);
+    let at = |path: &str| fixture.dir.path().join(path);
+    fs::rename(at(old), at(new)).unwrap();
+    commit(&fixture.repo);
+    fixture
+}
+
+#[test]
+fn a_rename_whose_new_file_cannot_be_deleted_stays_as_it_is() {
+    let fixture = renamed("old.txt", "dir/new.txt");
+    let state = fixture.files();
+    let locked = Locked::new(&fixture.dir.path().join("dir/new.txt"));
+    let error = fixture.revert("dir/new.txt", None).unwrap_err();
+    drop(locked);
+    assert!(error.contains("dir/new.txt"), "{error}");
+    assert_eq!(fixture.files(), state);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rename_that_stops_halfway_goes_back_to_where_it_began() {
+    let fixture = renamed("dir/old.txt", "new.txt");
+    let state = fixture.files();
+    let locked = Locked::new(&fixture.dir.path().join("dir/old.txt"));
+    fixture.revert("new.txt", None).unwrap_err();
+    drop(locked);
+    assert_eq!(fixture.files(), state, "the revert");
+
+    let fixture = renamed("old.txt", "dir/new.txt");
+    let revert = fixture.revert("dir/new.txt", None).unwrap();
+    let state = fixture.files();
+    let locked = Locked::new(&fixture.dir.path().join("dir/new.txt"));
+    fixture.undo(&revert).unwrap_err();
+    drop(locked);
+    assert_eq!(fixture.files(), state, "the undo");
+    fixture.undo(&revert).unwrap();
+}
+
+#[test]
+fn an_undo_never_writes_into_the_git_folder() {
+    let fixture = Fixture::new(&[("f.txt", b"1\n")]);
+    let file = RevertedPath {
+        path: ".git/hooks/post-checkout".to_string(),
+        before: Some(StoredContent {
+            symlink: false,
+            permissions: None,
+            blob: fixture.repo.blob(b"echo\n").unwrap().to_string(),
+        }),
+        after: None,
+    };
+    let undo = RevertTarget::open(fixture.path(), base())
+        .unwrap()
+        .undo(&[file]);
+    assert!(undo.unwrap_err().contains("belongs to Git"));
+    assert!(!fixture.repo.path().join("hooks/post-checkout").exists());
+}
+
+#[test]
 fn a_file_that_changed_since_the_diff_or_the_revert_is_left_alone() {
     let fixture = Fixture::new(&[("f.txt", b"1\n2\n3\n")]);
     fixture.write("f.txt", "1\ntwo\n3\n");
@@ -323,6 +458,26 @@ fn one_hunk_is_refused_where_only_the_whole_file_can_go_back() {
         assert!(error.contains("only the whole file"), "{error}");
     }
     assert_eq!(fixture.files(), state);
+
+    let too_many_lines = "x\n".repeat(MAX_DIFF_COMBINED_LINES);
+    let too_many_bytes = "x".repeat(MAX_DIFF_COMBINED_BYTES);
+    for (committed, now) in [
+        ("1\n", &too_many_lines),
+        ("1\n", &too_many_bytes),
+        (too_many_lines.as_str(), &"2\n".to_string()),
+    ] {
+        let fixture = Fixture::new(&[("f.txt", b"1\n")]);
+        fixture.write("f.txt", committed);
+        if committed != "1\n" {
+            commit(&fixture.repo);
+        }
+        fixture.write("f.txt", now);
+        let error = fixture.revert("f.txt", Some(new_file)).unwrap_err();
+        assert!(error.contains("only the whole file"), "{error}");
+        assert_eq!(fixture.read("f.txt"), now.as_bytes());
+        fixture.revert("f.txt", None).unwrap();
+        assert_eq!(fixture.read("f.txt"), b"1\n");
+    }
 }
 
 #[test]
@@ -348,6 +503,7 @@ fn a_file_that_a_git_filter_writes_is_refused() {
 #[cfg(unix)]
 #[test]
 fn the_executable_bit_and_links_are_kept_and_no_link_is_followed() {
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{symlink, PermissionsExt};
     let outside = TestDir::new("diff_revert_outside");
     fs::write(outside.path().join("f.txt"), "outside\n").unwrap();
@@ -379,9 +535,14 @@ fn the_executable_bit_and_links_are_kept_and_no_link_is_followed() {
     );
 
     let target = outside.path().join("f.txt");
-    for path in ["link", "run.sh"] {
+    let not_utf8 = std::ffi::OsStr::from_bytes(b"not-\xff");
+    for (path, target) in [
+        ("link", target.as_path()),
+        ("run.sh", target.as_path()),
+        ("link", Path::new(not_utf8)),
+    ] {
         fs::remove_file(at(path)).unwrap();
-        symlink(&target, at(path)).unwrap();
+        symlink(target, at(path)).unwrap();
         let revert = fixture.revert(path, None).unwrap();
         let restored = fs::read_link(at(path)).ok();
         assert_eq!(
