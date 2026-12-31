@@ -755,6 +755,22 @@ fn slug_with_retry_collapses_empty_tokens_before_clamping() {
 }
 
 #[test]
+fn slug_with_retry_keeps_version_dots_and_drops_other_punctuation() {
+    assert_eq!(
+        slug_with_retry("create-github-v0.1.3-release").unwrap(),
+        "create-github-v0.1.3-release"
+    );
+    assert_eq!(
+        slug_with_retry("`create-github-v0.1.3-release`.").unwrap(),
+        "create-github-v0.1.3-release"
+    );
+    assert_eq!(
+        slug_with_retry("fix:-auth,-flow---now").unwrap(),
+        "fix-auth-flow-now"
+    );
+}
+
+#[test]
 fn slug_with_retry_still_rejects_prose() {
     // Clamping is for length only: a response that is not slug-shaped must
     // still spend an attempt so the backend gets another go.
@@ -842,8 +858,18 @@ fn slug_with_retry_does_not_flag_short_non_slug_as_conversational() {
 
 #[test]
 fn slug_with_retry_extracts_hyphenated_from_prose() {
-    let result = slug_with_retry("Based on the session, a good name would be: improve-auth-flow");
-    assert!(result.is_ok());
+    assert_eq!(
+        slug_with_retry("Based on the session, a good name would be: improve-auth-flow").unwrap(),
+        "improve-auth-flow"
+    );
+    assert_eq!(
+        slug_with_retry("Here is the slug: create-github-v0.1.3-release").unwrap(),
+        "create-github-v0.1.3-release"
+    );
+    assert_eq!(
+        slug_with_retry("fix-auth-flow is the name").unwrap(),
+        "fix-auth-flow"
+    );
 }
 
 // --- SessionNamingRepository mock tests ---
