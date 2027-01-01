@@ -357,6 +357,13 @@ impl HarnessConfigValue {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[ts(export, export_to = "ConsoleDelegation.ts")]
+pub struct ConsoleDelegation {
+    pub console: Option<String>,
+    pub terminal: Option<String>,
+}
+
 /// User-editable, persisted preferences applied across all meshes.
 ///
 /// Generated to src/types/generated/AppPreferences.ts (issue #404).
@@ -538,6 +545,10 @@ pub struct AppPreferences {
     pub external_editor: Option<String>,
     #[serde(default)]
     pub link_target: LinkTarget,
+    #[serde(default)]
+    pub background_agent_windows: bool,
+    #[serde(default)]
+    pub console_delegation_before: Option<ConsoleDelegation>,
     /// Custom template for the initial prompt handed to an agent spawned
     /// from the Probe's GitHub Issues tab (`create_issue_node`).
     /// `None` (the default) keeps the built-in wording (see

@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod agent_nodes;
+pub mod agent_windows;
 pub mod attention;
 pub mod certs;
 pub mod circuit;

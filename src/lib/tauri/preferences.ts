@@ -142,5 +142,8 @@ export const setAppIssueSpawnPrompt = (prompt: string | null) =>
 export const setAppPrSpawnPrompt = (prompt: string | null) =>
   _invoke('set_app_pr_spawn_prompt', { prompt });
 
+export const setAppBackgroundAgentWindows = (enabled: boolean) =>
+  _invoke<void>('set_app_background_agent_windows', { enabled });
+
 export const setAppLinkTarget = (target: LinkTarget) =>
   _invoke<void>('set_app_link_target', { target });

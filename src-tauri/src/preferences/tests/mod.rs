@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 // (issue #2532): `resolver::accounts`, `resolver::catalog`, `resolver::harness`
 // and `resolver::pairings` own theirs, so a scoped check that selects
 // `preferences::resolver::<module>::` finds the tests that cover it.
+mod background_agent_windows_tests;
 mod compatibility_tests;
 mod confirm_quit_tests;
 mod default_provider_tests;

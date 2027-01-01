@@ -516,8 +516,17 @@ mod job_ffi {
     pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
     pub const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
     pub const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
+    pub const JOB_OBJECT_ASSOCIATE_COMPLETION_PORT_INFORMATION: i32 = 7;
+
+    #[repr(C)]
+    pub struct CompletionPort {
+        pub key: usize,
+        pub port: Handle,
+    }
+
     pub const PROCESS_TERMINATE: u32 = 0x0001;
     pub const PROCESS_SET_QUOTA: u32 = 0x0100;
+    pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
     /// `JOBOBJECT_BASIC_ACCOUNTING_INFORMATION`: how many processes the job
     /// has seen and how many are running now.
@@ -551,6 +560,7 @@ mod job_ffi {
             len: u32,
             return_len: *mut u32,
         ) -> i32;
+        pub fn IsProcessInJob(process: Handle, job: Handle, result: *mut i32) -> i32;
         pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
         pub fn CloseHandle(handle: Handle) -> i32;
     }
@@ -647,6 +657,43 @@ impl JobHandle {
 
     #[cfg(not(target_os = "windows"))]
     pub fn release(self) {}
+
+    #[cfg(target_os = "windows")]
+    pub fn report_to(&self, port: isize, key: usize) -> bool {
+        use job_ffi::*;
+        let association = CompletionPort {
+            key,
+            port: port as Handle,
+        };
+        unsafe {
+            SetInformationJobObject(
+                self.handle as Handle,
+                JOB_OBJECT_ASSOCIATE_COMPLETION_PORT_INFORMATION,
+                &association as *const _ as *const std::os::raw::c_void,
+                std::mem::size_of::<CompletionPort>() as u32,
+            ) != 0
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn contains_process(&self, pid: u32) -> bool {
+        use job_ffi::*;
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return false;
+            }
+            let mut inside = 0;
+            let ok = IsProcessInJob(process, self.handle as Handle, &mut inside);
+            CloseHandle(process);
+            ok != 0 && inside != 0
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn contains_process(&self, _pid: u32) -> bool {
+        false
+    }
 
     /// How many processes are running inside the job right now.
     ///

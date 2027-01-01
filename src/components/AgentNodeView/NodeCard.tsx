@@ -16,6 +16,7 @@ import { GridNodeHeader } from './GridNodeHeader';
 import { NodeDropCue } from './nodeDrag';
 import { SemanticTurnBanner } from './SemanticTurnBanner';
 import { MeshSetupProposalBanner } from './MeshSetupProposalBanner';
+import { AgentWindowsNotice } from './AgentWindowsNotice';
 import { usePendingMeshSetupChanges } from '../../stores/meshSetupProposalStore';
 import { NodeActivityTabs } from './NodeActivityTabs';
 import { NodeTaskCard } from './NodeTaskCard';
@@ -298,6 +299,7 @@ function NodeCardView({ nodeId, memberIds: memberIdsProp, isActive, onActivate, 
           onFinish={() => clearAttention(node.id)}
         />
       )}
+      {members.map(member => <AgentWindowsNotice key={member.id} nodeId={member.id} />)}
       {pendingSetupChanges > 0 && (
         <MeshSetupProposalBanner changes={pendingSetupChanges}
           onReview={() => openProjectSettings('general')} />

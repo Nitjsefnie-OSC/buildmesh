@@ -43,6 +43,7 @@ import { ResourceLoadStatus } from './ResourceLoadStatus';
 import { UpdateAboutSection } from './UpdateAboutSection';
 import { HelpSupportEntry } from './HelpSupportEntry';
 import { CompanionSettingsSection } from './CompanionSettingsSection';
+import { BackgroundAgentWindowsRow } from './BackgroundAgentWindowsRow';
 import { LinkTargetRow } from './LinkTargetRow';
 import { ExternalEditorRow } from './ExternalEditorRow';
 import { useSettingsData } from './SettingsDataContext';
@@ -577,6 +578,7 @@ export function GeneralPane() {
             className="accent-accent-cyan h-4 w-4 disabled:opacity-50"
           />
         </SettingsRow>
+        <BackgroundAgentWindowsRow />
         <LinkTargetRow />
         <ExternalEditorRow />
       </SettingsSection>

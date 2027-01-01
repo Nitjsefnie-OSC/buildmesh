@@ -120,3 +120,5 @@ Use the next numeric filename and include:
 - [0086: Devin pull requests are answered on GitHub](0086-devin-pull-requests-are-answered-on-github.md)
 
 - [0087: A temporary clone is discarded when its last agent closes](0087-temporary-clone-is-discarded-with-its-last-agent.md)
+
+- [0088: Agent windows open on a second Windows desktop](0088-agent-windows-open-on-a-second-desktop.md)

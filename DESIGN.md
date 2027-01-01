@@ -801,6 +801,8 @@ Chromium at the default 13px root:
 | Activity tab strip | Several sessions, a utility terminal, or a Circuit Run | 25px: 24px tabs plus a border |
 | Semantic-turn banner | The agent is waiting on a decision | about 29px |
 | Mesh Setup proposal banner | The card's agent saved a Mesh Setup proposal that is still pending | about 29px |
+| Agent page banner | An agent with background windows opened a web page the user has not opened or dismissed | about 33px |
+| Background windows offer | An agent's window took focus, the setting is off, and the offer has not been declined | 37–52px |
 
 A card with no tabs therefore has about 30px of chrome, and a card with a
 Circuit Run about 55px. `tests/integration/ui-shot-node-review.steps.mjs`

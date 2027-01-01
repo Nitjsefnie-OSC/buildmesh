@@ -303,6 +303,15 @@ impl AgentProvider for AnthropicAdapter {
         true
     }
 
+    fn launch_instruction_args(
+        &self,
+        text: &str,
+        _resolved: &ResolvedPath,
+        _runtime: &LaunchRuntime,
+    ) -> Vec<String> {
+        vec!["--append-system-prompt".into(), text.into()]
+    }
+
     fn prefill_args(&self, text: &str) -> Vec<String> {
         // --prefill stages a draft; a positional prompt starts the first turn.
         // End option parsing so a handover beginning with '-' remains prompt text.

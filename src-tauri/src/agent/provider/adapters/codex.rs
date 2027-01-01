@@ -436,6 +436,34 @@ impl AgentProvider for CodexAdapter {
         retire_project_file_hooks(resolved, runtime)
     }
 
+    fn launch_instruction_args(
+        &self,
+        text: &str,
+        resolved: &ResolvedPath,
+        runtime: &LaunchRuntime,
+    ) -> Vec<String> {
+        if resolved.env_type != EnvType::Windows {
+            return Vec::new();
+        }
+        let read = |path: PathBuf| match std::fs::read_to_string(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            config => Ok(config.unwrap_or_default()),
+        };
+        let configs = codex_trust_config_path(resolved.env_type, runtime)
+            .and_then(|(path, _)| read(path))
+            .and_then(|user| {
+                let project = read(Path::new(&resolved.spawn_path).join(".codex/config.toml"))?;
+                Ok([user, project])
+            });
+        match configs {
+            Ok(configs) => instruction_args(text, &configs),
+            Err(error) => {
+                tracing::warn!("cannot read the Codex config: {error}");
+                Vec::new()
+            }
+        }
+    }
+
     fn launch_hook_args(&self, node_id: i64, env_type: EnvType) -> Vec<String> {
         attention_hook_launch_args(node_id, env_type)
     }

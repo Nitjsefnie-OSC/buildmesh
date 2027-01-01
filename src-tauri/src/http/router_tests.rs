@@ -180,6 +180,7 @@ POST /api/session -> Public
 POST /api/pair -> Public
 POST /api/ws-ticket -> Public
 POST /api/attention/* -> Public
+GET /api/agent-windows/* -> Public
 GET /assets/* -> Public
 GET /v2/assets/* -> Public
 GET /v2 -> Public

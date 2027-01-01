@@ -23,6 +23,7 @@ pub mod agent_node;
 pub mod agent_node_discovery;
 #[cfg(test)]
 pub mod agent_tests;
+pub mod agent_windows;
 pub mod app;
 pub mod attention;
 pub mod browser;

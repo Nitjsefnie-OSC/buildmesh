@@ -191,6 +191,19 @@ pub(super) fn attention_hook_launch_args(node_id: i64, env_type: EnvType) -> Vec
     args
 }
 
+pub(super) fn instruction_args(text: &str, configs: &[String]) -> Vec<String> {
+    if configs
+        .iter()
+        .any(|config| config.contains("developer_instructions"))
+    {
+        return Vec::new();
+    }
+    vec![
+        "-c".into(),
+        format!("developer_instructions={}", toml_launch_string(text)),
+    ]
+}
+
 /// Remove Buildmesh's own handlers from the text of a `hooks.json`. Earlier
 /// versions wrote them there; launch arguments deliver them now, and a handler
 /// left behind would fire a second, stale callback for the same event (and
