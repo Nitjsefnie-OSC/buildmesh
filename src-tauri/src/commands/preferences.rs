@@ -109,9 +109,18 @@ pub async fn rescan_harnesses(app: AppHandle) -> Result<bool, String> {
     Ok(changed)
 }
 
-/// Set the buildmesh-wide default provider. Pass `None` (or an empty string,
-/// which is normalised away) to clear the override and restore the hardcoded
-/// `claude` fallback (post-#538 unified harness id).
+#[command]
+pub async fn get_app_default_provider() -> Result<String, String> {
+    crate::commands::run_blocking("get_app_default_provider", || {
+        Ok(preferences::resolve_default_provider(
+            None,
+            None,
+            preferences::load()?.default_provider,
+        ))
+    })
+    .await
+}
+
 #[command]
 pub fn set_app_default_provider(provider: Option<String>) -> Result<(), String> {
     preferences::update(|prefs| prefs.default_provider = provider.filter(|s| !s.is_empty()))

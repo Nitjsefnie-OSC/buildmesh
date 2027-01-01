@@ -5,7 +5,6 @@
 ///   1. `explicit` (e.g. caller-passed argument)
 ///   2. `per_mesh` (DB column on `meshes.default_provider`)
 ///   3. `app_wide` (buildmesh-wide preference)
-///   4. `"claude"` hardcoded fallback (post-#538 unified harness id;
 ///
 /// Empty strings are treated as absent at every layer so a blank entry in
 /// the DB does not block lower layers from being consulted.
@@ -20,7 +19,7 @@ pub fn resolve_default_provider(
     non_empty(explicit)
         .or_else(|| non_empty(per_mesh))
         .or_else(|| non_empty(app_wide))
-        .unwrap_or_else(|| "claude".to_string())
+        .unwrap_or_else(crate::agent::detection::default_harness)
 }
 
 pub fn resolve_reviewer_provider(
