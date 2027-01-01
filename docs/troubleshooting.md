@@ -980,6 +980,21 @@ you were taking when reporting the failure. The
 [diagnostics reference](development/diagnostics.md#crash-and-hang-records)
 describes the records and where to find the renderer timeline.
 
+On Windows, Buildmesh recovers by itself when WebView2, which draws its window,
+crashes:
+
+- If only the page crashed, the window loads again and your agents keep
+  running.
+- If all of WebView2 crashed, Buildmesh closes and starts again. Agents that
+  support it resume, but the turn they were working on is interrupted.
+- If Buildmesh already restarted itself in the last minute, or its crash
+  watchdog is off, a message tells you that it has to close. Choose **OK**,
+  then start Buildmesh again.
+
+If the window stops responding, its close button asks "Buildmesh isn't
+responding. Exit anyway?" after five seconds. Choose **Yes** to exit, or **No**
+to keep waiting. Agents are suspended on exit, as with any other exit.
+
 ### Capture a native crash dump on Windows
 
 Windows Error Reporting can keep up to five minidumps for Buildmesh in

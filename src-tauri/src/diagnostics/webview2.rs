@@ -1,4 +1,6 @@
+use super::recovery::{self, Failure};
 use std::sync::atomic::{AtomicU64, Ordering};
+use tauri::{AppHandle, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{take_pwstr, ProcessFailedEventHandler};
 use windows_core::{Interface, PWSTR};
@@ -10,42 +12,61 @@ pub(super) fn failure_count() -> u64 {
 }
 
 pub(crate) fn subscribe(window: &tauri::WebviewWindow) {
-    if !super::diagnostics_enabled() {
-        return;
-    }
-    if let Err(error) = window.with_webview(|webview| {
+    let app = window.app_handle().clone();
+    if let Err(error) = window.with_webview(move |webview| {
         let result = unsafe {
             webview
                 .controller()
                 .CoreWebView2()
-                .and_then(|core| attach(&core))
+                .and_then(|core| attach(&core, app))
         };
         if let Err(error) = result {
             tracing::warn!(%error, "WebView2 ProcessFailed subscription failed");
         }
     }) {
-        tracing::warn!(%error, "Could not access the WebView2 for crash diagnostics");
+        tracing::warn!(%error, "Could not access the WebView2 for crash recovery");
     }
 }
 
-unsafe fn attach(webview: &ICoreWebView2) -> windows_core::Result<()> {
-    let handler = ProcessFailedEventHandler::create(Box::new(|_, args| {
-        FAILURES.fetch_add(1, Ordering::Relaxed);
-        unsafe { record(args.as_ref()) };
+unsafe fn attach(webview: &ICoreWebView2, app: AppHandle) -> windows_core::Result<()> {
+    let record_failures = super::diagnostics_enabled();
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let args = args.as_ref();
+        if record_failures {
+            FAILURES.fetch_add(1, Ordering::Relaxed);
+            unsafe { record(args) };
+        }
+        let kind = args.and_then(|args| unsafe { failed_kind(args) });
+        recovery::perform(&app, recovery::failed(kind.map_or(Failure::Other, failure)));
         Ok(())
     }));
     let mut token = 0;
     unsafe { webview.add_ProcessFailed(&handler, &mut token) }
 }
 
-unsafe fn record(args: Option<&ICoreWebView2ProcessFailedEventArgs>) {
+unsafe fn failed_kind(
+    args: &ICoreWebView2ProcessFailedEventArgs,
+) -> Option<COREWEBVIEW2_PROCESS_FAILED_KIND> {
     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+    unsafe { args.ProcessFailedKind(&mut kind) }.ok()?;
+    Some(kind)
+}
+
+fn failure(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> Failure {
+    match kind {
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Failure::BrowserExited,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => Failure::RendererExited,
+        _ => Failure::Other,
+    }
+}
+
+unsafe fn record(args: Option<&ICoreWebView2ProcessFailedEventArgs>) {
     let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
     let mut exit_code = 0;
     let mut description = PWSTR::null();
     let kind = args
-        .and_then(|args| unsafe { args.ProcessFailedKind(&mut kind) }.ok())
-        .map(|()| kind_name(kind));
+        .and_then(|args| unsafe { failed_kind(args) })
+        .map(kind_name);
     let extended = args.and_then(|args| args.cast::<ICoreWebView2ProcessFailedEventArgs2>().ok());
     let reason = extended
         .as_ref()
