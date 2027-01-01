@@ -45,6 +45,8 @@ pub mod sandbox;
 pub mod session_lifecycle;
 pub mod spawn;
 pub mod spawn_environment;
+#[cfg(windows)]
+mod windows_path;
 pub mod workspace_trust;
 
 use std::sync::OnceLock;

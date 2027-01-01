@@ -74,8 +74,9 @@ programs for you.
 
 Buildmesh detects the executable you install; it does not install third-party
 CLIs or provision their accounts. Install each CLI using its vendor's current
-instructions, sign in in the same runtime where it will run, then restart
-Buildmesh so the detection cache is refreshed.
+instructions and sign in in the same runtime where it will run. While no agent
+CLI is found, Buildmesh looks again when its window gets the focus and when you
+press **Check again**. Restart it after installing another one.
 
 | Credential path | Applies to | Where to configure it |
 |---|---|---|
@@ -189,7 +190,10 @@ back in the same place if you add it again.
 
 Choose **New mesh** in the empty workspace to add your first repository.
 The sidebar appears after the first Mesh; add subsequent repositories there.
-An empty repository offers **Spawn agent**, or **Open Settings** when no agent is available.
+An empty repository offers **Spawn agent**. When no agent CLI is found, it lists
+Claude Code, Codex, Antigravity and OpenCode instead, each with its install
+command and sign-in step. Install one, then press **Check again** or come back to
+the window.
 **Start Terminal** works without agent credentials or completed runtime checks,
 using the repository's worktree setting. Harness check failures show a retry
 action beside these controls. Detection confirms an installation; sign in using
@@ -1753,8 +1757,9 @@ preparation; a saved sandbox setting is ignored when that developer feature is
 off. See [OpenCode 2 troubleshooting](troubleshooting.md#opencode-does-not-start-or-report-attention).
 
 Capabilities can change with the installed CLI and runtime. Buildmesh hides
-controls that a harness cannot safely honor. After installing or removing a
-CLI, restart Buildmesh so detection and runtime identity are refreshed.
+controls that a harness cannot safely honor. After installing your first CLI,
+press **Check again**. After adding another or removing one, restart Buildmesh so
+detection and runtime identity are refreshed.
 
 Resume starts the harness with its saved session identity when that harness
 supports it; it does not keep the original process alive through app close or a

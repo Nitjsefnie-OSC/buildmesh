@@ -40,7 +40,7 @@ import { focusNode } from '../../lib/navigation';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useUIStore } from '../../stores/uiStore';
 import type { DerivedScope } from '../../lib/viewModes';
-import { useProviderList } from '../../hooks/useProviderList';
+import { useProviderList, useProviderReadiness } from '../../hooks/useProviderList';
 import { hasSpawnableAgent } from '../../lib/groups';
 import { CanvasEmptyState } from './CanvasEmptyState';
 import type { AgentNode } from '../../types/generated/AgentNode';
@@ -73,6 +73,9 @@ export function CanvasEmptyStateContainer({
   const meshesCount = useMeshStore((s) => s.meshes.length);
   const providerList = useProviderList();
   const harnessReady = useMemo(() => hasSpawnableAgent(providerList), [providerList]);
+  const readiness = useProviderReadiness();
+  const listed = readiness.status === 'loaded' || (readiness.status === 'loading' && providerList.length > 0);
+  const agentMissing = listed && !harnessReady;
   const openCreateMesh = useUIStore((s) => s.openCreateMesh);
   const openCanvasSpawnMenu = useUIStore((s) => s.openCanvasSpawnMenu);
   const resetGridControls = useUIStore((s) => s.resetGridControls);
@@ -92,12 +95,14 @@ export function CanvasEmptyStateContainer({
       scopedCount: scope.scopedNodeCount,
       scope,
       harnessReady,
+      agentMissing,
     }),
     [
       meshesCount,
       agentNodes.length,
       scope,
       harnessReady,
+      agentMissing,
     ],
   );
 

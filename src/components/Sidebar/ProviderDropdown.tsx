@@ -1,6 +1,7 @@
 import { useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { GroupedProviderMenu, type GroupedProviderMenuProps } from '../Providers/GroupedProviderMenu';
+import { CheckAgain } from '../Providers/CheckAgain';
 import { SafeLink } from '../shared/SafeLink';
 import { hasSpawnableAgent, type SpawnOption } from '../../lib/groups';
 import { PREREQUISITES_URL } from '../../lib/urls';
@@ -119,6 +120,9 @@ export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, me
           >
             View setup instructions
           </SafeLink>
+          <div className="mt-2">
+            <CheckAgain className="rounded-md border border-border-strong px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover hover:text-text-primary" />
+          </div>
         </div>
       )}
       {/* Issue #814 — forward `onClose` to `GroupedProviderMenu` so its

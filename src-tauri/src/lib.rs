@@ -495,6 +495,7 @@ pub fn run() {
             // Same dev-only gate as `debug_list_agents` (issue #2153).
             #[cfg(any(debug_assertions, feature = "dev-tools"))]
             agent::process::debug_crash_snapshot,
+            commands::preferences::rescan_harnesses,
             agent::provider_menu::list_providers,
             agent::provider_menu::list_routing_options,
             commands::agent::spawn_issue_agent,

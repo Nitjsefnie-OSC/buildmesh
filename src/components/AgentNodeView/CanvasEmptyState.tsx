@@ -1,4 +1,5 @@
 import type { DerivedScope } from '../../lib/viewModes';
+import { AgentInstallHelp } from './AgentInstallHelp';
 import { EmptyStateActions } from './EmptyStateActions';
 
 export interface CanvasEmptyStateInput {
@@ -8,6 +9,7 @@ export interface CanvasEmptyStateInput {
   scopedCount: number;
   scope: DerivedScope;
   harnessReady: boolean;
+  agentMissing: boolean;
 }
 
 export type CanvasEmptyDecision =
@@ -93,6 +95,8 @@ function emptyAction(
   }
 }
 
+const PRIMARY_ACTION = 'min-h-[32px] rounded-md border border-transparent text-on-accent-cyan bg-accent-cyan/80 px-4 py-2 text-meta font-medium transition-colors hover:bg-accent-cyan active:bg-accent-blue';
+
 export function CanvasEmptyState({ input, callbacks }: {
   input: CanvasEmptyStateInput;
   callbacks: CanvasEmptyStateCallbacks;
@@ -100,22 +104,21 @@ export function CanvasEmptyState({ input, callbacks }: {
   const decision = classifyCanvasEmpty(input);
   const action = emptyAction(decision, input.harnessReady, callbacks);
   const canStart = decision.branch === 'selected-empty' || decision.branch === 'all-empty';
+  const showInstallHelp = canStart && input.agentMissing;
   const showReadiness = canStart || decision.branch === 'no-meshes';
 
   return (
     <div className="flex-1 flex min-h-0 overflow-y-auto p-4">
       <div className="m-auto w-full max-w-sm text-center" data-testid="canvas-empty-state">
         <h2 className="mb-5 text-xl font-semibold text-text-primary">{action.heading}</h2>
-        <button
-          type="button"
-          data-testid={action.testId}
-          onClick={action.onClick}
-          className="min-h-[32px] rounded-md border border-transparent text-on-accent-cyan bg-accent-cyan/80 px-4 py-2 text-meta font-medium transition-colors hover:bg-accent-cyan active:bg-accent-blue"
-        >
-          {action.label}
-        </button>
+        {showInstallHelp ? <AgentInstallHelp checkClassName={PRIMARY_ACTION} /> : (
+          <button type="button" data-testid={action.testId} onClick={action.onClick} className={PRIMARY_ACTION}>
+            {action.label}
+          </button>
+        )}
         {showReadiness && (
           <EmptyStateActions repositoryReady={canStart} harnessReady={input.harnessReady} callbacks={callbacks}
+            agentMissing={input.agentMissing}
             offerMeshSetup={decision.branch === 'selected-empty' && input.harnessReady} />
         )}
       </div>

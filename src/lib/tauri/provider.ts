@@ -190,6 +190,8 @@ export const listProviders = (): Promise<
   return next;
 };
 
+export const rescanHarnesses = () => _invoke<boolean>('rescan_harnesses');
+
 // ----- Harness defaults --------------------------------------------------
 
 export const setHarnessDefault = (

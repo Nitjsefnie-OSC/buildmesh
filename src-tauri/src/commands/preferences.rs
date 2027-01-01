@@ -96,6 +96,19 @@ pub async fn open_preferences_location() -> Result<(), String> {
     .await
 }
 
+#[command]
+pub async fn rescan_harnesses(app: AppHandle) -> Result<bool, String> {
+    let changed = crate::commands::run_blocking(
+        "rescan_harnesses",
+        crate::agent::detection::rescan_installations,
+    )
+    .await?;
+    if changed {
+        let _ = app.emit_ipc("provider-list-changed", ());
+    }
+    Ok(changed)
+}
+
 /// Set the buildmesh-wide default provider. Pass `None` (or an empty string,
 /// which is normalised away) to clear the override and restore the hardcoded
 /// `claude` fallback (post-#538 unified harness id).

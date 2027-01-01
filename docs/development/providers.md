@@ -918,6 +918,12 @@ before emitting `provider-list-changed`. The frontend stream evicts the cached
 IPC provider-list promise before notifying menu consumers, so an initial list
 fetched while the CLI probe is pending cannot keep OpenCode hidden.
 
+`rescan_harnesses` repeats both detections while the app runs and emits the same
+event when the result differs. `CheckAgain` calls it on a press and, through
+`useHarnessRescan`, on each window focus. It is mounted only where no agent was
+found: the empty canvas and the two spawn menus. On Windows a rescan also reads
+the `PATH` in the registry, since the process keeps the one it started with.
+
 Every adapter that injects a Buildmesh entry into a harness config does the same
 three things: read the user's document, merge Buildmesh's own entry into it, and
 persist the result without losing the user's content.

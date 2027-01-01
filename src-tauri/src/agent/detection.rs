@@ -354,6 +354,7 @@ fn supplemental_user_bin_dirs(home: Option<&Path>) -> Vec<PathBuf> {
         dirs.push(home.join(".local").join("bin"));
         dirs.push(home.join(".cargo").join("bin"));
         dirs.push(home.join(".volta").join("bin"));
+        dirs.push(home.join(".opencode").join("bin"));
     }
     if cfg!(windows) {
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA")
@@ -422,6 +423,16 @@ fn nvm_version_key(bin: &Path) -> (u64, u64, u64) {
     )
 }
 
+#[cfg(windows)]
+fn registered_path_dirs() -> Vec<PathBuf> {
+    super::windows_path::registered_dirs()
+}
+
+#[cfg(not(windows))]
+fn registered_path_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// Full executable search path: the process `PATH` plus every supplemental
 /// location detection probes. Shared by [`detect_installed_profiles`] and
 /// [`resolve_spawn_binary`] so discovery and spawning resolve the same stem
@@ -431,8 +442,9 @@ fn enriched_search_dirs() -> Vec<PathBuf> {
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     let home = home_dir();
-    for extra in standard_npm_bin_dirs(home.as_deref())
+    for extra in registered_path_dirs()
         .into_iter()
+        .chain(standard_npm_bin_dirs(home.as_deref()))
         .chain(supplemental_user_bin_dirs(home.as_deref()))
         .chain(nvm_bin_dirs(home.as_deref()))
     {
@@ -475,10 +487,46 @@ pub fn resolve_spawn_executable(binaries: &[&str]) -> Option<PathBuf> {
     binaries.iter().find_map(|b| resolve_spawn_binary(b))
 }
 
-/// Real-filesystem entry point: scan `PATH`/`PATHEXT`, standard npm bin locations,
-/// and the home config dirs for installed harnesses. Called once at startup from
-/// `lib.rs` `setup()`.
+struct Scan {
+    profiles: Vec<HarnessProfile>,
+    executables: Vec<String>,
+}
+
 pub fn detect_installed_profiles() -> Vec<HarnessProfile> {
+    let scan = scan_installations();
+    observe_scan(profile_ids(&scan.profiles), scan.executables);
+    scan.profiles
+}
+
+pub(crate) fn rescan_installations() -> Result<bool, String> {
+    static RESCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = RESCAN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    rescan_in(
+        &crate::preferences::ambient_store()?,
+        scan_installations(),
+        admit_versioned_installations,
+    )
+}
+
+fn rescan_in(
+    store: &crate::preferences::PreferencesStore,
+    scan: Scan,
+    admit_versioned: impl FnOnce() -> Vec<HarnessProfile>,
+) -> Result<bool, String> {
+    let before = detection_snapshot().epoch;
+    crate::preferences::resolver::merge_detected_profiles_in(store, scan.profiles.clone())?;
+    let mut installed = profile_ids(&scan.profiles);
+    installed.extend(profile_ids(&admit_versioned()));
+    Ok(observe_scan(installed, scan.executables).epoch != before)
+}
+
+fn profile_ids(profiles: &[HarnessProfile]) -> HashSet<String> {
+    profiles.iter().map(|profile| profile.id.clone()).collect()
+}
+
+fn scan_installations() -> Scan {
     let mut path_dirs = enriched_search_dirs();
     let home = home_dir();
     let exts = path_exts();
@@ -536,14 +584,13 @@ pub fn detect_installed_profiles() -> Vec<HarnessProfile> {
     // No subprocess in setup's stat sweep. Versioned candidates are published
     // only after a bounded worker probe applies the launch-compatibility rule.
     profiles.retain(|p| version_requirement(&p.harness).is_none());
-    let _ = CURRENT_EXECUTABLES.set(
-        executable_profiles
-            .iter()
-            .map(|profile| profile.id.clone())
+    Scan {
+        executables: executable_profiles
+            .into_iter()
+            .map(|profile| profile.id)
             .collect(),
-    );
-    observe_installations(profiles.iter().map(|profile| profile.id.clone()).collect());
-    profiles
+        profiles,
+    }
 }
 
 fn installed_and_executable_profiles(
@@ -565,55 +612,59 @@ fn installed_and_executable_profiles(
 /// caches probes per resolved executable, including the runtime mirror rows.
 pub(crate) fn start_versioned_detection(on_change: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
-        let dirs = enriched_search_dirs();
-        let exts = path_exts();
-        let refs: Vec<_> = exts.iter().map(String::as_str).collect();
-        let mut versioned = detect_profiles(&dirs, &refs, None, &|p| p.exists());
-        versioned.retain(|p| version_requirement(&p.harness).is_some());
-        if cfg!(windows) {
-            let mirrors: Vec<_> = versioned
-                .iter()
-                .map(|p| runtime_profile(p, crate::models::EnvType::Windows))
-                .collect();
-            versioned.extend(mirrors);
-        }
-        // Capture the saved profiles before the slow probe. Publication compares
-        // them under the preferences update lock, so a newer pin cannot be lost.
-        let baseline = match crate::preferences::load() {
-            Ok(prefs) => prefs.harness_profiles,
-            Err(error) => {
-                tracing::warn!("Versioned detection preferences failed: {error}");
-                return;
-            }
-        };
-        let mut saved: Vec<_> = baseline
-            .iter()
-            .filter(|p| {
-                version_requirement(&p.harness).is_some()
-                    && !matches!(
-                        p.runtime,
-                        Some(crate::models::EnvType::Wsl | crate::models::EnvType::WindowsInterop)
-                    )
-                    && p.executable.is_some()
-            })
-            .cloned()
-            .collect();
-        saved.extend(versioned);
-        let confirmed = confirm_versions(saved, &|path| {
-            crate::agent::provider::adapters::opencode_version::probe(path)
-        });
-        if confirmed.is_empty() {
-            return;
-        }
-        let mut admitted = Vec::new();
-        if let Err(error) = crate::preferences::update(|prefs| {
-            admitted = merge_confirmed_versions(&baseline, &mut prefs.harness_profiles, confirmed);
-        }) {
-            tracing::warn!("Versioned harness detection merge failed: {error}");
-            return;
-        }
-        publish_versioned_profiles(admitted, on_change);
+        publish_versioned_profiles(admit_versioned_installations(), on_change);
     });
+}
+
+fn admit_versioned_installations() -> Vec<HarnessProfile> {
+    let dirs = enriched_search_dirs();
+    let exts = path_exts();
+    let refs: Vec<_> = exts.iter().map(String::as_str).collect();
+    let mut versioned = detect_profiles(&dirs, &refs, None, &|p| p.exists());
+    versioned.retain(|p| version_requirement(&p.harness).is_some());
+    if cfg!(windows) {
+        let mirrors: Vec<_> = versioned
+            .iter()
+            .map(|p| runtime_profile(p, crate::models::EnvType::Windows))
+            .collect();
+        versioned.extend(mirrors);
+    }
+    // Capture the saved profiles before the slow probe. Publication compares
+    // them under the preferences update lock, so a newer pin cannot be lost.
+    let baseline = match crate::preferences::load() {
+        Ok(prefs) => prefs.harness_profiles,
+        Err(error) => {
+            tracing::warn!("Versioned detection preferences failed: {error}");
+            return Vec::new();
+        }
+    };
+    let mut saved: Vec<_> = baseline
+        .iter()
+        .filter(|p| {
+            version_requirement(&p.harness).is_some()
+                && !matches!(
+                    p.runtime,
+                    Some(crate::models::EnvType::Wsl | crate::models::EnvType::WindowsInterop)
+                )
+                && p.executable.is_some()
+        })
+        .cloned()
+        .collect();
+    saved.extend(versioned);
+    let confirmed = confirm_versions(saved, &|path| {
+        crate::agent::provider::adapters::opencode_version::probe(path)
+    });
+    if confirmed.is_empty() {
+        return Vec::new();
+    }
+    let mut admitted = Vec::new();
+    if let Err(error) = crate::preferences::update(|prefs| {
+        admitted = merge_confirmed_versions(&baseline, &mut prefs.harness_profiles, confirmed);
+    }) {
+        tracing::warn!("Versioned harness detection merge failed: {error}");
+        return Vec::new();
+    }
+    admitted
 }
 
 fn publish_versioned_profiles(profiles: Vec<HarnessProfile>, on_change: impl FnOnce()) {
@@ -685,8 +736,6 @@ pub(crate) fn native_wsl_path() -> Option<&'static std::ffi::OsStr> {
     NATIVE_WSL_PATH.get().map(|path| path.as_os_str())
 }
 
-static CURRENT_EXECUTABLES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-
 /// A point-in-time view of the harnesses detection has observed installed
 /// (issue #2532).
 ///
@@ -732,6 +781,27 @@ struct DetectionState {
     /// observation, and the menu must filter the automatic profiles out
     /// rather than treat the set as unknown.
     observed: bool,
+    executables: Option<Vec<String>>,
+}
+
+impl DetectionState {
+    fn observe(
+        &mut self,
+        installed: HashSet<String>,
+        executables: Option<Vec<String>>,
+    ) -> DetectionSnapshot {
+        let executables = executables.or_else(|| self.executables.clone());
+        if !self.observed || self.installed != installed || self.executables != executables {
+            self.installed = installed;
+            self.executables = executables;
+            self.epoch += 1;
+            self.observed = true;
+        }
+        DetectionSnapshot {
+            installed: self.installed.clone(),
+            epoch: self.epoch,
+        }
+    }
 }
 
 // Global in production (one detection pass per process); per-test-thread in
@@ -776,17 +846,11 @@ fn with_detection_state<R>(f: impl FnOnce(&mut DetectionState) -> R) -> R {
 /// not that it is unknown, and the menu filters the automatic profiles out
 /// either way.
 pub(crate) fn observe_installations(installed: HashSet<String>) -> DetectionSnapshot {
-    with_detection_state(|state| {
-        if !state.observed || state.installed != installed {
-            state.installed = installed;
-            state.epoch += 1;
-            state.observed = true;
-        }
-        DetectionSnapshot {
-            installed: state.installed.clone(),
-            epoch: state.epoch,
-        }
-    })
+    with_detection_state(|state| state.observe(installed, None))
+}
+
+fn observe_scan(installed: HashSet<String>, executables: Vec<String>) -> DetectionSnapshot {
+    with_detection_state(|state| state.observe(installed, Some(executables)))
 }
 
 /// The published detection observation.
@@ -940,12 +1004,8 @@ pub(crate) fn preferred_profiles(
     host: crate::agent::provider::Platform,
     distro: Option<&str>,
 ) -> Vec<HarnessProfile> {
-    preferred_profiles_with_executables(
-        profiles,
-        host,
-        distro,
-        CURRENT_EXECUTABLES.get().map(Vec::as_slice),
-    )
+    let executables = with_detection_state(|state| state.executables.clone());
+    preferred_profiles_with_executables(profiles, host, distro, executables.as_deref())
 }
 
 /// True when `profile` is a spawn choice the Spawn Menu should offer on `host`.
@@ -2419,3 +2479,7 @@ mod tests {
 #[cfg(test)]
 #[path = "opencode_detection_tests.rs"]
 mod opencode_detection_tests;
+
+#[cfg(test)]
+#[path = "detection_rescan_tests.rs"]
+mod rescan_tests;

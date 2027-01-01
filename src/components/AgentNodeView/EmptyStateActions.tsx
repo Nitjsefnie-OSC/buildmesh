@@ -3,10 +3,11 @@ import type { CanvasEmptyStateCallbacks } from './CanvasEmptyState';
 import { retryProviderList, useProviderReadiness } from '../../hooks/useProviderList';
 
 /** Setup status and the terminal fallback share the empty state's scroll owner. */
-export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, offerMeshSetup = false }: {
+export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, agentMissing = false, offerMeshSetup = false }: {
   repositoryReady: boolean;
   harnessReady: boolean;
   callbacks: CanvasEmptyStateCallbacks;
+  agentMissing?: boolean;
   offerMeshSetup?: boolean;
 }) {
   const readiness = useProviderReadiness();
@@ -75,7 +76,7 @@ export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, of
             {startingTemporary ? 'Starting…' : 'Try something in a temporary mesh'}
           </button>
         )}
-        {!repositoryReady && !harnessReady && (
+        {!harnessReady && (!repositoryReady || agentMissing) && (
           <button type="button" onClick={callbacks.onOpenSetup} className={actionClass}>Agent settings</button>
         )}
       </div>

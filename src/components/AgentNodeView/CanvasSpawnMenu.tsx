@@ -44,6 +44,7 @@ import { useMeshStore } from '../../stores/meshStore';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useUIStore } from '../../stores/uiStore';
 import { retryProviderList, useProviderList, useProviderReadiness } from '../../hooks/useProviderList';
+import { CheckAgain } from '../Providers/CheckAgain';
 import { hasSpawnableAgent } from '../../lib/groups';
 import { PREREQUISITES_URL } from '../../lib/urls';
 import { formatError } from '../../lib/errorUtils';
@@ -351,6 +352,9 @@ export function CanvasSpawnMenu({ meshId }: CanvasSpawnMenuProps) {
             >
               View setup instructions
             </SafeLink>
+            <div className="mt-2">
+              <CheckAgain className="rounded-md border border-border-strong px-3 py-1.5 text-label text-text-secondary hover:bg-bg-card-hover hover:text-text-primary" />
+            </div>
           </div>
         )}
         <div className="space-y-3" aria-busy={busy} inert={busy ? true : undefined}>
