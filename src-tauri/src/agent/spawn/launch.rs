@@ -4,7 +4,9 @@
 //! `command`), then opens a PTY and starts the child (via `process`).
 //! Registry insert and the reader thread belong to `streams`.
 
-use super::command::{build_spawn_command_prepared, resolve_spawn_config, SpawnCommandInput};
+use super::command::{
+    build_spawn_command_with_instructions, resolve_spawn_config, SpawnCommandInput,
+};
 use super::intent::ResumeCause;
 use super::preflight::{ensure_spawn_binary, Preflight};
 use super::process::{sandbox_spawn, spawn_child};
@@ -231,7 +233,31 @@ pub(super) async fn launch_process(
     // raised here rather than carried as a poisoned command (#2034).
     let launch_prompt =
         launch_carries_prompt(adapter.descriptor().supports_prefill, prefill.as_deref());
-    let mut cmd = build_spawn_command_prepared(SpawnCommandInput {
+    let sandboxed = crate::sandbox::sandbox_enabled(sandbox);
+    let plain_terminal = adapter.descriptor().is_plain_terminal;
+    let agent_desktop = crate::services::agent_desktop::open_for_launch(plain_terminal, sandboxed);
+    let user_instructions = crate::services::agent_desktop::user_sets_instructions(
+        resolved_config.extra_args.as_deref(),
+    );
+    let instructions = if agent_desktop.is_some() && !user_instructions {
+        let (path, runtime) = (resolved.clone(), routing.launch_runtime().clone());
+        crate::blocking::run_blocking("launch_instructions", move || {
+            Ok(adapter.launch_instruction_args(
+                crate::services::agent_desktop::INSTRUCTIONS,
+                &path,
+                &runtime,
+            ))
+        })
+        .await
+        .unwrap_or_else(|error: String| {
+            tracing::warn!("cannot prepare launch instructions: {error}");
+            Vec::new()
+        })
+    } else {
+        Vec::new()
+    };
+    let (hidden, instructed) = (agent_desktop.is_some(), !instructions.is_empty());
+    let command_input = SpawnCommandInput {
         resolved: &resolved,
         provider,
         routing: &routing,
@@ -241,23 +267,19 @@ pub(super) async fn launch_process(
         prefill: prefill.as_deref(),
         sandbox,
         resume_cause,
-    })
-    .inspect_err(|error| {
-        adapter.on_process_terminated(session_id);
-        emit_provider_error(app, session_id, provider, error);
-    })?;
+    };
+    let mut cmd = build_spawn_command_with_instructions(adapter, command_input, instructions)
+        .inspect_err(|error| {
+            adapter.on_process_terminated(session_id);
+            emit_provider_error(app, session_id, provider, error);
+        })?;
     crate::services::worktree_env::apply_to_command(
         &mut cmd,
         resolved.env_type,
         &worktree_variables,
     );
     crate::services::mesh_setup::grants::apply_to_command(&mut cmd, resolved.env_type, session_id);
-    let sandboxed = crate::sandbox::sandbox_enabled(sandbox);
-    let agent_desktop = crate::services::agent_desktop::open_for_launch(
-        adapter.descriptor().is_plain_terminal,
-        sandboxed,
-    );
-    if agent_desktop.is_some() {
+    if hidden {
         crate::services::agent_desktop::apply_to_command(&mut cmd, resolved.env_type, session_id);
     }
     timer.checkpoint("after_command_build");
@@ -338,6 +360,14 @@ pub(super) async fn launch_process(
             session_id
         );
     }
+
+    crate::services::agent_desktop::started(
+        session_id,
+        job.as_ref(),
+        hidden,
+        crate::services::agent_desktop::wanted(true, plain_terminal, sandboxed),
+        instructed,
+    );
 
     // Clone the PTY reader/writer. Registry insert belongs to streams.
     let reader = match master.try_clone_reader() {

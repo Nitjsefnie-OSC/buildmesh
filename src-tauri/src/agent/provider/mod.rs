@@ -580,6 +580,15 @@ pub trait AgentProvider: Send + Sync {
         Vec::new()
     }
 
+    fn launch_instruction_args(
+        &self,
+        _text: &str,
+        _resolved: &ResolvedPath,
+        _runtime: &LaunchRuntime,
+    ) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Per-node environment selected by the adapter after config provisioning.
     fn launch_environment(&self, _resolved: &ResolvedPath, _node_id: i64) -> Vec<(String, String)> {
         vec![]

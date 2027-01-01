@@ -58,6 +58,14 @@ pub(super) fn build_spawn_command_with_adapter(
     adapter: &dyn crate::agent::provider::AgentProvider,
     input: SpawnCommandInput<'_>,
 ) -> Result<CommandBuilder, String> {
+    build_spawn_command_with_instructions(adapter, input, Vec::new())
+}
+
+pub(super) fn build_spawn_command_with_instructions(
+    adapter: &dyn crate::agent::provider::AgentProvider,
+    input: SpawnCommandInput<'_>,
+    instructions: Vec<String>,
+) -> Result<CommandBuilder, String> {
     let SpawnCommandInput {
         resolved,
         routing,
@@ -101,7 +109,11 @@ pub(super) fn build_spawn_command_with_adapter(
         routing: Some(routing),
         node_id: Some(session_id),
     };
-    let prepared = adapter.prepare_launch(input);
+    let mut prepared = adapter.prepare_launch(input);
+    crate::services::agent_desktop::insert_before_prompt(
+        &mut prepared.recipe.base_args,
+        instructions,
+    );
 
     let runtime = routing.launch_runtime();
     let executable_override = routing.executable_override().and_then(|path| path.to_str());

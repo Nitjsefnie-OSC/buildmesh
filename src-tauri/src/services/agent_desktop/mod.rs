@@ -4,6 +4,14 @@ use once_cell::sync::Lazy;
 use portable_pty::{Child, CommandBuilder, MasterPty};
 use serde::Serialize;
 
+#[cfg(any(windows, test))]
+mod pages;
+pub mod state;
+
+#[cfg(windows)]
+pub mod console_host;
+#[cfg(windows)]
+mod watch;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -20,6 +28,9 @@ mod windows_tests;
 
 pub const URL_VARIABLE: &str = "BUILDMESH_WINDOWS_URL";
 pub const ROUTE_PREFIX: &str = "/api/agent-windows/";
+const CHROMIUM_VARIABLE: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+const KEEP_PAINTING: &str = "--disable-features=CalculateNativeWinOcclusion";
+pub const INSTRUCTIONS: &str = "Windows you open are on a hidden desktop that the user cannot see. To look at them, GET the URL in the BUILDMESH_WINDOWS_URL environment variable, then GET the screenshot URL of a window. Inside WSL use curl.exe for that. The note in the response explains the limits. Start Chrome, Edge and Electron apps with --disable-features=CalculateNativeWinOcclusion, and give test browsers their own --user-data-dir. A page opened in the default browser does not open at once. Buildmesh offers it to the user instead. Tell the user to press Run when they should try the app.";
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub use platform::AgentDesktop;
@@ -78,6 +89,43 @@ pub fn open_for_launch(plain_terminal: bool, sandboxed: bool) -> Option<AgentDes
         .ok()
 }
 
+#[cfg(windows)]
+pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    use console_host::{restore, select, STARTUP_KEY};
+    let save = |before| {
+        crate::preferences::update(|prefs| {
+            prefs.background_agent_windows = enabled;
+            prefs.console_delegation_before = before;
+        })
+    };
+    let saved = crate::preferences::load()?.console_delegation_before;
+    if enabled {
+        let changed = select(STARTUP_KEY)?;
+        if let Err(error) = save(changed.clone().or(saved)) {
+            if let Some(before) = &changed {
+                let _ = restore(STARTUP_KEY, before);
+            }
+            return Err(error);
+        }
+        state::clear_focus_notices();
+        return Ok(());
+    }
+    let restored = match &saved {
+        Some(before) => restore(STARTUP_KEY, before)?,
+        None => false,
+    };
+    save(None).map(drop).inspect_err(|_| {
+        if restored {
+            let _ = select(STARTUP_KEY);
+        }
+    })
+}
+
+#[cfg(not(windows))]
+pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    crate::preferences::update(|prefs| prefs.background_agent_windows = enabled).map(drop)
+}
+
 pub fn token_for(node_id: i64) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -104,6 +152,7 @@ pub fn endpoint_url(node_id: i64) -> String {
 pub fn apply_to_command(cmd: &mut CommandBuilder, env_type: crate::models::EnvType, node_id: i64) {
     use crate::models::EnvType;
     cmd.env(URL_VARIABLE, endpoint_url(node_id));
+    keep_webviews_painting(cmd);
     let direction = match env_type {
         EnvType::Wsl => "/u",
         EnvType::WindowsInterop => "/w",
@@ -116,6 +165,59 @@ pub fn apply_to_command(cmd: &mut CommandBuilder, env_type: crate::models::EnvTy
         .unwrap_or_default();
     crate::agent::spawn_environment::append_to_wslenv(&mut wslenv, URL_VARIABLE, direction);
     cmd.env("WSLENV", wslenv);
+}
+
+fn keep_webviews_painting(cmd: &mut CommandBuilder) {
+    let existing = cmd
+        .get_env(CHROMIUM_VARIABLE)
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if existing.contains("--disable-features") {
+        return;
+    }
+    cmd.env(
+        CHROMIUM_VARIABLE,
+        format!("{existing} {KEEP_PAINTING}").trim(),
+    );
+}
+
+pub fn user_sets_instructions(extra_args: Option<&str>) -> bool {
+    extra_args.is_some_and(|args| {
+        args.contains("append-system-prompt") || args.contains("developer_instructions")
+    })
+}
+
+pub fn insert_before_prompt(args: &mut Vec<String>, instructions: Vec<String>) {
+    let at = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    args.splice(at..at, instructions);
+}
+
+pub fn started(
+    node_id: i64,
+    job: Option<&crate::process_util::JobHandle>,
+    hidden: bool,
+    can_hide: bool,
+    instructed: bool,
+) {
+    state::update(|states| states.start(node_id, hidden && instructed));
+    #[cfg(windows)]
+    {
+        if hidden || !can_hide {
+            watch::stop_watching_focus(node_id);
+        } else {
+            watch::watch_focus(node_id);
+        }
+        if let (true, Some(job)) = (hidden, job) {
+            if let Err(error) = watch::watch(node_id, job) {
+                tracing::warn!("cannot watch the windows of node {node_id}: {error}");
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (job, can_hide);
 }
 
 fn node_windows(node_id: i64) -> Result<Vec<AgentWindow>, CaptureError> {

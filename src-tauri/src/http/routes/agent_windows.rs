@@ -2,7 +2,7 @@ use crate::http::response::Response;
 use crate::http::router::ParsedRequest;
 use crate::services::agent_desktop::{self, CaptureError};
 
-const NOTE: &str = "These windows are on Buildmesh's background desktop, so they never appear on the user's screen. GET a screenshot URL to see one. Screen capture and SendInput do not work here: post window messages, or use the app's own automation. Start Chromium, Edge, Electron and WebView2 apps with --disable-features=CalculateNativeWinOcclusion or they stop painting. Give browsers their own --user-data-dir: using the user's profile here stops the user's browser from opening. Exclusive fullscreen is refused: run games windowed or borderless. A blank picture from a Direct3D 9 or blt-model Direct3D 11 app means Windows did not present the frame: use the app's own screenshot.";
+const NOTE: &str = "These windows are on Buildmesh's background desktop, so they never appear on the user's screen. GET a screenshot URL to see one. Screen capture and SendInput do not work here: post window messages, or use the app's own automation. Start Chromium, Edge and Electron apps with --disable-features=CalculateNativeWinOcclusion or they stop painting. WebView2 apps get it from the environment, but do not start from an elevated agent. Give test browsers their own --user-data-dir: a page opened in the user's own browser is offered to the user instead and that browser process exits. Exclusive fullscreen is refused: run games windowed or borderless. A blank picture from a Direct3D 9 or blt-model Direct3D 11 app means Windows did not present the frame: use the app's own screenshot.";
 
 enum Target {
     List(i64),

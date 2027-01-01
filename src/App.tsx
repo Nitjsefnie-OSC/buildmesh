@@ -54,6 +54,7 @@ import { useIdleAnimationGate } from './hooks/useIdleAnimationGate';
 import * as api from './lib/tauri';
 import { preloadWhenIdle } from './lib/preload';
 import { startBrowserTabs } from './lib/browserTabs';
+import { startAgentWindows } from './stores/agentWindowsStore';
 import { addToast, dismissToast, useToastStore } from './stores/toastStore';
 import type { CircuitNotificationPayload } from './types/generated/CircuitEvents';
 import { watchMeshRooms } from './stores/meshRoomStore';
@@ -159,6 +160,7 @@ function App() {
   useIdleAnimationGate();
 
   useEffect(() => startBrowserTabs(), []);
+  useEffect(() => startAgentWindows(), []);
   useEffect(() => preloadWhenIdle(IDLE_SURFACE_LOADERS), []);
 
   useWindowShortcuts({

@@ -31,8 +31,18 @@ no project, script or harness has to cooperate.
   `PW_RENDERFULLCONTENT` from a thread attached to the agent desktop.
 - **A node sees only its own windows.** The URL carries a per-node token, answers
   only loopback, and returns windows whose process is in that node's Job Object.
-- **Off by default.** Sign-in pages opened by an agent also land on the hidden
-  desktop, and some apps cannot be captured there.
+- **Off by default, offered when it matters.** The node offers the setting the first
+  time an agent's window takes focus. It stays off until then because some apps cannot
+  be captured on the hidden desktop.
+- **The user's browser stays the user's.** A web page an agent opens in the default
+  browser would otherwise be lost on the hidden desktop, or hold the user's profile
+  there. Buildmesh ends that browser process and offers the page on the node. It does
+  not open the page itself, because that would take focus. Browsers started with their
+  own profile, or headless, are left alone.
+- **The setting owns the default terminal while it is on.** Windows Terminal shows
+  every new console on the user's desktop. Buildmesh selects Windows Console Host, says
+  so where the setting is offered, and restores the earlier choice afterwards.
+- **Agents are told at launch** where the harness has an additive way to do it.
 - **It is not a security boundary.** If the desktop cannot be created, the agent
   starts on the user's desktop and the log says so.
 
@@ -47,6 +57,8 @@ draw Direct3D in software. Each test window asked for the foreground repeatedly.
 | Direct3D 11 asking for exclusive fullscreen | 0 of 50 | correct; fullscreen refused with `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` |
 | Chrome with `--disable-features=CalculateNativeWinOcclusion` | not sampled | correct |
 | Headed Chrome driven by Playwright | not sampled | Playwright's own screenshot and click work; 66 frames a second, as on the user's desktop |
+| WebView2 app, not elevated, with the same flag from the environment | not sampled | correct, also when the app passes its own `--disable-features` |
+| WebView2 app, elevated | not sampled | the app fails with `0x80070578`: its browser process starts on the user's desktop |
 | Chrome with default flags | 0 of 50 | blank: it stops painting when hidden |
 | Direct3D 9, Direct3D 11 blt model | 0 of 50 (blt model) | blank: Windows does not present the frame |
 
@@ -70,12 +82,20 @@ samples. Capture on a physical GPU has not been measured.
   input. Window messages do, and so does in-app automation such as Playwright.
 - When Windows Terminal is the default terminal, Windows hands it every new console,
   so `start cmd` from a hidden agent appears on the user's desktop. With Windows
-  Console Host as the default, the same command stays hidden (measured). The choice
-  is a per-user Windows setting, so Buildmesh documents it and does not change it.
+  Console Host as the default, the same command stays hidden (measured).
 - A browser profile belongs to one desktop at a time. While an agent's Chrome holds
   the user's own profile on the hidden desktop, the user's Chrome exits without a
-  window (measured, exit code 21). Closing the agent releases it. Agents are told to
-  use a separate profile.
+  window (measured, exit code 21). Ending the process as it starts prevents this
+  when the agent opens a page: the user's Chrome still opened normally afterwards
+  (measured). A browser started on the user's profile without a page is left running,
+  because there is nothing to hand over, and the trap remains for it.
+- Buildmesh adds the keep-painting flag to `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so
+  WebView2 apps need no change. An existing `--disable-features` there is left alone,
+  because a second one would replace it.
+- Pages opened through `start`, `Start-Process`, `rundll32`, Python and Node were all
+  caught with Edge as the default browser, as were direct Chrome, Edge and Firefox
+  starts (measured). `explorer <url>` opened a folder window instead on the runner.
+- A command that waits for the browser it started sees it exit at once, with code 0.
 - Apps started by a Windows broker rather than by the agent, such as Store apps,
   are not covered. Nor are Linux GUI apps that WSLg shows.
   Windows apps that a WSL agent starts through interop have not been tested.

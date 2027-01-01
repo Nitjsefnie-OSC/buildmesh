@@ -75,6 +75,25 @@ the agent desktop, with a five-second limit, because a stuck app can block
 `PrintWindow`. Keep window calls off Buildmesh's own threads: a thread that owns a
 window cannot change desktop.
 
+`watch.rs` attaches one I/O completion port to each hidden agent's Job Object, so
+Windows reports every new process in it. A known browser started with a page and
+without its own profile is the user's browser: the process is
+ended with exit code 0 and the page waits in `state.rs` until the user opens it. The
+rules are in `pages.rs`. The same thread refreshes the window list once a second while
+a hidden agent runs. With the setting off, a foreground event hook only marks the node
+whose window took focus, which is what the offer on the card reads.
+
+`set_app_background_agent_windows` also selects Windows Console Host through
+`HKCU\Console\%%Startup` and keeps the previous values in
+`console_delegation_before`. Turning the setting off restores them only if the
+console host is still selected, so a later choice by the user survives.
+
+Launch instructions come from `AgentProvider::launch_instruction_args`. An adapter
+returns nothing when its harness has no additive way to pass them, and the card then
+offers to tell the agent. Codex's `developer_instructions` replaces the user's own, so
+the adapter skips it when a config already sets one. Instructions go before a `--`,
+because what follows is the user's prompt.
+
 ## Keyboard Shortcut Disambiguation (issue #1409, #1568)
 The Omnibar claims `CommandOrControl+K` / `CommandOrControl+P` on macOS, and `CommandOrControl+Shift+K` / `CommandOrControl+Shift+P` on Windows/Linux, as window shortcuts — matched in the window's keydown capture phase, before xterm sees the keydown. macOS `⌘+K` was previously terminal clear — that moved to `⌘+Shift+K` (issue #1409). On Windows/Linux the omnibar owns `Ctrl+Shift+K`, so terminal clear remapped to `Ctrl+Shift+L` to keep both gestures (issue #1568) — follow the rule: when adding a window shortcut that could collide with an xterm chord, **remap the terminal side or augment the modifier rather than stealing the user's keystroke**. The platform-canonical modifier split (meta on Mac, ctrl elsewhere) lives in `terminalKeyAction.ts` (`resolveKeyAction` / `resolveZoomKeyAction`); the display labels live in `shortcutCatalog.ts`. The open/close state lives in `uiStore` (`omnibarOpen` / `toggleOmnibar`, map #1371 Decision #2).
 

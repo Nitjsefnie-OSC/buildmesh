@@ -2425,3 +2425,13 @@ fn background_recipe_removes_inherited_credential_overrides() {
         );
     }
 }
+
+#[test]
+fn launch_instructions_never_replace_the_users_own() {
+    let none = [String::new(), "model = \"x\"".into()];
+    let args = instruction_args("Look here.", &none);
+    assert_eq!(args, ["-c", "developer_instructions='Look here.'"]);
+
+    let own = [String::new(), "developer_instructions = \"mine\"".into()];
+    assert!(instruction_args("Look here.", &own).is_empty());
+}

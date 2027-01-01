@@ -2784,43 +2784,43 @@ terminal. Choose **Manage commands…** from the menu to edit the list.
 ## Keep agent windows off your screen
 
 On Windows, an app, game or browser that an agent starts normally opens in front
-of whatever you are doing. To stop that, turn on **Settings → General → Behaviour
-→ Keep agent windows in the background**. It is off by default and applies to
-agents you start or resume afterwards.
+of whatever you are doing. The first time an agent's own window does
+that, the node asks whether to
+keep these windows in the background. Press **Keep in background**, and restart
+any agent that is already running. The same switch is **Settings → General →
+Behaviour → Keep agent windows in the background**. It is off until you choose it.
 
-Those windows then open on a second, hidden Windows desktop. They cannot take
+Agent windows then open on a second, hidden Windows desktop. They cannot take
 focus, appear on your screen or end another program's fullscreen. They run as
 ordinary programs with your normal graphics driver. There is no virtual machine.
 
-**Also set the Windows default terminal to Windows Console Host** (Windows
-Settings → search "Default terminal"). Windows Terminal otherwise shows any new
-console window an agent opens, such as `start cmd`, on your screen.
+**To see what an agent has open**, press the **windows** pill in the node's title
+bar. It shows a live picture. To use the app yourself, press **Run on my screen**,
+which starts the project's **Run** command on your desktop. Build, Run and Terminal
+panes, and plain terminal nodes, always open windows normally.
 
-**To see the app yourself**, use the node's **Run** command. Build, Run and
-Terminal panes, and plain terminal nodes, still open windows normally.
+**When an agent opens a page in your browser**, such as a sign-in page, a local HTML
+file or a PDF, it waits in a strip on the node. Press **Open page** to open it. Nothing opens until you do.
 
-**To let agents see it**, tell them where to look. Add this to your global or
-project agent instructions, such as `CLAUDE.md` or `AGENTS.md`:
+**Agents can see their own windows.** Claude Code, and Codex running natively on
+Windows, are told how when they start. This adds a short note to their instructions.
+Buildmesh leaves the note out if your Codex configuration or launch arguments already
+set instructions of that kind. For other agents, press **Tell the agent how to look**
+in the windows pill. Each agent can list and capture only its own windows.
 
-```text
-If BUILDMESH_WINDOWS_URL is set, windows you open are on a hidden desktop that
-the user cannot see. GET that URL to list your windows, then GET a window's
-"screenshot" URL for a PNG. The response's "note" explains the limits. Always
-start browsers with their own --user-data-dir, never with `start <url>`. Ask the
-user to press Run when they should look at the app. Inside WSL, use curl.exe:
-Linux curl may not reach Windows.
-```
-
-Each agent can list and capture only its own windows.
+While the setting is on, Windows Console Host is your default terminal. Windows
+Terminal would otherwise show each new console an agent opens. Turning the setting
+off restores your earlier choice, unless you have changed it since.
 
 | Limit | What to do |
 |---|---|
-| If an agent opens your everyday browser while it is closed, clicking that browser yourself does nothing | Close the agent, then open the browser. The instructions above tell agents to use a separate profile. Playwright already does |
-| A sign-in page an agent opens is hidden, or does not open at all | Sign in from a terminal node, or turn the setting off while you sign in |
-| Chrome, Edge, Electron and WebView2 apps show a blank picture | Start them with `--disable-features=CalculateNativeWinOcclusion`. Playwright's own screenshots do not use this picture |
-| Direct3D 9 apps, and older Direct3D 11 apps, show a blank picture | Use the app's or engine's own screenshot |
+| A sign-in window that is not a web page, such as a Windows password prompt, can be seen in the live picture but not clicked | Sign in from a plain terminal node |
+| An agent can still start your everyday browser without a page. While that runs, clicking your browser does nothing | Close the agent, then open the browser. Agents are told to use a separate profile |
+| Direct3D 9 apps, and older Direct3D 11 apps, show a blank picture | Press **Run on my screen**. Agents can use the app's or engine's own screenshot |
+| Chrome, Edge and Electron apps show a blank picture unless they start with `--disable-features=CalculateNativeWinOcclusion` | Agents are told to add it. Playwright's own screenshots do not need it |
+| WebView2 apps, such as Tauri apps, do not start if Buildmesh runs as administrator | Start Buildmesh normally |
 | Exclusive fullscreen is refused | Run the game windowed or borderless |
-| Scripts that capture the screen or simulate the physical mouse and keyboard fail | Use `BUILDMESH_WINDOWS_URL`, window messages or in-app automation |
+| Scripts that capture the screen or simulate the physical mouse and keyboard fail | Use the agent's window pictures, window messages or in-app automation |
 | Microsoft Store apps and Linux windows from WSL may still appear. Windows apps started by a WSL agent have not been tested | No workaround in Buildmesh |
 
 To undo it, turn the setting off and restart the agent.

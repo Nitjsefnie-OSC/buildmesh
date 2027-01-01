@@ -59,6 +59,8 @@ mod tests;
 
 #[cfg(test)]
 pub use model::BillingMode;
+#[cfg(windows)]
+pub use model::ConsoleDelegation;
 pub use model::LinkTarget;
 pub use model::{
     ApiSurface, AppPreferences, HarnessConfigValue, HarnessProfile, ModelTiers,

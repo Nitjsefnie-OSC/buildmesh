@@ -8,6 +8,7 @@ import { useMeshStore } from '../../stores/meshStore';
 import { useUIStore } from '../../stores/uiStore';
 import { BuildRunDropdown } from '../BuildRun/BuildRunDropdown';
 import { PrPill } from './PrPill';
+import { AgentWindowsPill } from './AgentWindowsPill';
 import { useGitSummary } from '../../hooks/useGitSummary';
 import { useOpenPr } from '../../hooks/useOpenPr';
 import { useResizeWidth } from '../../hooks/useResizeWidth';
@@ -248,6 +249,7 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
       </button>}
       <div className="flex shrink-0 items-center gap-0.5" onPointerDown={event => event.stopPropagation()}
         onDoubleClick={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+        <AgentWindowsPill nodeId={node.id} compact={compactHeader} onRun={() => onBuildRun(node.id, 'run')} />
         {openPr && <PrPill nodeId={node.id} meshId={node.mesh_id} gitPath={gitPath} openPr={openPr} providers={providerList} compact={compactHeader} />}
         <BuildRunDropdown node={node} onBuildRun={onBuildRun} onOpenBrowser={onOpenBrowser} />
         <AgentReviewButton node={node} providerList={providerList}

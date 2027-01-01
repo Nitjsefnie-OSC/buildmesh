@@ -272,7 +272,7 @@ pub async fn set_app_external_editor(editor: Option<String>) -> Result<(), Strin
 #[command]
 pub async fn set_app_background_agent_windows(enabled: bool) -> Result<(), String> {
     crate::commands::run_blocking("set_app_background_agent_windows", move || {
-        preferences::update(|prefs| prefs.background_agent_windows = enabled).map(drop)
+        crate::services::agent_desktop::set_enabled(enabled)
     })
     .await
 }

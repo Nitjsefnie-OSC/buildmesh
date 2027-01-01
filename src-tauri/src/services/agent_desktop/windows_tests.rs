@@ -15,7 +15,8 @@ use crate::http::router::ParsedRequest;
 use crate::http::routes::agent_windows::handle_get;
 use crate::process_util::JobHandle;
 
-use super::{endpoint_url, AgentDesktop};
+use super::console_host::{restore, select};
+use super::{endpoint_url, state, watch, AgentDesktop};
 
 const TITLE: &str = "buildmesh-agent-desktop-test";
 const GREEN: [u8; 3] = [10, 200, 30];
@@ -113,6 +114,8 @@ impl Node {
                 mesh_id: 1,
             }),
         );
+        let process = PROCESS_REGISTRY.get(&id).expect("registered");
+        watch::watch(id, process.job.as_ref().expect("job")).expect("watch");
         (Self(id), receiver)
     }
 }
@@ -126,6 +129,12 @@ impl Drop for Node {
 async fn get(url: &str) -> Response {
     let path = &url[url.find("/api/").expect("path")..];
     handle_get(&ParsedRequest::test_get(path)).await
+}
+
+fn state_of(node: &Node) -> state::AgentWindowsState {
+    let all = state::all();
+    let found = all.into_iter().find(|state| state.node_id == node.0);
+    found.unwrap_or_default()
 }
 
 async fn windows_of(node: &Node) -> Vec<serde_json::Value> {
@@ -152,6 +161,9 @@ async fn a_focus_grabbing_descendant_stays_off_the_user_desktop_and_can_be_seen(
     assert_ne!(foreground_pid(), owner);
     assert!(!user_desktop_pids().contains(&owner));
 
+    watch::refresh_windows();
+    assert_eq!(state_of(&agent).windows[0].title, TITLE);
+
     let screenshot = window["screenshot"].as_str().expect("url");
     let picture = get(screenshot).await;
     assert_eq!(picture.status, "200 OK");
@@ -164,4 +176,48 @@ async fn a_focus_grabbing_descendant_stays_off_the_user_desktop_and_can_be_seen(
         .await
         .iter()
         .all(|window| window["title"] != TITLE));
+}
+
+#[test]
+fn a_local_page_with_a_space_in_its_path_waits_for_the_user() {
+    let dir = std::env::temp_dir().join("buildmesh page test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("my page.html");
+    std::fs::write(&file, "hello").unwrap();
+    let mut cmd = CommandBuilder::new("powershell.exe");
+    cmd.args(["-NoProfile", "-EncodedCommand"]);
+    cmd.arg(crate::env::encode_powershell(&format!(
+        "(Start-Process '{}' -PassThru).WaitForExit(); \
+         [Console]::WriteLine('BROWSER_' + 'CLOSED')",
+        file.display()
+    )));
+    let (agent, output) = Node::start(-930_884, &cmd);
+    wait_for_output(&output, "BROWSER_CLOSED");
+    let page = tauri::Url::from_file_path(&file).unwrap().to_string();
+    assert_eq!(state_of(&agent).pages, [page]);
+}
+
+#[test]
+fn a_page_opened_in_the_users_browser_waits_for_the_user() {
+    let url = "http://localhost:9/sign-in?client_id=buildmesh";
+    let mut cmd = CommandBuilder::new("powershell.exe");
+    cmd.args(["-NoProfile", "-EncodedCommand"]);
+    cmd.arg(crate::env::encode_powershell(&format!(
+        "$browser = Start-Process chrome.exe '{url}' -PassThru; $browser.WaitForExit(); \
+         [Console]::WriteLine('BROWSER_' + 'CLOSED')"
+    )));
+    let (agent, output) = Node::start(-930_883, &cmd);
+    wait_for_output(&output, "BROWSER_CLOSED");
+    assert_eq!(state_of(&agent).pages, [url]);
+}
+
+#[test]
+fn the_default_terminal_is_put_back() {
+    let key = format!(r"Software\BuildmeshTest{}", std::process::id());
+    let before = select(&key).unwrap().expect("changed");
+    assert_eq!(before, Default::default());
+    assert_eq!(select(&key).unwrap(), None);
+    assert!(restore(&key, &before).unwrap());
+    assert!(!restore(&key, &before).unwrap());
+    assert_eq!(select(&key).unwrap(), Some(before));
 }

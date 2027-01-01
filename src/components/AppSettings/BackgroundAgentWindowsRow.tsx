@@ -29,7 +29,7 @@ export function BackgroundAgentWindowsRow() {
       label="Keep agent windows in the background"
       htmlFor="background-agent-windows"
       controlClassName="shrink-0"
-      details="Apps, games and browsers that an agent starts open on a hidden desktop, so they cannot take your focus. Agents can still take screenshots of them. That includes sign-in pages an agent opens. Build, Run and Terminal panes still open windows normally. New console windows still appear unless Windows Console Host is your default terminal. Applies to agents started or resumed after the change."
+      details="Apps, games and browsers that an agent starts open on a hidden desktop, so they cannot take your focus. The node shows a live picture of them, and the agent can take screenshots. Pages an agent opens wait on its node until you open them. Build, Run and Terminal panes still open windows normally. While this is on, Windows Console Host is your default terminal, so new agent consoles stay hidden too; turning it off restores your choice. Applies to agents started or resumed after the change."
     >
       <input
         id="background-agent-windows"
