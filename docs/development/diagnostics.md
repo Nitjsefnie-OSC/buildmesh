@@ -69,13 +69,52 @@ existing log retain their own session marker.
 - The hang record includes the last received `RENDER_DIAG` line and up to 16
   command names that were in flight at the last heartbeat. That snapshot
   carries command names only. The two records and the panic logs include
-  `git_sha`. Set `BUILDMESH_DIAG=0` to disable WebView2 process and heartbeat
-  monitoring.
+  `git_sha`. Set `BUILDMESH_DIAG=0` to disable these records and heartbeat
+  monitoring. Recovery from a WebView2 failure stays on.
 
 The WebView2 subscription and its callback run on the controller's GUI
-thread. WebView2 retains the callback, which captures no app or controller
-handle. The kind comes from the base event interface, and each extra field
+thread. WebView2 retains the callback, which captures an app handle and no
+controller. The kind comes from the base event interface, and each extra field
 is read independently when the extended interface is available.
+
+### Recovery from a WebView2 failure
+
+On Windows, `src-tauri/src/diagnostics/recovery.rs` turns a process failure of
+the main window into one of these actions. The work runs on its own thread,
+after the callback returns.
+
+| Kind | Action |
+|---|---|
+| `BrowserProcessExited` | Close Buildmesh and relaunch it |
+| `RenderProcessExited` | Reload the window. A second exit within 60 seconds, or a failed reload, closes and relaunches Buildmesh |
+| Every other kind | None |
+
+A relaunch marks running agents as suspended, stops them, and exits with code
+70 (`0x00000046` in `watchdog.log`) without an expected-exit marker. The
+external watchdog then starts Buildmesh again. It does not when the watchdog is
+disabled or has relaunched Buildmesh less than 60 seconds ago. In that case a
+native message tells the user first, and the exit is recorded as
+`recovery_unavailable`.
+
+A missed heartbeat starts no recovery, because a busy renderer can come back.
+
+The close button works without the renderer:
+
+- After a browser process failure, it goes straight to the normal exit, and
+  Buildmesh stays closed.
+- Otherwise the frontend claims each close request with
+  `acknowledge_window_close` before it decides whether to prompt. Without a
+  claim within five seconds, a native message asks whether to exit anyway.
+- A request is decided once. When the native message is open, a renderer that
+  comes back gets `false` and does nothing, and when an exit has started, **No**
+  takes nothing back. The close events carry no id, so a late claim for an
+  earlier click takes the newest open request: the frontend then decides that
+  one. If it stalls again right after the claim, no message follows until the
+  next click on the close button.
+- Only `ExitRequested` writes the expected-exit marker, so a close request
+  that nothing answers cannot turn a later crash into an expected exit.
+
+macOS and Linux do not use WebView2, and their close path has no such prompt.
 
 The heartbeat monitor reads the Windows window state without dispatching
 work to that thread. A long gap in the monitor's own checks starts a fresh
@@ -95,8 +134,12 @@ while (performance.now() < end) {}
 ```
 
 On a fresh dev launch, end the renderer process belonging to that WebView2
-instance. Check for one `kind=RenderProcessExited` record and a one-count
-increase in `webview2_failures` on the next `DIAG` sample.
+instance. Check for one `kind=RenderProcessExited` record, a one-count
+increase in `webview2_failures` on the next `DIAG` sample, and a window that
+loads again with the same agent processes. Then end the browser process of that
+instance, which is the `msedgewebview2.exe` whose parent is
+`buildmesh-dev.exe`. Buildmesh starts again by itself, and resumable agents
+resume.
 
 To capture native crash dumps, follow the
 [Windows minidump setup](../troubleshooting.md#capture-a-native-crash-dump-on-windows)

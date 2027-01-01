@@ -20,18 +20,22 @@ const RELAUNCH_COMMIT_PREFIX: &str = ".auto_relaunch_commit_";
 pub(crate) const AUTO_RELAUNCH_COOLDOWN_SECS: u64 = 60;
 
 static EXPECTED_EXIT_MARKER: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(windows)]
+static SUPERVISOR: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExpectedExitReason {
-    CloseRequested,
     ExitRequested,
+    #[cfg(windows)]
+    RecoveryUnavailable,
 }
 
 impl ExpectedExitReason {
     fn as_str(self) -> &'static str {
         match self {
-            Self::CloseRequested => "close_requested",
             Self::ExitRequested => "exit_requested",
+            #[cfg(windows)]
+            Self::RecoveryUnavailable => "recovery_unavailable",
         }
     }
 }
@@ -134,8 +138,30 @@ pub fn start(log_dir: &Path) -> Result<(), String> {
             parent_pid,
             "external crash watchdog started"
         );
+        *SUPERVISOR
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(child);
         Ok(())
     }
+}
+
+#[cfg(windows)]
+pub(super) fn will_relaunch() -> bool {
+    let supervised = SUPERVISOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_mut()
+        .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+    let log_dir = EXPECTED_EXIT_MARKER
+        .get()
+        .and_then(|marker| marker.parent());
+    supervised && log_dir.is_some_and(|log_dir| !relaunch_blocked(log_dir, std::process::id()))
+}
+
+#[cfg(any(windows, test))]
+fn relaunch_blocked(log_dir: &Path, parent_pid: u32) -> bool {
+    cooldown_active(log_dir, unix_time_ms().unwrap_or(0))
+        && !uncommitted_relaunch_owned_by(log_dir, parent_pid)
 }
 
 /// Tell the external supervisor that the current shutdown/relaunch is known.
@@ -143,6 +169,10 @@ pub fn mark_expected_exit(reason: ExpectedExitReason) {
     let Some(marker) = EXPECTED_EXIT_MARKER.get() else {
         return;
     };
+    write_marker(marker, reason);
+}
+
+fn write_marker(marker: &Path, reason: ExpectedExitReason) {
     if let Ok(mut file) = std::fs::File::create(marker) {
         let _ = writeln!(file, "{}", reason.as_str());
         let _ = file.sync_all();
@@ -151,12 +181,6 @@ pub fn mark_expected_exit(reason: ExpectedExitReason) {
 
 /// Retract a previously recorded expected exit (issue #1501).
 ///
-/// The frontend vetoes a window close *after* the backend `CloseRequested`
-/// handler has already marked the exit expected. When the user cancels out
-/// of the exit-confirmation modal ("Keep Working"), the stale marker would
-/// otherwise make a later real crash look like an expected exit and suppress
-/// the supervisor's auto-relaunch. Removing the file restores the
-/// crash-means-relaunch invariant. No-op when the watchdog never started.
 /// Best-effort like `mark_expected_exit`: a removal failure is ignored —
 /// the worst case is the pre-existing stale-marker behaviour, never a
 /// failed user action.
@@ -164,6 +188,10 @@ pub fn clear_expected_exit() {
     let Some(marker) = EXPECTED_EXIT_MARKER.get() else {
         return;
     };
+    remove_marker(marker);
+}
+
+fn remove_marker(marker: &Path) {
     let _ = std::fs::remove_file(marker);
 }
 
@@ -242,9 +270,7 @@ fn classify_and_record(
     exit_result: &Result<u32, String>,
 ) -> RelaunchDecision {
     let expected_exit = marker.exists();
-    let cooldown = cooldown_active(log_dir, unix_time_ms().unwrap_or(0))
-        && !uncommitted_relaunch_owned_by(log_dir, parent_pid);
-    let decision = decide_relaunch(expected_exit, cooldown);
+    let decision = decide_relaunch(expected_exit, relaunch_blocked(log_dir, parent_pid));
     let exit_code = match exit_result {
         Ok(code) => format!("0x{code:08X}"),
         Err(error) => format!("unavailable({error})"),
@@ -581,6 +607,10 @@ mod windows {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "watchdog_tests.rs"]
+mod watchdog_tests;
 
 #[cfg(test)]
 mod tests {

@@ -23,6 +23,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 
 const tauriMocks = vi.hoisted(() => ({
   listProviders: vi.fn(),
+  acknowledgeWindowClose: vi.fn(),
   cancelWindowClose: vi.fn(),
   exitApplication: vi.fn(),
 }));
@@ -32,6 +33,11 @@ vi.mock('../../src/lib/tauri', async (importOriginal) => ({
   listProviders: tauriMocks.listProviders,
   cancelWindowClose: tauriMocks.cancelWindowClose,
   exitApplication: tauriMocks.exitApplication,
+}));
+
+vi.mock('../../src/lib/tauri/app', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/tauri/app')>()),
+  acknowledgeWindowClose: tauriMocks.acknowledgeWindowClose,
 }));
 
 import { WindowCloseGuard } from '../../src/components/WindowCloseGuard/WindowCloseGuard';
@@ -104,6 +110,7 @@ beforeEach(() => {
     return Promise.resolve(() => {});
   });
   tauriMocks.listProviders.mockReset().mockResolvedValue(providerList());
+  tauriMocks.acknowledgeWindowClose.mockReset().mockResolvedValue(true);
   tauriMocks.cancelWindowClose.mockReset().mockResolvedValue(undefined);
   tauriMocks.exitApplication.mockReset().mockResolvedValue(undefined);
   useAgentNodeStore.setState({
@@ -142,6 +149,43 @@ describe('WindowCloseGuard (issue #1501)', () => {
     expect(prevented).toBe(false);
     expect(screen.queryByRole('heading', { name: 'Exit Buildmesh?' })).toBeNull();
     expect(tauriMocks.listProviders).not.toHaveBeenCalled();
+  });
+
+  it('tells the backend it received each close request, vetoed or not', async () => {
+    seedNodes([makeNode({ status: 'idle', cli_session_id: null })]);
+    render(<WindowCloseGuard />);
+    await act(async () => {});
+    await fireClose();
+    expect(tauriMocks.acknowledgeWindowClose).toHaveBeenCalledTimes(1);
+
+    seedNodes([makeNode({ status: 'running' })]);
+    tauriMocks.listProviders.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      void closeHandler!({ preventDefault: () => {} });
+    });
+    expect(tauriMocks.acknowledgeWindowClose).toHaveBeenCalledTimes(2);
+    await fireClose();
+    expect(tauriMocks.acknowledgeWindowClose).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['idle', 'running'] as const)('leaves the close to the native prompt once that is open (%s)', async (status) => {
+    tauriMocks.acknowledgeWindowClose.mockResolvedValue(false);
+    seedNodes([makeNode({ status })]);
+    render(<WindowCloseGuard />);
+    await act(async () => {});
+    expect((await fireClose()).prevented).toBe(true);
+    expect(tauriMocks.listProviders).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Exit Buildmesh?' })).toBeNull();
+  });
+
+  it('still decides about the close when the acknowledgement fails', async () => {
+    tauriMocks.acknowledgeWindowClose.mockRejectedValue(new Error('ipc down'));
+    seedNodes([makeNode({ status: 'running' })]);
+    render(<WindowCloseGuard />);
+    await act(async () => {});
+    const { prevented } = await fireClose();
+    expect(prevented).toBe(true);
+    await screen.findByRole('heading', { name: 'Exit Buildmesh?' });
   });
 
   it('prompts with active count and warns about the non-resumable agent', async () => {
@@ -216,7 +260,7 @@ describe('WindowCloseGuard (issue #1501)', () => {
     await waitFor(() => expect(tauriMocks.exitApplication).toHaveBeenCalledTimes(1));
   });
 
-  it('respects the opt-out preference synchronously with no IPC', async () => {
+  it('respects the opt-out preference without a dialog', async () => {
     useExitPromptStore.setState({ confirmBeforeQuit: false });
     seedNodes([makeNode({ status: 'running' })]);
     render(<WindowCloseGuard />);

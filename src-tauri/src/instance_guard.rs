@@ -759,7 +759,7 @@ mod platform {
 
 /// NUL-terminated UTF-16 for the `*W` Win32 entry points.
 #[cfg(target_os = "windows")]
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 

@@ -12,12 +12,11 @@ export { startIpcMetrics } from './_invoke';
 export const getDiagnosticPaths = () =>
   _invoke<DiagnosticPaths>('get_diagnostic_paths');
 
-/** Retract a vetoed window close (issue #1501).
- *  Clears the backend's eager expected-exit marking (`USER_CLOSE_REQUESTED`
- *  + watchdog marker) when the user backs out of the exit-confirmation
- *  modal, so a later real crash still auto-relaunches. */
 export const cancelWindowClose = () =>
   _invoke('cancel_window_close');
+
+export const acknowledgeWindowClose = () =>
+  _invoke<boolean>('acknowledge_window_close');
 
 export const resetRendererFramePipeline = () =>
   _invoke('reset_renderer_frame_pipeline');

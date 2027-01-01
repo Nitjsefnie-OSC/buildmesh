@@ -34,6 +34,8 @@ pub mod cdp;
 pub(crate) mod flood;
 pub(crate) mod heartbeat;
 pub(crate) mod ipc;
+#[cfg(any(windows, test))]
+pub(crate) mod recovery;
 mod renderer;
 mod resources;
 pub(crate) mod slow;
