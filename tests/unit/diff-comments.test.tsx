@@ -262,6 +262,46 @@ describe('Comments on diff lines (issue #3371)', () => {
     await waitFor(() => expect(calls('delete_diff_comment')).toEqual([{ id: 1 }]));
   });
 
+  it('keeps an unsaved edit as a reply when its draft is sent meanwhile', async () => {
+    stored = [comment()];
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Edit the comment/ }), { target: { value: 'Why both?' } });
+    answer = () => {
+      stored = [comment({ state: 'sent' })];
+      return Promise.resolve(SENT);
+    };
+    fireEvent.click(within(await openReview()).getByRole('button', { name: 'Send review' }));
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /^Reply/ })).value).toBe('Why both?');
+    fireEvent.click(button('Save draft'));
+    await waitFor(() => expect(calls('reply_to_diff_comment')).toEqual([{ id: 1, body: 'Why both?' }]));
+  });
+
+  it('puts an unsaved reply away while its comment is resolved', async () => {
+    stored = [comment({ state: 'sent' })];
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Reply/ }), { target: { value: 'Still wrong' } });
+    answer = () => {
+      stored = [comment({ state: stored[0].state === 'sent' ? 'resolved' : 'sent' })];
+      return Promise.resolve(null);
+    };
+    fireEvent.click(button('Resolve'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show resolved (1)' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(button('Reopen'));
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /^Reply/ })).value).toBe('Still wrong');
+  });
+
+  it('can cancel a waiting review while the comments cannot be loaded', async () => {
+    unread = 'the database is locked';
+    useDiffCommentStore.setState({ waiting: { 7: { rootPath: ROOT, ids: [1] } } });
+    seedAgentNodes([node({ status: 'running' })], 7);
+    await open();
+    fireEvent.click(within(await openReview()).getByRole('button', { name: 'Cancel sending' }));
+    expect(useDiffCommentStore.getState().waiting).toEqual({});
+  });
+
   it('says what became of a sent comment only after the turn', async () => {
     stored = [comment({ state: 'sent' })];
     seedAgentNodes([node({ status: 'running' })], 7);

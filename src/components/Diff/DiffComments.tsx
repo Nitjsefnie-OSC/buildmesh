@@ -133,8 +133,8 @@ export function DiffCommentCard({
   quoted?: boolean;
 }) {
   const action = comment.state === 'draft' ? 'edit' : 'reply';
-  const key = `${action}:${comment.id}`;
-  const text = useDiffCommentStore((state) => state.texts[key]);
+  const key = String(comment.id);
+  const text = useDiffCommentStore((state) => (comment.state === 'resolved' ? undefined : state.texts[key]));
   const setText = useDiffCommentStore((state) => state.setText);
   const dropWaiting = useDiffCommentStore((state) => state.dropWaiting);
   const trigger = useRef<HTMLButtonElement>(null);
