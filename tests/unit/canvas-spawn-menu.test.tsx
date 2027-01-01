@@ -292,6 +292,7 @@ describe('CanvasSpawnMenu mount lifecycle (issue #1536)', () => {
     const link = screen.getByRole('link', { name: /View setup instructions/ });
     expect(link.textContent).not.toContain('↗');
     expect(link.querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
   });
 });
 

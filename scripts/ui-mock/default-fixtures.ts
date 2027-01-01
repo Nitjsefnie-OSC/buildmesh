@@ -237,6 +237,7 @@ export function buildDefaultFixtures() {
     get_mesh_token_use: meshTokenUseFixture(),
     get_node_token_use: nodeTokenUseFixture(),
     list_providers: providers,
+    rescan_harnesses: false,
     list_routing_options: providers,
     list_circuit_agent_ownerships: [] satisfies CircuitAgentOwnership[],
     list_semantic_turns: [] satisfies SemanticTurnPayload[],

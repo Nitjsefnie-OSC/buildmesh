@@ -21,14 +21,16 @@ Buildmesh only lists a harness it can detect in the selected runtime.
    not automatically a WSL install, and vice versa.
 3. Sign in or configure the provider according to the harness's own setup
    guide. For proxied providers, add the credential in **Settings → Providers**.
-4. Restart Buildmesh after installing, removing, or moving a CLI.
+4. Press **Check again** on the empty canvas or in the Spawn Menu. Restart
+   Buildmesh after adding a second CLI, or removing or moving one. On Windows,
+   also restart it if you installed Node.js while it was open.
 
 The plain **Terminal** harness can still be used when no agent CLI is found.
 
 On macOS, Finder and Dock do not start the app from your interactive shell, so
 they can expose a different `PATH`. Buildmesh searches common user CLI locations
-and stores the detected executable path. Restart Buildmesh after installing or
-moving a CLI. If it appears in the Spawn Menu but does not start, report the CLI
+and stores the detected executable path. Press **Check again** after installing
+your first CLI, and restart Buildmesh after moving one. If it appears in the Spawn Menu but does not start, report the CLI
 name/version, macOS version and the redacted `logs/buildmesh.log` from **Settings
 → Data & Diagnostics → Open data folder**.
 

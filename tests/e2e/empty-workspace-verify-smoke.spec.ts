@@ -96,7 +96,12 @@ test('an empty mesh keeps Terminal available while setup is unavailable', async 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Terminal', exact: true })).toBeEnabled();
-  await page.getByTestId('canvas-empty-open-setup').click();
+  const help = page.getByTestId('canvas-empty-install-help');
+  await expect(help.getByRole('listitem')).toHaveCount(4);
+  expect(await help.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await help.getByRole('button', { name: 'Check again' }).click();
+  await expect(help.getByRole('status')).toContainText('No new agent CLI found');
+  await page.getByRole('button', { name: 'Agent settings' }).click();
   await expect(page.getByRole('tab', { name: 'Providers', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 

@@ -96,6 +96,7 @@ interface InputOverrides {
   lastNonSingleMode?: GridViewMode;
   selectedMeshId?: number | null;
   harnessReady?: boolean;
+  agentMissing?: boolean;
   /** The store's node list, which the scope is derived from. Empty by
    *  default, which is the same scope every Mesh-scoped case here needs. */
   agentNodes?: AgentNode[];
@@ -115,6 +116,7 @@ function input(overrides: InputOverrides = {}): CanvasEmptyStateInput {
     lastNonSingleMode = viewMode === 'single' ? 'mesh' : viewMode,
     selectedMeshId = null,
     harnessReady = true,
+    agentMissing = false,
     agentNodes = [],
     activeNodeId = null,
     controls,
@@ -141,6 +143,7 @@ function input(overrides: InputOverrides = {}): CanvasEmptyStateInput {
     totalNodeCount: agentNodes.length,
     scopedCount: scope.scopedNodeCount,
     harnessReady,
+    agentMissing,
     scope,
   };
 }
