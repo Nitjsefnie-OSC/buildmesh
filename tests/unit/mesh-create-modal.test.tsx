@@ -10,6 +10,7 @@ import type { AgentNode } from '../../src/types/generated/AgentNode';
 import { useToastStore } from '../../src/stores/toastStore';
 import { useCloneActivityStore } from '../../src/stores/cloneActivityStore';
 import { joinDisplayPath, normalizeRepoInput, repoNameFromInput } from '../../src/lib/githubRepo';
+import { isMeshSetupWanted } from '../../src/lib/wantedMeshSetups';
 
 const mockInvoke = invoke as ReturnType<typeof vi.fn>;
 
@@ -25,7 +26,7 @@ const CLONED_MESH = {
 
 const DEFAULT_HANDLERS: Record<string, (args?: unknown) => unknown> = {
   list_providers: () => [],
-  get_app_preferences: () => ({ default_provider: 'claude' }),
+  get_app_default_provider: () => 'claude',
   can_cut_worktrees: () => true,
   log_frontend: () => null,
 };
@@ -1255,13 +1256,26 @@ describe('running the setup agent for a new mesh', () => {
     expect(checkbox().checked).toBe(false);
   });
 
-  it('is unavailable, with the reason, when no agent CLI is installed', async () => {
-    routeWithAgent({ list_providers: () => [{ ...AGENT, id: 'terminal', harness_id: 'terminal', capabilities: { accepts_initial_prompt: false } }] });
-    render(<MeshCreateModal onClose={() => {}} />);
+  it.each([
+    ['remembers the wish for it', true],
+    ['remembers nothing when it is unticked', false],
+  ])('starts nothing without an agent CLI and %s', async (_case, wanted) => {
+    localStorage.clear();
+    routeWithAgent({
+      list_providers: () => [{ ...AGENT, id: 'terminal', harness_id: 'terminal', capabilities: { accepts_initial_prompt: false } }],
+      clone_mesh_repo: () => ({ ...CLONED_MESH, use_worktree: true }),
+    });
+    const onClose = vi.fn();
+    render(<MeshCreateModal onClose={onClose} />);
     await screen.findByText(/No agent CLI was found/);
-    fireEvent.click(screen.getByRole('button', { name: /clone from github/i }));
-    expect(checkbox().disabled).toBe(true);
-    expect(checkbox().checked).toBe(false);
+    await fillCloneForm();
+    expect(checkbox().checked).toBe(true);
+    if (!wanted) fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(isMeshSetupWanted(CLONED_MESH.path)).toBe(wanted));
+    expect(createAgentNode).not.toHaveBeenCalled();
   });
 
   it('keeps the mesh and says why when the agent cannot start', async () => {

@@ -75,6 +75,31 @@ describe('SpawnButtonCluster (#575 / ADR-0016)', () => {
     expect(onSpawnDefault).toHaveBeenCalledWith(false);
   });
 
+  it.each([
+    ['closed', false, 1],
+    ['open', true, 0],
+  ])('leads to the install help instead of starting a missing agent (menu %s)', async (_case, isOpen, toggles) => {
+    const onSpawnDefault = vi.fn();
+    const onToggleDropdown = vi.fn();
+    render(
+      <SpawnButtonCluster
+        providers={[{ ...PROVIDERS[0], id: 'terminal', label: 'Terminal', harness_id: 'terminal', group_key: 'terminal' }]}
+        dropdownKey="mesh-1"
+        isOpen={isOpen}
+        onToggleDropdown={onToggleDropdown}
+        onSpawnDefault={onSpawnDefault}
+        onSelectProvider={() => {}}
+      />,
+    );
+
+    const button = screen.getByTestId('spawn-default');
+    expect(button.title).toBe('Set up an agent');
+    fireEvent.click(button);
+
+    expect(onToggleDropdown).toHaveBeenCalledTimes(toggles);
+    expect(onSpawnDefault).not.toHaveBeenCalled();
+  });
+
   it('forwards altKey on the + click so the sidebar can spawn in mesh root', async () => {
     // Sidebar-specific behaviour: alt-click overrides `use_worktree` to
     // spawn the new node in the mesh root, bypassing the per-mesh default.

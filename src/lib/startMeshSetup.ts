@@ -5,6 +5,7 @@ import { armMeshSetupNode } from './tauri/mesh';
 import { getDefaultProvider } from './tauri/provider';
 import { focusNode } from './navigation';
 import { useAgentNodeStore } from '../stores/agentNodeStore';
+import { forgetMeshSetup } from './wantedMeshSetups';
 
 export interface MeshSetupLaunch {
   providerId?: string;
@@ -50,7 +51,9 @@ export async function startMeshSetup(
   }
   startingMeshes.add(mesh.id);
   try {
-    return await launchMeshSetup(mesh, launch);
+    const node = await launchMeshSetup(mesh, launch);
+    forgetMeshSetup(mesh.path);
+    return node;
   } finally {
     startingMeshes.delete(mesh.id);
   }

@@ -229,6 +229,15 @@ describe('starting a temporary clone', () => {
     expect(useMeshStore.getState().meshesById.has(7)).toBe(true);
   });
 
+  it('keeps the clone without an agent when none is installed', async () => {
+    seed(null);
+    responses.list_providers = () => [{ id: 'terminal', name: 'Terminal', harness_id: 'terminal' }];
+    await submit();
+    await waitFor(() => expect(toasts()).toContain('No agent CLI was found'));
+    expect(calls('create_agent_node')).toHaveLength(0);
+    expect(useMeshStore.getState().meshesById.has(7)).toBe(true);
+  });
+
   it('retries as a temporary clone', async () => {
     seed(null);
     responses.clone_temporary_mesh = () => { throw new Error('git clone failed: not found'); };

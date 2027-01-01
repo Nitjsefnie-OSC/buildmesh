@@ -6,6 +6,7 @@ import type { Mesh } from '../types/generated/Mesh';
 import { formatError } from './errorUtils';
 import { applyMeshCreateSettings, type MeshCreateSettings } from './meshCreateSettings';
 import { startMeshSetup } from './startMeshSetup';
+import { rememberMeshSetup } from './wantedMeshSetups';
 
 type NewMesh = Pick<Mesh, 'id' | 'name' | 'path' | 'use_worktree'>;
 
@@ -21,6 +22,7 @@ export async function applyNewMeshSettings(mesh: NewMesh, settings: MeshCreateSe
 }
 
 export async function startNewMeshSetup(mesh: NewMesh, settings: MeshCreateSettings): Promise<void> {
+  if (settings.setupWanted) rememberMeshSetup(mesh.path);
   if (settings.setupProvider === null) return;
   const viewingMesh = () =>
     useUIStore.getState().viewMode === 'mesh' && useMeshStore.getState().selectedMeshId === mesh.id;

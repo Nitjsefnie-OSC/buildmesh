@@ -50,6 +50,7 @@ import { addToast } from '../../stores/toastStore';
 import { startTemporaryMesh } from '../../lib/temporaryMesh';
 import { startMeshSetup } from '../../lib/startMeshSetup';
 import { setupAgentOption } from '../../lib/meshCreateSettings';
+import { isMeshSetupWanted } from '../../lib/wantedMeshSetups';
 
 interface CanvasEmptyStateContainerProps {
   selectedMeshId: number | null;
@@ -76,6 +77,8 @@ export function CanvasEmptyStateContainer({
   const readiness = useProviderReadiness();
   const listed = readiness.status === 'loaded' || (readiness.status === 'loading' && providerList.length > 0);
   const agentMissing = listed && !harnessReady;
+  const meshPath = useMeshStore((s) => s.meshes.find(m => m.id === scope.mesh?.id)?.path);
+  const setupWanted = harnessReady && meshPath !== undefined && isMeshSetupWanted(meshPath);
   const openCreateMesh = useUIStore((s) => s.openCreateMesh);
   const openCanvasSpawnMenu = useUIStore((s) => s.openCanvasSpawnMenu);
   const resetGridControls = useUIStore((s) => s.resetGridControls);
@@ -96,6 +99,7 @@ export function CanvasEmptyStateContainer({
       scope,
       harnessReady,
       agentMissing,
+      setupWanted,
     }),
     [
       meshesCount,
@@ -103,6 +107,7 @@ export function CanvasEmptyStateContainer({
       scope,
       harnessReady,
       agentMissing,
+      setupWanted,
     ],
   );
 

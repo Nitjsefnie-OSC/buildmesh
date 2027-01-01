@@ -27,6 +27,10 @@ Buildmesh only lists a harness it can detect in the selected runtime.
 
 The plain **Terminal** harness can still be used when no agent CLI is found.
 
+An agent that was offered before can disappear: Buildmesh no longer counts a
+config folder, such as `~/.claude`, without the command. Install the CLI again to
+get it back.
+
 On macOS, Finder and Dock do not start the app from your interactive shell, so
 they can expose a different `PATH`. Buildmesh searches common user CLI locations
 and stores the detected executable path. Press **Check again** after installing

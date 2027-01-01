@@ -109,8 +109,7 @@ export function ProviderDropdown({ dropdownKey, providers, onSelect, onClose, me
         >
           <p className="text-meta font-medium text-text-primary">No agent CLIs found</p>
           <p className="mt-1 text-micro text-text-muted leading-relaxed">
-            Install one of Claude Code, Codex, Antigravity, or OpenCode, or add a
-            provider key in Settings&nbsp;&rarr;&nbsp;Providers.
+            Install one of Claude Code, Codex, Antigravity, or OpenCode.
           </p>
           <SafeLink
             url={PREREQUISITES_URL}

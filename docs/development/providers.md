@@ -924,6 +924,20 @@ event when the result differs. `CheckAgain` calls it on a press and, through
 found: the empty canvas and the two spawn menus. On Windows a rescan also reads
 the `PATH` in the registry, since the process keeps the one it started with.
 
+A native harness is published as installed only when its command was found, or
+when the command saved in its profile still exists (`Scan::ready_ids`). A config
+folder alone still yields a profile, which stays out of the menu. A WSL profile
+always comes from a command found in the distribution. A Provider Route whose
+harness is not installed carries an `unavailable_reason`.
+
+`default_harness` ends the default-provider chain: Claude Code when it is
+installed, then an installed harness that takes an initial prompt, then any
+installed one, and `claude` when there is none. The frontend reads the app-wide
+result with `get_app_default_provider`. `needsAgentInstall` in
+`src/lib/groups.ts` decides whether a start button opens the install help, and
+`src/lib/wantedMeshSetups.ts` keeps the folders of Meshes whose setup agent was
+wanted while no agent was installed.
+
 Every adapter that injects a Buildmesh entry into a harness config does the same
 three things: read the user's document, merge Buildmesh's own entry into it, and
 persist the result without losing the user's content.

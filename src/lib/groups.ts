@@ -74,25 +74,17 @@ export function mapBackendProviders(backend: SpawnOption[]): SpawnOption[] {
   }));
 }
 
-/**
- * True when the spawn menu offers at least one real agent harness — any
- * option that isn't the plain `terminal` shell.
- *
- * On a fresh machine with no agent CLI on `PATH` (`agent/detection.rs`)
- * and no keyed provider account, the backend's `compose_provider_menu`
- * emits only the code-defined Terminal harness
- * (`preferences::default_harness_profiles`) — so the spawn menu is
- * effectively empty. This predicate is that "near-empty" signal: it drives
- * the onboarding empty state in the Spawn Menu (issue #822). A keyed
- * provider always surfaces a Proxied row under a non-terminal harness id
- * (even when the Claude binary is absent — see
- * `preferences::claude_harness_id_from`), so "no CLI AND no key" is exactly
- * the terminal-only case this catches.
- */
 export function hasSpawnableAgent(
-  providers: Pick<SpawnOption, 'harness_id'>[],
+  providers: Pick<SpawnOption, 'harness_id' | 'unavailable_reason'>[],
 ): boolean {
-  return providers.some((p) => p.harness_id !== 'terminal');
+  return providers.some((p) => p.harness_id !== 'terminal' && !p.unavailable_reason);
+}
+
+export function needsAgentInstall(
+  providers: Pick<SpawnOption, 'harness_id' | 'unavailable_reason'>[],
+  providerId: string | null,
+): boolean {
+  return providerId !== 'terminal' && providers.length > 0 && !hasSpawnableAgent(providers);
 }
 
 /**

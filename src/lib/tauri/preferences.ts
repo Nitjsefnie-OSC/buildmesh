@@ -29,6 +29,8 @@ export type { CorruptionInfo, CorruptionReason, PreferencesHealth, PreferencesSt
 export const getAppPreferences = () =>
   _invoke<AppPreferences>('get_app_preferences');
 
+export const getAppDefaultProvider = () => _invoke<string>('get_app_default_provider');
+
 // ── Corrupt-file recovery (issue #1523) ───────────────────────────────────
 //
 // `get_app_preferences` still returns defaults for an unreadable file so
@@ -59,8 +61,6 @@ export const resetAppPreferences = () =>
 export const openPreferencesLocation = () =>
   _invoke('open_preferences_location');
 
-/** Pass `null` (or an empty string, which the backend filters out) to clear
- *  the override and fall back to the hardcoded `anthropic` default. */
 export const setAppDefaultProvider = (provider: string | null) =>
   _invoke('set_app_default_provider', { provider }).then((result) => {
     // The app-wide default feeds every mesh's resolution — evict all cached

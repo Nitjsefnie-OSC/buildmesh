@@ -12,7 +12,7 @@ import { useCloneActivityStore } from '../../stores/cloneActivityStore';
 import { addToast } from '../../stores/toastStore';
 import {
   canCutWorktrees,
-  getAppPreferences,
+  getAppDefaultProvider,
   listProviders,
   pickMeshFolder,
   type ProviderInfo,
@@ -176,11 +176,9 @@ export function MeshCreateModal({ onClose, defaultColor, temporaryClone = false 
       .catch(() => {
         if (!cancelled) setProviders([]);
       });
-    getAppPreferences()
-      .then((preferences) => {
-        if (cancelled) return;
-        const value = preferences.default_provider?.trim();
-        setAppWideDefault(value && value.length > 0 ? value : 'claude');
+    getAppDefaultProvider()
+      .then((provider) => {
+        if (!cancelled && provider) setAppWideDefault(provider);
       })
       .catch(() => {
       });
@@ -199,6 +197,7 @@ export function MeshCreateModal({ onClose, defaultColor, temporaryClone = false 
   const chosenSettings: MeshCreateSettingsValue = {
     ...settings,
     setupProvider: runSetupAgent && setupOption ? setupOption.id : null,
+    setupWanted: runSetupAgent && setupAgent.kind === 'no-agent',
   };
 
   // Issue #2463: initial focus targets the folder picker, the first required

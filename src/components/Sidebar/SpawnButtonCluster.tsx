@@ -6,7 +6,7 @@ import { SplitButtonChevron } from '../shared/SplitButtonChevron';
 import { splitButtonAction, splitButtonDivider, splitButtonFrame, splitButtonToggle } from '../shared/splitButtonStyles';
 import { subscribeProviderListChanges } from '../../lib/streams/providerListStream';
 import { clearDefaultProviderPromises } from '../../lib/providerCache';
-import type { SpawnOption } from '../../lib/groups';
+import { needsAgentInstall, type SpawnOption } from '../../lib/groups';
 
 /**
  * Process-lifetime fan-out for default-provider changes. The cluster mounts
@@ -199,9 +199,12 @@ export function SpawnButtonCluster({
   const defaultProviderLabel =
     providers.find(p => p.id === defaultProviderId)?.label ?? defaultProviderId;
   const baseLabel = primaryAriaLabel ?? 'Add agent node';
-  const primaryTitle = defaultProviderLabel
-    ? `${baseLabel} (${defaultProviderLabel})`
-    : baseLabel;
+  const agentNeeded = mode !== 'resume' && needsAgentInstall(providers, defaultProviderId);
+  const primaryTitle = agentNeeded
+    ? 'Set up an agent'
+    : defaultProviderLabel
+      ? `${baseLabel} (${defaultProviderLabel})`
+      : baseLabel;
 
   const isDisabled = disabled || isSpawning;
 
@@ -233,7 +236,11 @@ export function SpawnButtonCluster({
       <div className={splitButtonFrame(isOpen)}>
         <button
           data-testid="spawn-default"
-          onClick={(e) => { e.stopPropagation(); onSpawnDefault(e.altKey); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!agentNeeded) onSpawnDefault(e.altKey);
+            else if (!isOpen) onToggleDropdown();
+          }}
           onMouseEnter={refreshDefaultProvider}
           onFocus={refreshDefaultProvider}
           disabled={isDisabled}

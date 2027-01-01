@@ -2,11 +2,13 @@ import { useAgentNodeStore } from '../stores/agentNodeStore';
 import { useMeshStore } from '../stores/meshStore';
 import { addToast } from '../stores/toastStore';
 import type { Mesh } from '../types/generated/Mesh';
+import { isAgentInstallNeeded } from './agentInstall';
 import { formatError } from './errorUtils';
 import { deleteMeshWithCleanup } from './meshLifecycle';
 import { focusNode } from './navigation';
 
 const TOAST = 'Temporary mesh';
+const NO_AGENT = 'No agent CLI was found. Install and sign in to one first.';
 
 let starting: Promise<void> | null = null;
 
@@ -26,6 +28,7 @@ async function start(): Promise<void> {
   }
   try {
     const provider = await meshStore.getDefaultProvider(mesh.id);
+    if (await isAgentInstallNeeded(provider)) throw new Error(NO_AGENT);
     await useAgentNodeStore.getState().selectProviderForMesh(mesh.id, mesh.name, mesh.path, provider, false);
   } catch (e) {
     addToast(TOAST, `Could not start an agent. ${formatError(e)}`, 'error');
@@ -38,6 +41,7 @@ async function start(): Promise<void> {
 export async function startTemporaryCloneAgent(mesh: Mesh): Promise<void> {
   try {
     const provider = await useMeshStore.getState().getDefaultProvider(mesh.id);
+    if (await isAgentInstallNeeded(provider)) throw new Error(NO_AGENT);
     const node = await useAgentNodeStore.getState()
       .createAgentNode(mesh.id, mesh.name, mesh.path, 'main', provider, false);
     if (useMeshStore.getState().selectedMeshId === mesh.id) focusNode(node.id, { view: 'mesh', scope: 'node' });
