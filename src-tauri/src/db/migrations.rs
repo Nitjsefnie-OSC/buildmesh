@@ -180,7 +180,7 @@ use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
 /// run/node/attempt/source. The hub had reached 1.95M history rows (~1 GB)
 /// and a 1.58 GB write-ahead log because repeated observations were
 /// appended verbatim.
-pub(crate) const SCHEMA_VERSION: u32 = 59;
+pub(crate) const SCHEMA_VERSION: u32 = 60;
 
 // ColumnSpec — one column the runner knows how to add and read back.
 
@@ -362,6 +362,7 @@ pub(crate) enum AlwaysStep {
     EnsureAgentNodeUsage,
     EnsureMeshRoom,
     EnsureRelay,
+    EnsureDiffComments,
 }
 
 // `pub(crate)` so the migration tests reset the exact flag a migration reads: a
@@ -1311,6 +1312,7 @@ const ALWAYS_STEPS: &[AlwaysStep] = &[
     AlwaysStep::EnsureAgentNodeUsage,
     AlwaysStep::EnsureMeshRoom,
     AlwaysStep::EnsureRelay,
+    AlwaysStep::EnsureDiffComments,
 ];
 
 // The runner: evolve_to.
@@ -2051,6 +2053,9 @@ fn run_always(conn: &Connection, step: AlwaysStep) -> SqlResult<()> {
             if !column_present(conn, "relay_messages", "issue")? {
                 conn.execute("ALTER TABLE relay_messages ADD COLUMN issue TEXT", [])?;
             }
+        }
+        AlwaysStep::EnsureDiffComments => {
+            conn.execute_batch(crate::db::diff_comments::DIFF_COMMENTS_DDL)?;
         }
     }
     Ok(())

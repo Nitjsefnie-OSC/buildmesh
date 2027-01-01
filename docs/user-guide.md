@@ -295,6 +295,27 @@ Revert does not act on a checked-out submodule or on another Git repository
 inside this one: it stops with an error and changes nothing. Use Git in a
 terminal for those.
 
+To tell an agent what to change, comment on lines of its changes (`vs base`).
+Click a line number, Shift+click another one for a range, write, and select
+**Save draft**. With the keyboard, Tab reaches the line numbers of a hunk, the
+arrow keys move, Shift+arrow extends the range and Enter opens the comment. A
+range that starts on a removed line is about the old version, any other one about
+the new version. Binary files and submodules take no comments, and a file that
+was too large to show takes none on its removed lines.
+
+**Send review…**, above the diff and in Agent Changes, lists the drafts of all
+files and sends them to the agent as one prompt, with a note if you add one. While
+the agent works, or waits for a permission or an answer, **Send when it is next
+ready** sends them later; closing Buildmesh ends that wait. Until the prompt is
+submitted, the comments stay drafts. A plain terminal and Freebuff take no comments.
+
+A comment follows its code when lines move. If the code it quotes was changed, or
+appears more than once and its surroundings changed too, the comment says "changed
+since this comment" and stands above the diff with the quoted lines. After the
+agent's turn, a sent comment whose code is still the same says "lines unchanged".
+Then **Resolve** it, or **Reply**, which starts a new draft. Comments stay on this
+computer and go when the node is deleted.
+
 A long list of changed files loads a window of rows at a time. The line under
 the list says how many of the changed files are on screen, and scrolling or the
 arrow keys reach the rest.

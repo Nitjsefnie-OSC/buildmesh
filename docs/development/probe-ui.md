@@ -1081,6 +1081,37 @@ Everywhere else **Revert File** is `revert_file`, which goes back to `HEAD`.
 
 `src-tauri/src/diff/revert_tests.rs` and `tests/unit/node-revert.test.tsx` pin this.
 
+## Comments on diff lines (issue #3371)
+
+The `vs base` diff of an agent takes comments on lines. `useLineComments` places
+them for the open file, `useHunkComments` owns the selection in a hunk, and
+`DiffReviewBar` sends them from the overlay and from Agent Changes. `Diff.tsx`
+takes them as an optional `comments` prop; without it the rows are as before.
+
+- **The quote decides the place.** `diff_comments` stores the quoted lines with
+  three lines of context on each side. `LineAnchor::find` accepts exactly one place
+  where the quote and both contexts match. One context is enough only if the quote
+  occurred once when it was written, because a deletion can join the context of
+  another equal line. Otherwise the comment is outdated, never moved by a guess.
+- **List and diff are two reads.** A card stands below its lines only if the lines
+  on screen equal the quote; otherwise it stands above the diff with the quote.
+- **Text outlives its box.** `diffCommentStore` holds an unsaved comment by node and
+  path, an edit or a reply by comment, and the note by node, until the app closes.
+  Escape leaves a box that has text, and the next Escape closes the diff.
+- **Sent means submitted.** `send_diff_review` reads the drafts on the Git lane and
+  sends them off it. It marks a draft only after Enter went out, and only if its text
+  is still the one that was sent. A refusal, or text left in the input box, keeps
+  them. A file that cannot be read or compared is unknown, not outdated, and holds the
+  review back. `reviewBlocked` is the
+  twin of `refusal` in `services/diff_review.rs`; `input_required` blocks neither,
+  because some harnesses end a turn with it.
+- **The wait is in memory.** `sendReviewWhenReady` keeps one review per node, watches
+  `agentNodeStore` and sends the ids that are still drafts. A deleted draft leaves the
+  wait, and the last one ends it.
+
+`src-tauri/src/diff/comments_tests.rs`, `src-tauri/src/services/diff_review_tests.rs`
+and `tests/unit/diff-comments.test.tsx` pin this.
+
 ## Marking files reviewed (issue #2800)
 
 A mark is one path of one changeset and the content that was on screen when the

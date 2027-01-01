@@ -19,7 +19,7 @@ import { seedAgentNodes } from './helpers/seedAgentNodes';
 const ROOT = '/repo';
 const MESH = { id: 1, name: 'demo', path: ROOT, base_ref: 'origin/main' } as Mesh;
 const TWIN = { ...MESH, id: 2, name: 'twin' } as Mesh;
-const NODE = { id: 7, mesh_id: 1, name: 'agent', path: ROOT, use_worktree: false, status: 'running' } as AgentNode;
+const NODE = { id: 7, mesh_id: 1, name: 'agent', path: ROOT, provider: 'anthropic', use_worktree: false, status: 'running' } as AgentNode;
 const DIFF: DiffContext = {
   view: 'file', filePath: 'new.md', rootPath: ROOT, nodeId: NODE.id, meshId: MESH.id, source: 'head',
 };

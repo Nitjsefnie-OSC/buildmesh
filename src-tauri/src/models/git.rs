@@ -227,6 +227,94 @@ pub struct NodeRevert {
     pub was_committed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "CommentSide.ts")]
+pub enum CommentSide {
+    Old,
+    New,
+}
+
+impl CommentSide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Old => "old",
+            Self::New => "new",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Old, Self::New]
+            .into_iter()
+            .find(|side| side.as_str() == value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "CommentState.ts")]
+pub enum CommentState {
+    Draft,
+    Sent,
+    Resolved,
+}
+
+impl CommentState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Sent => "sent",
+            Self::Resolved => "resolved",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Draft, Self::Sent, Self::Resolved]
+            .into_iter()
+            .find(|state| state.as_str() == value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "CommentPlacement.ts")]
+pub enum CommentPlacement {
+    Found,
+    Outdated,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "DiffComment.ts")]
+pub struct DiffComment {
+    #[ts(as = "i32")]
+    pub id: i64,
+    pub path: String,
+    pub side: CommentSide,
+    #[ts(as = "i32")]
+    pub start_line: usize,
+    #[ts(as = "i32")]
+    pub end_line: usize,
+    pub quote: Vec<String>,
+    pub body: String,
+    pub state: CommentState,
+    pub placement: CommentPlacement,
+    pub location: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "NewDiffComment.ts")]
+pub struct NewDiffComment {
+    pub path: String,
+    pub content_id: String,
+    pub side: CommentSide,
+    #[ts(as = "i32")]
+    pub start_line: usize,
+    #[ts(as = "i32")]
+    pub end_line: usize,
+    pub body: String,
+}
+
 /// A single line in a diff.
 ///
 /// Generated to src/types/generated/DiffLine.ts (issue #404). `Option<usize>`

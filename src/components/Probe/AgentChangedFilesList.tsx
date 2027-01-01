@@ -16,6 +16,7 @@ import { useAgentChangedFiles } from '../../hooks/useAgentChangedFiles';
 import { useLocalChangesetReview } from '../../hooks/useChangesetReview';
 import { filterChangesetFiles } from '../../lib/changesetNavigation';
 import type { ReviewStatus } from '../../lib/reviewMarks';
+import { DiffReviewBar } from '../Diff/DiffReview';
 import { LoadingState } from '../shared/Spinner';
 import { PathFilter } from '../shared/PathFilter';
 import { ReviewMark, ReviewProgress, reviewWords } from '../shared/ReviewProgress';
@@ -148,6 +149,7 @@ export function AgentChangedFilesList({
         </div>
         <button type="button" disabled={loading} onClick={refresh} className="mt-2 min-h-[24px] rounded-md border border-border-default px-2 text-micro text-text-primary hover:bg-bg-card-hover">Retry changes</button>
       </div>}
+      <DiffReviewBar nodeId={nodeId} rootPath={rootPath} withCount onOpenFile={onOpenFile} />
       {files.length > 0 && (
         <div className="shrink-0 border-b border-border-subtle bg-bg-overlay px-3 py-1.5">
           <PathFilter query={query} onQueryChange={setQuery} matching={visibleFiles.length} total={files.length} />

@@ -256,6 +256,7 @@ struct ReviewEligibility {
     supports_passive_turn_watcher: bool,
     supports_native_turn_pull: bool,
     supports_result_file_handoff: bool,
+    accepts_initial_prompt: bool,
     requires_initial_prompt: bool,
 }
 
@@ -267,6 +268,7 @@ impl ReviewEligibility {
             supports_passive_turn_watcher: capabilities.supports_passive_turn_watcher,
             supports_native_turn_pull: capabilities.supports_native_turn_pull,
             supports_result_file_handoff: capabilities.supports_result_file_handoff,
+            accepts_initial_prompt: capabilities.accepts_initial_prompt,
             requires_initial_prompt: capabilities.requires_initial_prompt,
         }
     }
@@ -351,6 +353,7 @@ export interface HarnessReviewEligibility {{
   supports_passive_turn_watcher: boolean;
   supports_native_turn_pull: boolean;
   supports_result_file_handoff: boolean;
+  accepts_initial_prompt: boolean;
   /** Read by the node pane, which asks for the prompt before it launches. */
   requires_initial_prompt: boolean;
 }}
