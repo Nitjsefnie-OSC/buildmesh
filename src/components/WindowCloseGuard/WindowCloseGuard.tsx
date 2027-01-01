@@ -2,33 +2,13 @@ import { useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { useExitPromptStore } from '../../stores/exitPromptStore';
+import { acknowledgeWindowClose } from '../../lib/tauri/app';
 import {
   getActiveExitNodes,
   shouldConfirmExit,
 } from '../../lib/exitGuard';
 import { ExitConfirmationModal } from '../ExitConfirmationModal/ExitConfirmationModal';
 
-/**
- * Window close guard (issue #1501, review finding 4).
- *
- * Intercepts Tauri `onCloseRequested`: when active agent sessions exist
- * (`running`, `awaiting_input`, `spawning`, `ready`) and the
- * `confirm_before_quit` preference is on, the close is vetoed and the
- * exit-confirmation modal is shown instead. Confirming destroys the
- * window (bypasses `closeRequested`); the backend `ExitRequested` sweep
- * then marks sessions suspended and kills processes. Cancelling retracts
- * the backend's eager expected-exit marking via `cancel_window_close`
- * so a later real crash still auto-relaunches.
- *
- * The sync veto reads `confirmBeforeQuit` + active nodes from the store
- * — no cold IPC on the close path. The async half (`requestExit`)
- * fetches providers and partitions, and lives in `useExitPromptStore`
- * so the updater route can reuse it (review finding 4 — one policy,
- * not two).
- *
- * Mounted in every `App` branch (boot splash, boot error, ready) so
- * the listener is armed from first paint.
- */
 export function WindowCloseGuard() {
   const pending = useExitPromptStore((s) => s.pending);
   const exiting = useExitPromptStore((s) => s.exiting);
@@ -47,6 +27,9 @@ export function WindowCloseGuard() {
         const win = getCurrentWindow();
         if (typeof win.onCloseRequested !== 'function') return;
         unlisten = await win.onCloseRequested(async (event) => {
+          void acknowledgeWindowClose().catch((error) => {
+            console.warn('[WindowCloseGuard] Failed to acknowledge the close request:', error);
+          });
           const store = useExitPromptStore.getState();
           if (store.exiting || store.pending || fetchingRef.current) {
             event.preventDefault();

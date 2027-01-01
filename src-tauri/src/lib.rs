@@ -673,11 +673,8 @@ pub fn run() {
             // the Mesh Sandbox toggle is offered at all; the spawn path
             // re-checks the same predicate, so this is presentation only.
             commands::app::sandbox_dev_mode_enabled,
-            // Exit-confirmation cancel (issue #1501): retracts the eager
-            // `CloseRequested` expected-exit marking when the user backs
-            // out of the modal, so the watchdog still relaunches on a
-            // later real crash.
             commands::app::cancel_window_close,
+            commands::app::acknowledge_window_close,
             // Confirmed exit (issue #1501): lifecycle-owned shutdown from the
             // modal's "Exit Buildmesh", not an ACL-gated window IPC.
             commands::app::exit_application,
@@ -726,42 +723,32 @@ pub fn run() {
 
     app.run(|_app_handle, event| {
         match &event {
+            #[cfg(windows)]
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } if diagnostics::recovery::recovery_owns_exit() => {
+                api.prevent_exit();
+            }
             tauri::RunEvent::ExitRequested { code, .. } => {
+                #[cfg(windows)]
+                diagnostics::recovery::exit_requested();
                 diagnostics::mark_expected_exit(diagnostics::ExpectedExitReason::ExitRequested);
                 tracing::info!(
                     "App exit requested (code={:?}), marking running sessions as suspended",
                     code
                 );
-                // Routes through SessionLifecycle (issue #132, #949) —
-                // single owner of every `agent_nodes.status` write,
-                // including the exit-time suspend sweep. `on_exit_sweep()`
-                // wraps `db::mark_running_nodes_suspended()` exactly the
-                // same way `recover_from_crash()` does for the startup
-                // path; the wrappers are named separately so the trigger
-                // (crash vs graceful shutdown) stays distinguishable in
-                // logs and history.
-                if let Err(e) = crate::agent::session_lifecycle::on_exit_sweep() {
-                    tracing::error!("Failed to mark sessions as suspended on exit: {}", e);
-                }
-                agent::process::kill_all_sessions();
+                suspend_and_stop_agents();
             }
             tauri::RunEvent::Exit => {
                 tracing::info!("App exit complete");
-                if let Some(bootstrap) = startup::installed() {
-                    bootstrap.flush_log_repeats();
-                }
-                // Stop advertising this instance's port: a sibling's next
-                // harness spawn should not fan a callback out to a port
-                // nothing answers on (issue #2343).
-                crate::http::instances::unpublish(crate::http::current_http_port());
+                finish_logs_and_unpublish();
             }
             tauri::RunEvent::WindowEvent { label, event, .. } => match event {
                 tauri::WindowEvent::CloseRequested { .. } => {
                     USER_CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
-                    diagnostics::mark_expected_exit(
-                        diagnostics::ExpectedExitReason::CloseRequested,
-                    );
                     tracing::info!(window = %label, "Window close requested by user");
+                    #[cfg(windows)]
+                    diagnostics::recovery::close_requested(_app_handle);
                 }
                 tauri::WindowEvent::Destroyed => {
                     let user_initiated =
@@ -819,6 +806,31 @@ pub fn run() {
             _ => {}
         }
         });
+}
+
+fn suspend_and_stop_agents() {
+    // Routes through SessionLifecycle (issue #132, #949) —
+    // single owner of every `agent_nodes.status` write,
+    // including the exit-time suspend sweep. `on_exit_sweep()`
+    // wraps `db::mark_running_nodes_suspended()` exactly the
+    // same way `recover_from_crash()` does for the startup
+    // path; the wrappers are named separately so the trigger
+    // (crash vs graceful shutdown) stays distinguishable in
+    // logs and history.
+    if let Err(e) = crate::agent::session_lifecycle::on_exit_sweep() {
+        tracing::error!("Failed to mark sessions as suspended on exit: {}", e);
+    }
+    agent::process::kill_all_sessions();
+}
+
+fn finish_logs_and_unpublish() {
+    if let Some(bootstrap) = startup::installed() {
+        bootstrap.flush_log_repeats();
+    }
+    // Stop advertising this instance's port: a sibling's next
+    // harness spawn should not fan a callback out to a port
+    // nothing answers on (issue #2343).
+    crate::http::instances::unpublish(crate::http::current_http_port());
 }
 
 /// Everything that touches the app-data profile, and only ever on behalf of
@@ -1304,13 +1316,6 @@ static USER_CLOSE_REQUESTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Retract a user close request the frontend vetoed (issue #1501).
-///
-/// The `CloseRequested` handler marks the exit expected eagerly, but the
-/// frontend exit-confirmation modal can still cancel the close ("Keep
-/// Working"). Without this reset, the stale flag + supervisor marker file
-/// would make a later real crash (e.g. a GPU-driver WebView2 kill) look
-/// like an expected exit and suppress the watchdog auto-relaunch. Called
-/// by the `cancel_window_close` command.
 pub(crate) fn cancel_close_request() {
     USER_CLOSE_REQUESTED.store(false, std::sync::atomic::Ordering::SeqCst);
     diagnostics::clear_expected_exit();
