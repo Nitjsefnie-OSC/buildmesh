@@ -3,14 +3,18 @@ import { useAgentNodeStore } from '../stores/agentNodeStore';
 import { useMeshStore } from '../stores/meshStore';
 import { agentChangedFilesClient } from './useAgentChangedFiles';
 import { gitStatusClient } from './useChangedFiles';
+import { diffCommentsClient } from './useDiffComments';
 import { invalidateGitSummaryForPath } from './useGitSummary';
 import { healthClient } from './useMeshHealth';
 
 export function invalidateWorktreeChanges(gitPath: string): void {
   for (const node of Object.values(useAgentNodeStore.getState().nodesById)) {
-    if (getNodeGitPath(node) === gitPath) agentChangedFilesClient.invalidate(node.id);
+    if (getNodeGitPath(node) !== gitPath) continue;
+    agentChangedFilesClient.invalidate(node.id);
+    diffCommentsClient.invalidate(node.id);
   }
   agentChangedFilesClient.notifyByPath(gitPath);
+  diffCommentsClient.notifyByPath(gitPath);
   gitStatusClient.invalidate(gitPath);
   gitStatusClient.notifyByPath(gitPath);
   invalidateGitSummaryForPath(gitPath);
