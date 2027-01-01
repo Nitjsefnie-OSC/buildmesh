@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DiffHunk, DiffLine, FileDiff } from '../../lib/tauri';
 import { changedFileKey, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import { splitPath, alignHunkRows, formatDiffBytes, type SplitRow } from './diffFormat';
 import { lineIndexes } from './diffFind';
 import { canHighlight, useDiffFind, useHunkFind, type DiffFindView } from './useDiffFind';
+import { useHunkComments, type LineComments, type RowComment } from './useHunkComments';
 
 /** Where the Unified/Split preference is saved (issue #1374). */
 export const DIFF_VIEW_STORAGE_KEY = 'buildmesh.diff-view';
@@ -205,6 +206,39 @@ function markerColor(type: DiffLine['line_type']): string {
 
 const MATCH_OUTLINE = 'ring-1 ring-inset ring-accent-cyan';
 
+const LINE_NUMBER = `${DIFF_GUTTER_WIDTH} px-1 text-right select-none flex-shrink-0`;
+
+function LineNumbers({
+  numbers,
+  index,
+  comment,
+}: {
+  numbers: (number | null | undefined)[];
+  index?: number;
+  comment: RowComment;
+}) {
+  if (comment.commentLabel === undefined) {
+    return numbers.map((number, column) => (
+      <span key={column} className={`${LINE_NUMBER} text-text-muted`}>{number ?? ''}</span>
+    ));
+  }
+  return (
+    <button
+      type="button"
+      data-comment-line={index}
+      tabIndex={comment.tabStop ? 0 : -1}
+      aria-label={comment.commentLabel}
+      aria-pressed={comment.selected}
+      title={`${comment.commentLabel}. Shift+click selects a range.`}
+      className={`flex flex-shrink-0 cursor-pointer items-start hover:bg-bg-card-hover hover:text-text-primary focus-visible:-outline-offset-2 ${
+        comment.selected ? 'bg-bg-selection text-text-primary' : 'text-text-muted'
+      }`}
+    >
+      {numbers.map((number, column) => <span key={column} className={LINE_NUMBER}>{number ?? ''}</span>)}
+    </button>
+  );
+}
+
 /** One row of a diff: line-number gutters, +/- marker, content (optionally
  *  pre-highlighted HTML). Exported so `PrDiffView` renders PR raw patches
  *  through the same body and inherits the canonical gutter + bg opacity. */
@@ -213,20 +247,16 @@ export const DiffLineRow = memo(function DiffLineRow({
   html,
   index,
   outlined = false,
+  ...comment
 }: {
   line: DiffLine;
   html?: string;
   index?: number;
   outlined?: boolean;
-}) {
+} & RowComment) {
   return (
     <div className={`flex ${lineBg(line.line_type)} ${outlined ? MATCH_OUTLINE : ''}`}>
-      <span className={`${DIFF_GUTTER_WIDTH} px-1 text-right text-text-muted select-none flex-shrink-0`}>
-        {line.old_num ?? ''}
-      </span>
-      <span className={`${DIFF_GUTTER_WIDTH} px-1 text-right text-text-muted select-none flex-shrink-0`}>
-        {line.new_num ?? ''}
-      </span>
+      <LineNumbers numbers={[line.old_num, line.new_num]} index={index} comment={comment} />
       <span
         className={`w-4 text-center select-none flex-shrink-0 ${markerColor(line.line_type)}`}
       >
@@ -258,6 +288,8 @@ interface HunkBlockProps {
   revert?: { blocked: string | null; run: () => void };
   find?: DiffFindView | null;
   findKey?: string;
+  index?: number;
+  comments?: LineComments;
 }
 
 function HunkHeader({ hunk, revert }: Pick<HunkBlockProps, 'hunk' | 'revert'>) {
@@ -294,17 +326,21 @@ function currentLineIn(find: DiffFindView | null | undefined, findKey: string): 
  *  can package a section of its raw patch text into a `HunkBlock` and render
  *  it through the same body — `PrPatch` builds `DiffLine[]` per `@@` group
  *  and threads them through here. */
-export function HunkBlock({ hunk, last, revert, find, findKey = '' }: HunkBlockProps) {
+export function HunkBlock({ hunk, last, revert, find, findKey = '', index = 0, comments }: HunkBlockProps) {
   const currentLine = currentLineIn(find, findKey);
-  const rows = useWindowedReveal(hunk.lines.length, DIFF_ROW_WINDOW, currentLine + 1);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const { atLeast, row, below, events } = useHunkComments(rowsRef, hunk, index, comments);
+  const rows = useWindowedReveal(hunk.lines.length, DIFF_ROW_WINDOW, Math.max(currentLine + 1, atLeast));
   useHunkFind(rowsRef, hunk, rows.visible, find, findKey);
   const outlinedLine = canHighlight() ? -1 : currentLine;
   return (
-    <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
+    <div ref={rowsRef} {...events} className={last ? '' : 'border-b border-border-subtle'}>
       <HunkHeader hunk={hunk} revert={revert} />
       {hunk.lines.slice(0, rows.visible).map((line, i) => (
-        <DiffLineRow key={i} index={i} line={line} html={hunk.lines_highlighted?.[i]} outlined={i === outlinedLine} />
+        <Fragment key={i}>
+          <DiffLineRow index={i} line={line} html={hunk.lines_highlighted?.[i]} outlined={i === outlinedLine} {...row(i)} />
+          {below(i)}
+        </Fragment>
       ))}
       <RevealControl
         hasMore={rows.hasMore}
@@ -323,11 +359,13 @@ function SplitCell({
   html,
   index,
   side,
+  comment,
 }: {
   line: DiffLine | null;
   html?: string;
   index?: number;
   side: 'old' | 'new';
+  comment: RowComment;
 }) {
   const type = line?.line_type;
   const bg =
@@ -338,11 +376,7 @@ function SplitCell({
         : '';
   return (
     <div className={`flex flex-1 min-w-0 ${bg}`}>
-      <span className={`${DIFF_GUTTER_WIDTH} px-1 text-right text-text-muted select-none flex-shrink-0`}>
-        {/* Left pane shows the old file's line numbers, right pane the
-            new file's — matching GitHub's split view (#1374). */}
-        {side === 'old' ? line?.old_num ?? '' : line?.new_num ?? ''}
-      </span>
+      <LineNumbers numbers={[side === 'old' ? line?.old_num : line?.new_num]} index={index} comment={comment} />
       <span className={`w-4 text-center select-none flex-shrink-0 ${markerColor(type ?? 'context')}`}>
         {line ? marker(line.line_type) : ''}
       </span>
@@ -367,17 +401,31 @@ const SplitRowView = memo(function SplitRowView({
   oldIndex,
   newIndex,
   outlined,
+  oldLabel,
+  oldTabStop,
+  oldSelected,
+  newLabel,
+  newTabStop,
+  newSelected,
 }: {
   row: SplitRow;
   oldIndex?: number;
   newIndex?: number;
   outlined: boolean;
+  oldLabel?: string;
+  oldTabStop?: boolean;
+  oldSelected?: boolean;
+  newLabel?: string;
+  newTabStop?: boolean;
+  newSelected?: boolean;
 }) {
   return (
     <div className={`flex ${outlined ? MATCH_OUTLINE : ''}`}>
-      <SplitCell line={row.old} html={row.oldHtml} index={oldIndex} side="old" />
+      <SplitCell line={row.old} html={row.oldHtml} index={oldIndex} side="old"
+        comment={{ commentLabel: oldLabel, tabStop: oldTabStop, selected: oldSelected }} />
       <div className="w-px bg-border-subtle flex-shrink-0" />
-      <SplitCell line={row.new} html={row.newHtml} index={newIndex} side="new" />
+      <SplitCell line={row.new} html={row.newHtml} index={newIndex} side="new"
+        comment={{ commentLabel: newLabel, tabStop: newTabStop, selected: newSelected }} />
     </div>
   );
 });
@@ -385,7 +433,7 @@ const SplitRowView = memo(function SplitRowView({
 /** A hunk rendered side-by-side: `@@ … @@` header + aligned rows. Rows are
  *  paired by `alignHunkRows` (issue #1374) — a remove+add run shares one
  *  row, so left and right panes stay in sync without line desynchronization. */
-export function SplitHunkBlock({ hunk, last, revert, find, findKey = '' }: HunkBlockProps) {
+export function SplitHunkBlock({ hunk, last, revert, find, findKey = '', index = 0, comments }: HunkBlockProps) {
   const aligned = useMemo(() => {
     const indexes = lineIndexes(hunk);
     const indexOf = (line: DiffLine | null) => (line === null ? undefined : indexes.get(line));
@@ -399,16 +447,38 @@ export function SplitHunkBlock({ hunk, last, revert, find, findKey = '' }: HunkB
   const currentRow = aligned.findIndex(
     ({ oldIndex, newIndex }) => oldIndex === currentLine || newIndex === currentLine,
   );
-  const rows = useWindowedReveal(aligned.length, DIFF_ROW_WINDOW, currentRow + 1);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const { atLeast, row: commentOn, below, events } = useHunkComments(rowsRef, hunk, index, comments);
+  const commentedRow = atLeast === 0
+    ? -1
+    : aligned.findIndex(({ oldIndex, newIndex }) => oldIndex === atLeast - 1 || newIndex === atLeast - 1);
+  const rows = useWindowedReveal(aligned.length, DIFF_ROW_WINDOW, Math.max(currentRow, commentedRow) + 1);
   useHunkFind(rowsRef, hunk, rows.visible, find, findKey);
   const outlinedRow = canHighlight() ? -1 : currentRow;
   return (
-    <div ref={rowsRef} className={last ? '' : 'border-b border-border-subtle'}>
+    <div ref={rowsRef} {...events} className={last ? '' : 'border-b border-border-subtle'}>
       <HunkHeader hunk={hunk} revert={revert} />
-      {aligned.slice(0, rows.visible).map((aligned, i) => (
-        <SplitRowView key={i} {...aligned} outlined={i === outlinedRow} />
-      ))}
+      {aligned.slice(0, rows.visible).map((aligned, i) => {
+        const removed = aligned.oldIndex !== undefined && aligned.oldIndex !== aligned.newIndex ? aligned.oldIndex : null;
+        const old = removed === null ? {} : commentOn(removed);
+        const now = aligned.newIndex === undefined ? {} : commentOn(aligned.newIndex);
+        return (
+          <Fragment key={i}>
+            <SplitRowView
+              {...aligned}
+              outlined={i === outlinedRow}
+              oldLabel={old.commentLabel}
+              oldTabStop={old.tabStop}
+              oldSelected={old.selected}
+              newLabel={now.commentLabel}
+              newTabStop={now.tabStop}
+              newSelected={now.selected}
+            />
+            {removed !== null && below(removed)}
+            {aligned.newIndex !== undefined && below(aligned.newIndex)}
+          </Fragment>
+        );
+      })}
       <RevealControl
         hasMore={rows.hasMore}
         remaining={aligned.length - rows.visible}
@@ -484,9 +554,11 @@ export function FileDiffCard({
   hunkRevert,
   find,
   section = 0,
+  comments,
 }: {
   file: FileDiff;
   hunkRevert?: HunkRevert;
+  comments?: LineComments;
   find?: DiffFindView | null;
   section?: number;
   defaultOpen?: boolean;
@@ -510,7 +582,7 @@ export function FileDiffCard({
   const hunkWindow = useWindowedReveal(
     file.hunks.length,
     DIFF_HUNK_WINDOW,
-    current ? current.hunk + 1 : 0,
+    Math.max(current ? current.hunk : -1, comments ? comments.lastHunk : -1) + 1,
   );
   useLayoutEffect(() => {
     if (current && find?.jumpPending()) setOpen(true);
@@ -662,6 +734,8 @@ export function FileDiffCard({
                         revert={revertOf(hunk)}
                         find={find}
                         findKey={`${section}:${i}`}
+                        index={i}
+                        comments={comments}
                       />
                     ))
                 : file.hunks
@@ -674,6 +748,8 @@ export function FileDiffCard({
                         revert={revertOf(hunk)}
                         find={find}
                         findKey={`${section}:${i}`}
+                        index={i}
+                        comments={comments}
                       />
                     )))}
               <RevealControl
@@ -722,9 +798,11 @@ export function Diff({
   mode,
   onModeChange,
   hunkRevert,
+  comments,
 }: {
   files: FileDiff[];
   hunkRevert?: HunkRevert;
+  comments?: LineComments;
   /** Threaded to each card's "open in center overlay" affordance (#379). */
   onOpenFile?: (path: string) => void;
   onLoadLargeFile?: (path: string) => void | Promise<void>;
@@ -762,6 +840,7 @@ export function Diff({
           hunkRevert={hunkRevert}
           find={find}
           section={section}
+          comments={comments?.path === file.path ? comments : undefined}
         />
       ))}
     </div>

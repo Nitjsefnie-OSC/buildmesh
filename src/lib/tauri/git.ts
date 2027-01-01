@@ -1,11 +1,14 @@
 import { Channel } from '@tauri-apps/api/core';
 import { _invoke } from './_invoke';
 import type { BranchInfo } from '../../types/generated/BranchInfo';
+import type { DiffComment } from '../../types/generated/DiffComment';
 import type { DiffCounts } from '../../types/generated/DiffCounts';
 import type { DiffHunk } from '../../types/generated/DiffHunk';
 import type { DiffLine } from '../../types/generated/DiffLine';
 import type { DiffResult } from '../../types/generated/DiffResult';
 import type { HunkRange } from '../../types/generated/HunkRange';
+import type { InputOutcome } from '../../types/generated/InputOutcome';
+import type { NewDiffComment } from '../../types/generated/NewDiffComment';
 import type { NodeRevert } from '../../types/generated/NodeRevert';
 import type { RevertedPath } from '../../types/generated/RevertedPath';
 import type { WorktreeDeleteCheck } from '../../types/generated/WorktreeDeleteCheck';
@@ -136,6 +139,27 @@ export const revertNodeChange = (nodeId: number, filePath: string, contentId: st
 
 export const undoNodeRevert = (nodeId: number, files: RevertedPath[]) =>
   _invoke<void>('undo_node_revert', { nodeId, files });
+
+export const listDiffComments = (nodeId: number) =>
+  _invoke<DiffComment[]>('list_diff_comments', { nodeId });
+
+export const addDiffComment = (nodeId: number, comment: NewDiffComment) =>
+  _invoke<void>('add_diff_comment', { nodeId, comment });
+
+export const replyToDiffComment = (id: number, body: string) =>
+  _invoke<void>('reply_to_diff_comment', { id, body });
+
+export const editDiffComment = (id: number, body: string) =>
+  _invoke<void>('edit_diff_comment', { id, body });
+
+export const deleteDiffComment = (id: number) =>
+  _invoke<void>('delete_diff_comment', { id });
+
+export const resolveDiffComment = (id: number, resolved: boolean) =>
+  _invoke<void>('resolve_diff_comment', { id, resolved });
+
+export const sendDiffReview = (nodeId: number, note: string, commentIds: number[]) =>
+  _invoke<InputOutcome>('send_diff_review', { nodeId, note, commentIds });
 
 /** Lightweight base-relative file list for an Agent Node. The command
  * returns paths, statuses, and line counts without building or highlighting

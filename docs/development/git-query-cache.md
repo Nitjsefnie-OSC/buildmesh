@@ -143,7 +143,7 @@ of such a worktree lies outside the folder the watcher observes. After any of
 them succeeds, and after a revert to the merge-base that was refused, the overlay
 calls `invalidateWorktreeChanges(gitPath)`
 (`src/hooks/invalidateWorktreeChanges.ts`). It drops the cached working-tree
-status, the Node Change Set of every node on that path, the repository summary
+status, the Node Change Set and the diff comments of every node on that path, the repository summary
 and the health of every Mesh whose root is that path, and refetches those that
 are on screen.
 `notifyByPath` also reaches the overlay's own subscription, once per client, so

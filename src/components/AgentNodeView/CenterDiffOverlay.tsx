@@ -68,6 +68,8 @@ import { useNodeRevert } from '../../hooks/useNodeRevert';
 import { invalidateWorktreeChanges } from '../../hooks/invalidateWorktreeChanges';
 import { Diff } from '../Diff/Diff';
 import { buildDiffClipboardText } from '../Diff/diffPatchText';
+import { DiffReviewBar } from '../Diff/DiffReview';
+import { useLineComments, useReviewNode } from '../Diff/useLineComments';
 import { PrDiffView } from './PrDiffView';
 import { DiffOverlayShell } from './DiffOverlayShell';
 import { ChangesetNavigation } from './ChangesetNavigation';
@@ -443,6 +445,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
     baseNodeId, diff.rootPath, listFiles, list.error, { path: diff.filePath, id: contentId },
   );
 
+  const comments = useLineComments(useReviewNode(baseNodeId), diff.rootPath, diff.filePath, files, !loadedLarge);
+
   // Jump-to-file: update `activeDiffFile` in the UI store so the overlay
   // body re-fetches the new file's diff via the existing `fetchDiff`
   // path. Reuses the same context shape, only the `filePath` changes.
@@ -506,6 +510,8 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
             noContentReason={noContentReason(files, diff.filePath, failed)}
           >
                 {nodeRevert && diff.nodeId !== null && <RevertedBar nodeId={diff.nodeId} actions={nodeRevert} />}
+                <DiffReviewBar nodeId={baseNodeId} rootPath={diff.rootPath} onOpenFile={jumpToFile} />
+                {comments.unplaced}
                 {error ? (
                   <div role="alert" className="h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-micro text-accent-red">
                     <p className="max-w-full break-words">{error}</p>
@@ -547,6 +553,7 @@ function CenterHeadBaseDiff({ diff, closeDiff, parentLabel, identity }: DiffBran
                   onModeChange={setViewMode}
                   onLoadLargeFile={loadLargeFile}
                   hunkRevert={nodeRevert ? { blocked: hunkBlocked, run: revertHunk } : undefined}
+                  comments={comments.lines}
                 />
                 </>}
           </ChangesetNavigation>
