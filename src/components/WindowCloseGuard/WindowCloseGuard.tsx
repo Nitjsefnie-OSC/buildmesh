@@ -27,8 +27,9 @@ export function WindowCloseGuard() {
         const win = getCurrentWindow();
         if (typeof win.onCloseRequested !== 'function') return;
         unlisten = await win.onCloseRequested(async (event) => {
-          void acknowledgeWindowClose().catch((error) => {
+          const decidesHere = acknowledgeWindowClose().catch((error) => {
             console.warn('[WindowCloseGuard] Failed to acknowledge the close request:', error);
+            return true;
           });
           const store = useExitPromptStore.getState();
           if (store.exiting || store.pending || fetchingRef.current) {
@@ -41,9 +42,16 @@ export function WindowCloseGuard() {
           // not block a close the user has explicitly opted out of).
           const nodes = useAgentNodeStore.getState().getAgentNodes();
           const active = getActiveExitNodes(nodes);
-          if (!shouldConfirmExit(active, store.confirmBeforeQuit)) return;
+          if (!shouldConfirmExit(active, store.confirmBeforeQuit)) {
+            if (!(await decidesHere)) event.preventDefault();
+            return;
+          }
           event.preventDefault();
           fetchingRef.current = true;
+          if (!(await decidesHere)) {
+            fetchingRef.current = false;
+            return;
+          }
           // Async half — encapsulate the providers fetch + partition
           // behind `requestExit` so the updater route can reuse it
           // (review finding 4). `requestExit` returns `true` once the

@@ -24,6 +24,13 @@ enum CloseAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptAction {
+    Ignore,
+    Exit,
+    KeepRunning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ending {
     User,
     Recovery,
@@ -106,8 +113,8 @@ impl Lifecycle {
         self.ending.is_none() && self.pending_close == Some(request)
     }
 
-    fn close_acknowledged(&mut self) {
-        self.pending_close = None;
+    fn close_acknowledged(&mut self) -> bool {
+        self.pending_close.take().is_some()
     }
 
     fn close_timed_out(&mut self, request: u64) -> bool {
@@ -119,8 +126,16 @@ impl Lifecycle {
         true
     }
 
-    fn prompt_answered(&mut self) {
+    fn prompt_answered(&mut self, exit: bool) -> PromptAction {
         self.prompting = false;
+        match (exit, self.ending) {
+            (true, Some(Ending::User)) | (false, Some(_)) => PromptAction::Ignore,
+            (true, _) => {
+                self.ending = Some(Ending::User);
+                PromptAction::Exit
+            }
+            (false, None) => PromptAction::KeepRunning,
+        }
     }
 }
 
@@ -131,7 +146,7 @@ pub(super) use native::{failed, perform};
 
 #[cfg(windows)]
 mod native {
-    use super::{Action, CloseAction, Failure, Lifecycle};
+    use super::{Action, CloseAction, Failure, Lifecycle, PromptAction};
     use crate::diagnostics::{
         clear_expected_exit, mark_expected_exit, watchdog, ExpectedExitReason,
     };
@@ -162,9 +177,10 @@ mod native {
         lifecycle().exit_requested();
     }
 
-    pub(crate) fn close_acknowledged() {
-        lifecycle().close_acknowledged();
+    pub(crate) fn close_acknowledged() -> bool {
+        let renderer_decides = lifecycle().close_acknowledged();
         CLOSE_ACKNOWLEDGED.notify_all();
+        renderer_decides
     }
 
     pub(in crate::diagnostics) fn failed(failure: Failure) -> Action {
@@ -233,12 +249,12 @@ mod native {
             return;
         }
         crate::suspend_and_stop_agents();
-        crate::finish_logs_and_unpublish();
 
         let lifecycle = lifecycle();
         if !lifecycle.recovery_owns_exit() {
             return;
         }
+        crate::finish_logs_and_unpublish();
         if restarts {
             clear_expected_exit();
         } else {
@@ -270,7 +286,6 @@ mod native {
                 });
                 if let Err(error) = waiting {
                     tracing::error!(%error, "Could not watch the window close request");
-                    close_acknowledged();
                 }
             }
         }
@@ -282,11 +297,14 @@ mod native {
             "Buildmesh isn't responding. Exit anyway?",
             MB_YESNO | MB_ICONWARNING,
         );
-        lifecycle().prompt_answered();
-        if answer == IDYES {
-            app.exit(0);
-        } else {
-            crate::cancel_close_request();
+        let mut lifecycle = lifecycle();
+        match lifecycle.prompt_answered(answer == IDYES) {
+            PromptAction::Ignore => {}
+            PromptAction::Exit => {
+                drop(lifecycle);
+                app.exit(0);
+            }
+            PromptAction::KeepRunning => crate::cancel_close_request(),
         }
     }
 

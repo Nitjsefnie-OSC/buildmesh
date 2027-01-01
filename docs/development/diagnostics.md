@@ -102,10 +102,15 @@ The close button works without the renderer:
 
 - After a browser process failure, it goes straight to the normal exit, and
   Buildmesh stays closed.
-- Otherwise the frontend acknowledges each close request with
-  `acknowledge_window_close` before it decides whether to prompt. Without an
-  acknowledgement within five seconds, a native message asks whether to exit
-  anyway.
+- Otherwise the frontend claims each close request with
+  `acknowledge_window_close` before it decides whether to prompt. Without a
+  claim within five seconds, a native message asks whether to exit anyway.
+- A request is decided once. When the native message is open, a renderer that
+  comes back gets `false` and does nothing, and when an exit has started, **No**
+  takes nothing back. The close events carry no id, so a late claim for an
+  earlier click takes the newest open request: the frontend then decides that
+  one. If it stalls again right after the claim, no message follows until the
+  next click on the close button.
 - Only `ExitRequested` writes the expected-exit marker, so a close request
   that nothing answers cannot turn a later crash into an expected exit.
 
