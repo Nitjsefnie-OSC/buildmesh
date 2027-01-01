@@ -1,0 +1,603 @@
+# Real-app check, on Windows: a WebView2 process of the dev build ends, and the app
+# recovers (leg target) or stays as a dead window (leg base). A stub claude.exe stands
+# in for the harness; the driver reads the window over CDP and the native message boxes.
+name: WebView2 recovery check (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: '40-character commit SHA that still has the old behaviour'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  webview2-recovery:
+    name: WebView2 recovery (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+        - target
+        - base
+    env:
+      LEG: ${{ matrix.leg }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ inputs.target_ref }}
+        fetch-depth: 0
+        filter: blob:none
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - name: Switch the base leg to base_sha
+      if: matrix.leg == 'base'
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base_sha }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::base_sha is not a 40-character commit SHA: $BASE_SHA"
+          exit 1
+        fi
+        git checkout --detach "$BASE_SHA"
+        printf 'base leg, checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: "22"
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      with:
+        toolchain: 1.101.0
+    - name: Cache Cargo downloads
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: "src-tauri -> target"
+        cache-targets: false
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - name: Build the mobile bundle the crate embeds
+      run: npm run build:mobile
+
+    - name: Choose the paths of the check
+      shell: pwsh
+      run: |
+        $evidence = Join-Path $env:RUNNER_TEMP 'recovery-evidence'
+        $stubDir = Join-Path $env:RUNNER_TEMP 'recovery-stub'
+        New-Item -ItemType Directory -Force $evidence, $stubDir, '.tmp/native-check' | Out-Null
+        @(
+          "EVIDENCE=$evidence"
+          "STUB_DIR=$stubDir"
+          "STUB_LOG=$(Join-Path $evidence 'claude-stub.jsonl')"
+          "MESH_PATH=$(Join-Path $env:RUNNER_TEMP 'recovery-mesh')"
+        ) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        $stubDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+    - name: Write the claude.exe stub
+      shell: bash
+      run: |
+        cat > .tmp/native-check/stub.rs <<'RUST'
+        use std::io::Write;
+
+        fn json_string(text: &str) -> String {
+            let mut quoted = String::from("\"");
+            for c in text.chars() {
+                match c {
+                    '"' => quoted.push_str("\\\""),
+                    '\\' => quoted.push_str("\\\\"),
+                    c if (c as u32) < 0x20 => quoted.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => quoted.push(c),
+                }
+            }
+            quoted.push('"');
+            quoted
+        }
+
+        fn main() {
+            let argv: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let quoted: Vec<String> = argv.iter().map(|arg| json_string(arg)).collect();
+            let line = format!("{{\"pid\":{},\"argv\":[{}]}}\n", std::process::id(), quoted.join(","));
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(env!("STUB_LOG"))
+                .and_then(|mut log| log.write_all(line.as_bytes()))
+                .expect("write the stub log");
+            if !argv.iter().any(|arg| arg == "--session-id" || arg == "--resume") {
+                println!("2.1.0 (Claude Code)");
+                return;
+            }
+            for tick in 0u32.. {
+                println!("claude stub: tick {tick}");
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        }
+        RUST
+
+    - name: Build the stub and prove that it is the claude.exe on PATH
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $false
+        $stub = Join-Path $env:STUB_DIR 'claude.exe'
+        rustc .tmp/native-check/stub.rs -o $stub
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $resolved = (Get-Command claude.exe).Source
+        if ($resolved -ne $stub) { throw "claude.exe resolves to $resolved, expected $stub" }
+        claude.exe --stub-self-check 'two words' 'a"quote'
+        if ($LASTEXITCODE -ne 0) { throw "The stub exited with $LASTEXITCODE, expected 0" }
+        $argv = (Get-Content $env:STUB_LOG | Select-Object -Last 1 | ConvertFrom-Json).argv
+        if (($argv -join '|') -cne '--stub-self-check|two words|a"quote') { throw "The stub logged: $($argv -join '|')" }
+        exit 0
+
+    - name: Create the scratch repository
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init --initial-branch main "$MESH_PATH"
+        echo 'Scratch repository for the recovery check.' > "$MESH_PATH/README.md"
+        git -C "$MESH_PATH" add README.md
+        git -C "$MESH_PATH" -c user.name=check -c user.email=check@example.invalid commit -m 'Add a README'
+
+    - name: Write the driver
+      shell: bash
+      run: |
+        cat > .tmp/native-check/driver.mjs <<'DRIVER'
+        import { execFileSync } from 'node:child_process';
+        import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+        import path from 'node:path';
+        import { isDeepStrictEqual } from 'node:util';
+        import { chromium } from 'playwright';
+
+        const CDP = 'http://127.0.0.1:9223';
+        const leg = process.env.LEG;
+        const evidenceDir = process.env.EVIDENCE;
+        const logs = path.join(process.env.APPDATA, 'com.alond.buildmesh.dev', 'logs');
+        const evidence = { leg, sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), checks: [], notes: [] };
+        let page;
+        let browser;
+        let scenario = '';
+
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        function bounded(promise, ms, what) {
+          let timer;
+          const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms} ms`)), ms); });
+          return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+        }
+        async function waitFor(what, probe, ms) {
+          const deadline = Date.now() + ms;
+          let last;
+          while (Date.now() < deadline) {
+            try {
+              last = await probe();
+              if (last) return last;
+            } catch (error) { last = error.message; }
+            await sleep(500);
+          }
+          throw new Error(`Timed out after ${ms} ms waiting for ${what}. Last seen: ${JSON.stringify(last)}`);
+        }
+        function check(name, actual, wanted) {
+          const pass = isDeepStrictEqual(actual, wanted);
+          evidence.checks.push({ scenario, name, pass, expected: wanted, actual });
+          console.log(`${pass ? 'PASS' : 'FAIL'} [${scenario}] ${name}\n  expected: ${JSON.stringify(wanted)}\n  actual:   ${JSON.stringify(actual)}`);
+        }
+        function note(text) { evidence.notes.push({ scenario, text }); console.log(`NOTE [${scenario}] ${text}`); }
+
+        const ui = (...args) => JSON.parse(execFileSync('pwsh', ['-NoProfile', '-File', '.tmp/native-check/ui.ps1', ...args.map(String)], { encoding: 'utf8', timeout: 60_000 }));
+        const apps = () => ui('apps');
+        const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+        const boxOf = (pid) => ui('windows', pid).find((entry) => entry.class === '#32770');
+        const shot = (name) => { try { ui('shot', path.join(evidenceDir, `${leg}-${name}.png`)); } catch (error) { note(`no screenshot ${name}: ${error.message.split('\n')[0]}`); } };
+        const readLog = (name) => (existsSync(path.join(logs, name)) ? readFileSync(path.join(logs, name), 'utf8') : '');
+        const markers = () => readdirSync(logs).filter((name) => name.startsWith('.watchdog-expected-') && !name.endsWith('.ready'))
+          .map((name) => readFileSync(path.join(logs, name), 'utf8').trim());
+        const verdictOf = (pid) => waitFor(`the watchdog's verdict on ${pid}`, () => {
+          const line = readLog('watchdog.log').split('\n').find((entry) => entry.includes(`parent_pid=${pid} `));
+          if (!line) return null;
+          const field = (name) => line.match(new RegExp(`${name}=(\\S+)`))?.[1];
+          return { exit_code: field('exit_code'), expected_marker: field('expected_marker'), decision: field('decision') };
+        }, 30_000);
+        const stubLog = () => (existsSync(process.env.STUB_LOG) ? readFileSync(process.env.STUB_LOG, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+        const launches = () => stubLog().filter(({ argv }) => argv.includes('--session-id') || argv.includes('--resume'));
+
+        const invoke = (command, args = {}) => bounded(
+          page.evaluate(({ name, payload }) => window.__TAURI_INTERNALS__.invoke(name, payload), { name: command, payload: args }), 60_000, `IPC ${command}`);
+        const nodeStatus = async (nodeId) => (await invoke('get_agent_node', { nodeId })).status;
+
+        async function detach() {
+          await bounded(browser?.close() ?? Promise.resolve(), 5_000, 'Closing the CDP connection').catch(() => {});
+          browser = undefined;
+          page = undefined;
+        }
+        async function attach(since) {
+          await detach();
+          page = await waitFor('the app page over CDP', async () => {
+            let candidateBrowser;
+            try {
+              candidateBrowser = await chromium.connectOverCDP(CDP, { timeout: 15_000 });
+              const candidate = candidateBrowser.contexts().flatMap((context) => context.pages()).find((entry) => /^https?:\/\/tauri\.localhost/.test(entry.url()));
+              if (!candidate) throw new Error('no app page');
+              const seen = await bounded(candidate.evaluate(() => ({ ipc: typeof window.__TAURI_INTERNALS__?.invoke === 'function', at: performance.timeOrigin })), 15_000, 'Reading the page');
+              if (!seen.ipc || seen.at < since) throw new Error(`not the new page: ${JSON.stringify(seen)}`);
+              browser = candidateBrowser;
+              return candidate;
+            } catch (error) {
+              await bounded(candidateBrowser?.close() ?? Promise.resolve(), 5_000, 'Closing').catch(() => {});
+              throw error;
+            }
+          }, 120_000);
+          page.setDefaultTimeout(30_000);
+          await page.locator('[data-testid="terminal-workspace"]').waitFor({ state: 'visible', timeout: 90_000 });
+          for (let round = 0; round < 5; round += 1) {
+            const dialog = page.getByRole('dialog').first();
+            if (!(await dialog.isVisible())) break;
+            note(`closed a dialog: ${(await dialog.innerText()).split('\n')[0]}`);
+            await page.keyboard.press('Escape');
+            await sleep(1_000);
+          }
+          await sleep(3_000);
+        }
+        async function launch(extra = {}) {
+          const since = Date.now();
+          const output = execFileSync('pwsh', ['-NoProfile', '-File', 'scripts/run-dev.ps1', '-Detach', '-SkipBuild', '-ReadinessTimeoutSeconds', '120'],
+            { encoding: 'utf8', env: { ...process.env, ...extra }, timeout: 240_000, stdio: ['ignore', 'pipe', 'inherit'] });
+          const pid = Number(output.match(/Launched PID: (\d+)/)[1]);
+          await attach(since - 5_000);
+          return pid;
+        }
+        const exited = (pid, ms = 30_000) => waitFor(`process ${pid} to exit`, () => !alive(pid), ms);
+        const exitDialog = () => page.getByRole('heading', { name: 'Exit Buildmesh?' });
+        const relaunchPossible = async () => {
+          const stamp = Number(readLog('auto_relaunched_at').split(' ')[0] || 0);
+          const left = stamp + 62_000 - Date.now();
+          if (left > 0) { note(`waiting ${left} ms for the cooldown to end`); await sleep(left); }
+        };
+
+        async function createNodes() {
+          await waitFor('Claude Code in the list of providers', async () => {
+            const option = (await invoke('list_providers')).find((entry) => entry.id === 'claude');
+            return option && !option.unavailable_reason;
+          }, 60_000);
+          const mesh = await invoke('create_mesh', { name: 'Recovery check', path: process.env.MESH_PATH, color: null });
+          const common = { meshId: mesh.id, name: mesh.name, path: mesh.path, branch: 'main', useWorktree: false };
+          const terminal = await invoke('create_agent_node', { ...common, provider: 'terminal', nameOverride: 'plain-terminal' });
+          const claude = await invoke('create_agent_node', { ...common, provider: 'claude', nameOverride: 'resumable' });
+          await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
+          await attach(0);
+          await waitFor('the stub to start', () => launches().length > 0, 90_000);
+          for (const node of [terminal, claude]) await waitFor(`node ${node.id} to run`, async () => ['ready', 'running', 'awaiting_input'].includes(await nodeStatus(node.id)), 90_000);
+          return { terminal: terminal.id, claude: claude.id };
+        }
+
+        async function base() {
+          scenario = 'browser process ends';
+          const pid = await launch();
+          const nodes = await createNodes();
+          note(`nodes ${JSON.stringify(nodes)}`);
+          ui('kill-browser', pid);
+          await sleep(30_000);
+          check('the app stays as a dead window', { alive: alive(pid), apps: apps() }, { alive: true, apps: [pid] });
+          ui('close', pid);
+          await sleep(10_000);
+          check('the close button does nothing', { alive: alive(pid), box: boxOf(pid) ?? null }, { alive: true, box: null });
+          check('the ignored close leaves the expected-exit marker', markers(), ['close_requested']);
+          ui('kill', pid);
+          const verdict = await verdictOf(pid);
+          check('killing it is taken for an expected exit', [verdict.expected_marker, verdict.decision], ['close_requested', 'ExpectedExit']);
+        }
+
+        async function target() {
+          scenario = '1 browser process ends';
+          let pid = await launch();
+          const nodes = await createNodes();
+          const session = launches()[0].argv[launches()[0].argv.indexOf('--session-id') + 1];
+          const before = launches().length;
+          let since = Date.now();
+          ui('kill-browser', pid);
+          await exited(pid);
+          check('watchdog verdict', await verdictOf(pid), { exit_code: '0x00000046', expected_marker: 'none', decision: 'Relaunch' });
+          const first = pid;
+          pid = await waitFor('the new app process', () => apps().find((entry) => entry !== first), 60_000);
+          await attach(since);
+          note(`a working window ${Date.now() - since} ms after the failure`);
+          await waitFor('the resumed agent', () => launches().length > before, 60_000);
+          const resumed = launches()[before].argv;
+          check('the resumable agent resumes its session', resumed[resumed.indexOf('--resume') + 1], session);
+          check('it runs', ['ready', 'running', 'awaiting_input'].includes(await nodeStatus(nodes.claude)), true);
+          shot('1-relaunched');
+
+          scenario = '2 again inside the cooldown';
+          ui('kill-browser', pid);
+          const box = await waitFor('the native message', () => boxOf(pid), 20_000);
+          check('the message', [box.title, box.text.split('\n')[0].trim()], ['Buildmesh', "The window of Buildmesh stopped working, and Buildmesh can't restart itself right now."]);
+          check('the app waits for the answer', alive(pid), true);
+          shot('2-message');
+          ui('answer', pid, 1);
+          await exited(pid);
+          check('watchdog verdict', await verdictOf(pid), { exit_code: '0x00000046', expected_marker: 'recovery_unavailable', decision: 'ExpectedExit' });
+          await sleep(8_000);
+          check('no app runs', apps(), []);
+
+          scenario = '3 renderer process ends, BUILDMESH_DIAG=0';
+          await relaunchPossible();
+          const failuresBefore = readLog('buildmesh.log').split('WebView2 ProcessFailed').length;
+          const startsBefore = launches().length;
+          pid = await launch({ BUILDMESH_DIAG: '0' });
+          await waitFor('the agent after the start', () => launches().length > startsBefore, 60_000);
+          await sleep(5_000);
+          const agent = launches().at(-1).pid;
+          const starts = launches().length;
+          since = Date.now();
+          const session3 = await page.context().newCDPSession(page);
+          await bounded(session3.send('Page.crash'), 3_000, 'Page.crash').catch(() => {});
+          await attach(since);
+          note(`the page is back after ${Date.now() - since} ms`);
+          await sleep(5_000);
+          check('same app, same agent process, no new launch', { app: apps(), agent: alive(agent), starts: launches().length }, { app: [pid], agent: true, starts });
+          check('BUILDMESH_DIAG=0 records nothing', readLog('buildmesh.log').split('WebView2 ProcessFailed').length, failuresBefore);
+          shot('3-reloaded');
+
+          scenario = '4 normal close, Keep Working';
+          ui('close', pid);
+          await exitDialog().waitFor({ state: 'visible' });
+          await sleep(8_000);
+          check('no native prompt and no marker', { box: boxOf(pid) ?? null, markers: markers() }, { box: null, markers: [] });
+          await page.getByRole('button', { name: 'Keep Working' }).click();
+          await exitDialog().waitFor({ state: 'hidden' });
+          check('the app goes on', alive(pid), true);
+
+          scenario = '5 blocked renderer';
+          const block = () => void page.evaluate(() => { const end = performance.now() + 25_000; while (performance.now() < end); }).catch(() => {});
+          block();
+          await sleep(1_000);
+          ui('close', pid);
+          const asked = await waitFor('the prompt', () => boxOf(pid), 20_000);
+          check('the prompt', [asked.title, asked.text], ['Buildmesh', "Buildmesh isn't responding. Exit anyway?"]);
+          check('no marker while it waits', markers(), []);
+          shot('5-prompt');
+          ui('answer', pid, 7);
+          await sleep(2_000);
+          check('No keeps the app', { alive: alive(pid), box: boxOf(pid) ?? null, markers: markers() }, { alive: true, box: null, markers: [] });
+          await sleep(25_000);
+          block();
+          await sleep(1_000);
+          ui('close', pid);
+          await waitFor('the second prompt', () => boxOf(pid), 20_000);
+          ui('answer', pid, 6);
+          await exited(pid);
+          check('watchdog verdict after Yes', await verdictOf(pid), { exit_code: '0x00000000', expected_marker: 'exit_requested', decision: 'ExpectedExit' });
+          await sleep(5_000);
+          check('no app runs', apps(), []);
+
+          scenario = '6 close with a dead renderer, watchdog off';
+          pid = await launch({ BUILDMESH_DISABLE_CRASH_WATCHDOG: '1' });
+          ui('kill-browser', pid);
+          await waitFor('the native message', () => boxOf(pid), 20_000);
+          ui('close', pid);
+          await exited(pid, 15_000);
+          await sleep(8_000);
+          check('no app runs', apps(), []);
+
+          scenario = '7 browser process ends, BUILDMESH_DIAG=0, then the normal exit';
+          await relaunchPossible();
+          pid = await launch({ BUILDMESH_DIAG: '0' });
+          since = Date.now();
+          ui('kill-browser', pid);
+          await exited(pid);
+          check('watchdog verdict', await verdictOf(pid), { exit_code: '0x00000046', expected_marker: 'none', decision: 'Relaunch' });
+          const last = pid;
+          pid = await waitFor('the new app process', () => apps().find((entry) => entry !== last), 60_000);
+          await attach(since);
+          await sleep(5_000);
+          ui('close', pid);
+          await page.getByRole('button', { name: 'Exit Buildmesh' }).click();
+          await exited(pid);
+          check('watchdog verdict on the normal exit', await verdictOf(pid), { exit_code: '0x00000000', expected_marker: 'exit_requested', decision: 'ExpectedExit' });
+          await sleep(5_000);
+          check('no app runs', apps(), []);
+        }
+
+        try {
+          await (leg === 'base' ? base() : target());
+        } catch (error) {
+          evidence.error = `[${scenario}] ${error.stack ?? error}`;
+          shot('stopped');
+        }
+        writeFileSync(path.join(evidenceDir, `${leg}.json`), `${JSON.stringify({ ...evidence, stub: stubLog() }, null, 2)}\n`);
+        const cell = (value) => JSON.stringify(value ?? null).replaceAll('|', '\\|');
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`### ${leg}, \`${evidence.sha}\``, '', '| Scenario | Check | Expected | Actual | Result |', '| --- | --- | --- | --- | --- |',
+          ...evidence.checks.map((entry) => `| ${entry.scenario} | ${entry.name} | ${cell(entry.expected)} | ${cell(entry.actual)} | ${entry.pass ? 'pass' : 'FAIL'} |`), '',
+          ...evidence.notes.map((entry) => `- ${entry.scenario}: ${entry.text}`), ...(evidence.error ? ['', '```text', evidence.error, '```'] : []), ''].join('\n'));
+        const failed = evidence.checks.filter(({ pass }) => !pass).length;
+        if (evidence.error) console.log(`::error::${evidence.error.replaceAll('\n', '%0A')}`);
+        await new Promise((resolve) => process.stdout.write('', resolve));
+        process.exit(failed > 0 || evidence.error ? 1 : 0);
+        DRIVER
+        cat > .tmp/native-check/ui.ps1 <<'UI'
+        param([string]$Verb, [string]$A, [string]$B)
+        $ErrorActionPreference = 'Stop'
+        Add-Type -ReferencedAssemblies System.Runtime.InteropServices, System.Collections -TypeDefinition @'
+        using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+        public static class Ui {
+          delegate bool Each(IntPtr w, IntPtr l);
+          [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+          [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+          [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr w, StringBuilder s, int n);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, StringBuilder s, int n);
+          [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr w, int id);
+          [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
+          static string Text(IntPtr w) { var s = new StringBuilder(2048); GetWindowTextW(w, s, 2048); return s.ToString(); }
+          static string Class(IntPtr w) { var s = new StringBuilder(256); GetClassNameW(w, s, 256); return s.ToString(); }
+          public static List<string[]> Of(uint pid) {
+            var all = new List<string[]>();
+            EnumWindows((w, l) => {
+              uint p; GetWindowThreadProcessId(w, out p);
+              if (p == pid && IsWindowVisible(w)) {
+                var c = Class(w); var item = c == "#32770" ? Text(GetDlgItem(w, 0xFFFF)) : "";
+                all.Add(new[] { w.ToInt64().ToString(), c, Text(w), item });
+              }
+              return true;
+            }, IntPtr.Zero);
+            return all;
+          }
+        }
+        '@
+        function Windows([uint32]$Id) {
+          @([Ui]::Of($Id) | ForEach-Object { [pscustomobject]@{ hwnd = $_[0]; class = $_[1]; title = $_[2]; text = $_[3] } })
+        }
+        function Out-List($Value) { ConvertTo-Json -Compress -InputObject @($Value) }
+        switch ($Verb) {
+          'apps' {
+            Out-List @(Get-CimInstance Win32_Process -Filter "Name = 'buildmesh-dev.exe'" |
+              Where-Object { $_.CommandLine -notlike '*--buildmesh-crash-watchdog*' } | ForEach-Object { [int]$_.ProcessId })
+          }
+          'windows' { Out-List (Windows $A) }
+          'close' {
+            $main = Windows $A | Where-Object { $_.class -ne '#32770' -and $_.title -like 'Buildmesh*' } | Select-Object -First 1
+            if (-not $main) { throw "No main window for $A : $(Out-List (Windows $A))" }
+            if (-not [Ui]::PostMessageW([IntPtr][int64]$main.hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'WM_CLOSE was not posted' }
+            Out-List @($main)
+          }
+          'answer' {
+            $box = Windows $A | Where-Object { $_.class -eq '#32770' } | Select-Object -First 1
+            if (-not $box) { throw "No message box for $A" }
+            if (-not [Ui]::PostMessageW([IntPtr][int64]$box.hwnd, 0x0111, [IntPtr][int]$B, [IntPtr]::Zero)) { throw 'The answer was not posted' }
+            Out-List @($box)
+          }
+          'kill-browser' {
+            $browser = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' AND ParentProcessId = $A" |
+              Where-Object { $_.CommandLine -notlike '*--type=*' })
+            if ($browser.Count -ne 1) { throw "Expected one browser process of $A, found $($browser.Count)" }
+            Stop-Process -Id $browser[0].ProcessId -Force
+            Out-List @([int]$browser[0].ProcessId)
+          }
+          'kill' { Stop-Process -Id $A -Force; Out-List @([int]$A) }
+          'shot' {
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $image.Save($A); Out-List @($A)
+          }
+          default { throw "Unknown verb $Verb" }
+        }
+        UI
+
+    # The runner's user is an administrator, so the app runs elevated, and WebView2 then
+    # ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, which is all that run-dev's -CdpPort sets.
+    # The machine-wide policy value still counts, but only while that variable is unset.
+    # https://learn.microsoft.com/microsoft-edge/webview2/concepts/security
+    - name: Open the DevTools port through the machine-wide WebView2 policy
+      shell: pwsh
+      run: |
+        $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name 'buildmesh-dev.exe' -PropertyType String -Value '--remote-debugging-port=9223' -Force | Out-Null
+        Get-ItemProperty -Path $key | Format-List
+
+    - name: Build the app and start it once
+      shell: pwsh
+      env:
+        BUILDMESH_DISABLE_CRASH_WATCHDOG: '1'
+      run: |
+        ./scripts/run-dev.ps1 -Detach -ReadinessTimeoutSeconds 120 |
+          Tee-Object -FilePath (Join-Path $env:EVIDENCE 'run-dev-first-start.log')
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Get-Process -Name buildmesh-dev | Stop-Process -Force
+        Start-Sleep -Seconds 2
+
+    - name: End the WebView2 processes and read what the app does
+      timeout-minutes: 25
+      shell: bash
+      run: node .tmp/native-check/driver.mjs
+
+    # Before the upload, so that no log is still being written.
+    - name: Stop the app and collect its logs
+      if: ${{ always() && env.EVIDENCE != '' }}
+      shell: pwsh
+      run: |
+        Get-Process -Name buildmesh-dev -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        $logs = Join-Path $env:APPDATA 'com.alond.buildmesh.dev\logs'
+        if (Test-Path $logs) {
+          Copy-Item $logs (Join-Path $env:EVIDENCE 'app-logs') -Recurse -Force
+        } else {
+          Write-Output "::warning::The app wrote no logs at $logs"
+        }
+
+    - name: Upload the evidence
+      if: ${{ always() && env.EVIDENCE != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: webview2-recovery-${{ matrix.leg }}
+        path: ${{ env.EVIDENCE }}
+        if-no-files-found: error
+
+  windows-rust:
+    name: Diagnostics tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ inputs.target_ref }}
+        fetch-depth: 0
+        filter: blob:none
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: "22"
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      with:
+        toolchain: 1.101.0
+    - name: Cache Cargo downloads
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: "src-tauri -> target"
+        cache-targets: false
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - name: Run the diagnostics tests
+      shell: bash
+      working-directory: src-tauri
+      run: |
+        set -o pipefail
+        cargo test --locked --lib diagnostics:: 2>&1 | tee "$RUNNER_TEMP/diagnostics.log"
+        grep -E 'recovery_tests::.* ok' "$RUNNER_TEMP/diagnostics.log"
