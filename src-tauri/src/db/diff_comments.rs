@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::mesh_room::{from_json, parse_enum, to_json};
 use super::{read_conn, write_conn, SqlResult};
-use crate::models::{CommentSide, CommentState};
+use crate::models::{CommentSide, CommentState, DiffComment};
 
 #[cfg(test)]
 #[path = "diff_comments_tests.rs"]
@@ -77,7 +77,7 @@ pub fn reply_to_diff_comment(id: i64, body: &str) -> SqlResult<bool> {
     let added = write_conn().execute(
         "INSERT INTO diff_comments (node_id, path, side, anchor, body, created_at, updated_at)
          SELECT node_id, path, side, anchor, ?2, ?3, ?3
-         FROM diff_comments WHERE id = ?1 AND state != 'draft'",
+         FROM diff_comments WHERE id = ?1 AND state = 'sent'",
         params![id, body, now_ms()],
     )?;
     Ok(added > 0)
@@ -120,16 +120,23 @@ pub fn delete_diff_comment(id: i64) -> SqlResult<bool> {
     Ok(changed > 0)
 }
 
-pub fn move_diff_comments(ids: &[i64], from: CommentState, to: CommentState) -> SqlResult<usize> {
+pub fn move_diff_comment(id: i64, from: CommentState, to: CommentState) -> SqlResult<bool> {
+    let changed = write_conn().execute(
+        "UPDATE diff_comments SET state = ?3, updated_at = ?4 WHERE id = ?1 AND state = ?2",
+        params![id, from.as_str(), to.as_str(), now_ms()],
+    )?;
+    Ok(changed > 0)
+}
+
+pub fn mark_drafts_sent(sent: &[DiffComment]) -> SqlResult<()> {
     let mut db = write_conn();
     let tx = db.transaction()?;
-    let mut changed = 0;
-    for id in ids {
-        changed += tx.execute(
-            "UPDATE diff_comments SET state = ?3, updated_at = ?4 WHERE id = ?1 AND state = ?2",
-            params![id, from.as_str(), to.as_str(), now_ms()],
+    for comment in sent {
+        tx.execute(
+            "UPDATE diff_comments SET state = 'sent', updated_at = ?3
+             WHERE id = ?1 AND state = 'draft' AND body = ?2",
+            params![comment.id, comment.body, now_ms()],
         )?;
     }
-    tx.commit()?;
-    Ok(changed)
+    tx.commit()
 }

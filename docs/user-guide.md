@@ -307,7 +307,7 @@ was too large to show takes none on its removed lines.
 files and sends them to the agent as one prompt, with a note if you add one. While
 the agent works, or waits for a permission or an answer, **Send when it is next
 ready** sends them later; closing Buildmesh ends that wait. Until the prompt is
-submitted, the comments stay drafts. A plain terminal takes no comments.
+submitted, the comments stay drafts. A plain terminal and Freebuff take no comments.
 
 A comment follows its code when lines move. If the code it quotes was changed, or
 appears more than once and its surroundings changed too, the comment says "changed

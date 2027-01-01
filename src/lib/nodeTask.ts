@@ -18,6 +18,11 @@ export function nodeNeedsTask(node: LaunchedNode): boolean {
   return harness !== null && HARNESS_REVIEW_ELIGIBILITY[harness].requires_initial_prompt;
 }
 
+export function takesPrompts(node: LaunchedNode): boolean {
+  const harness = nodeHarnessId(node);
+  return harness === null || HARNESS_REVIEW_ELIGIBILITY[harness].accepts_initial_prompt;
+}
+
 export function canAskForTask(node: Pick<AgentNode, 'status'>): boolean {
   return ['idle', 'error', 'suspended', 'lost'].includes(node.status);
 }

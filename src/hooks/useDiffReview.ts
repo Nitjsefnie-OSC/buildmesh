@@ -14,7 +14,8 @@ export async function sendReview(nodeId: number, rootPath: string, ids: number[]
     if (!outcome.activity.submitted) {
       return "The review is in the agent's input box but was not submitted. Check the agent's terminal.";
     }
-    useDiffCommentStore.getState().setNote(nodeId, null);
+    const { notes, setNote } = useDiffCommentStore.getState();
+    if (notes[nodeId] === note) setNote(nodeId, null);
     useToastStore.getState().addToast('Review', 'Sent the review to the agent.', 'success');
     return null;
   } catch (e) {
