@@ -252,6 +252,14 @@ pub(super) async fn launch_process(
         &worktree_variables,
     );
     crate::services::mesh_setup::grants::apply_to_command(&mut cmd, resolved.env_type, session_id);
+    let sandboxed = crate::sandbox::sandbox_enabled(sandbox);
+    let agent_desktop = crate::services::agent_desktop::open_for_launch(
+        adapter.descriptor().is_plain_terminal,
+        sandboxed,
+    );
+    if agent_desktop.is_some() {
+        crate::services::agent_desktop::apply_to_command(&mut cmd, resolved.env_type, session_id);
+    }
     timer.checkpoint("after_command_build");
 
     // A resumed Command Code process can append its first turn immediately.
@@ -275,13 +283,23 @@ pub(super) async fn launch_process(
     let (child, master): (
         Box<dyn portable_pty::Child + Send + Sync>,
         Box<dyn portable_pty::MasterPty + Send>,
-    ) = if crate::sandbox::sandbox_enabled(sandbox) {
+    ) = if sandboxed {
         tracing::info!(
             "launch_process: spawning session {} inside process sandbox",
             session_id
         );
         start_resume_services().await;
         match sandbox_spawn(&cmd, session_id, &checkout_host_path, rows, cols) {
+            Ok(process) => process,
+            Err(error) => {
+                adapter.on_process_terminated(session_id);
+                emit_provider_error(app, session_id, provider, &error);
+                return Err(error);
+            }
+        }
+    } else if let Some(desktop) = agent_desktop {
+        start_resume_services().await;
+        match desktop.spawn(&cmd, rows, cols) {
             Ok(process) => process,
             Err(error) => {
                 adapter.on_process_terminated(session_id);

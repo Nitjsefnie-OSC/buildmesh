@@ -1197,5 +1197,5 @@ jobs:
       # runs post-merge and on manual dispatch, never on a pull request.
       - name: Verify the Windows-only Rust contracts
         if: runner.os == 'Windows'
-        run: cargo test --locked --lib -- conpty_preserves_synchronized_cursor_frames agent::background::tests
+        run: cargo test --locked --lib -- conpty_preserves_synchronized_cursor_frames agent::background::tests agent_desktop
         working-directory: src-tauri

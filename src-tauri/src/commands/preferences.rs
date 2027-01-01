@@ -270,6 +270,14 @@ pub async fn set_app_external_editor(editor: Option<String>) -> Result<(), Strin
 }
 
 #[command]
+pub async fn set_app_background_agent_windows(enabled: bool) -> Result<(), String> {
+    crate::commands::run_blocking("set_app_background_agent_windows", move || {
+        preferences::update(|prefs| prefs.background_agent_windows = enabled).map(drop)
+    })
+    .await
+}
+
+#[command]
 pub async fn set_app_link_target(target: preferences::LinkTarget) -> Result<(), String> {
     crate::commands::run_blocking("set_app_link_target", move || {
         preferences::update(|prefs| prefs.link_target = target).map(drop)

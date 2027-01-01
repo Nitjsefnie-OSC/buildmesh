@@ -60,6 +60,21 @@ The window runs with `"decorations": false` (`src-tauri/tauri.conf.json`); `src/
 - **OS file drops arrive as a Tauri event, not a DOM `drop`.** Tauri's native drag-drop handler takes the drop before the page, so `useFileDropToTerminal` (mounted once, from `App`) listens to the Tauri event, converts the physical-pixel position to CSS pixels with `devicePixelRatio`, hit-tests the Agent Node under it and pastes the file's path into that terminal.
 - **Caption buttons are 46px full-bleed backplates with codicon glyphs**, matching VS Code's window controls: `w-[46px]` so the three form the standard 138px cluster, translucent `bg-caption-hover` / `bg-caption-pressed` fills declared in `App.css` (`--color-caption-*`, re-pointed under `[data-theme="light"]`, with close's red deliberately theme-independent), and the `chrome-*` codicon outlines drawn as filled `0 0 16 16` paths rather than stroke geometry. They carry no `title` attribute (native caption buttons have none), so `aria-label` is the only accessible name, and their glyphs dim while the window is inactive (`useWindowFocused` re-queries `isFocused()` and follows `onFocusChanged`; `core:window:default` already covers it — the same hook now also greys the macOS traffic lights, ADR-0036). Tests identify them by `data-window-control`, **not** a Tailwind class — the old `button.w-11` sentinel silently stopped matching when the width changed, which made the macOS suppression test pass vacuously.
 
+## Agent desktop
+
+With `background_agent_windows` on, `services::agent_desktop` launches agents on a
+second desktop object ([ADR 0088](../adr/0088-agent-windows-open-on-a-second-desktop.md)).
+`agent/spawn/launch.rs` chooses the path once per spawn; the sandbox path and plain
+terminals never use it. `AgentDesktop::spawn` goes through
+`sandbox::conpty::spawn_on_desktop` because `portable-pty` cannot set `lpDesktop`.
+
+`GET /api/agent-windows/{node}/{token}` lists the node's windows, and
+`/{window}.png` under it returns a picture. Both refuse a non-loopback peer and a
+token minted for another node. Window calls run on a short-lived thread attached to
+the agent desktop, with a five-second limit, because a stuck app can block
+`PrintWindow`. Keep window calls off Buildmesh's own threads: a thread that owns a
+window cannot change desktop.
+
 ## Keyboard Shortcut Disambiguation (issue #1409, #1568)
 The Omnibar claims `CommandOrControl+K` / `CommandOrControl+P` on macOS, and `CommandOrControl+Shift+K` / `CommandOrControl+Shift+P` on Windows/Linux, as window shortcuts — matched in the window's keydown capture phase, before xterm sees the keydown. macOS `⌘+K` was previously terminal clear — that moved to `⌘+Shift+K` (issue #1409). On Windows/Linux the omnibar owns `Ctrl+Shift+K`, so terminal clear remapped to `Ctrl+Shift+L` to keep both gestures (issue #1568) — follow the rule: when adding a window shortcut that could collide with an xterm chord, **remap the terminal side or augment the modifier rather than stealing the user's keystroke**. The platform-canonical modifier split (meta on Mac, ctrl elsewhere) lives in `terminalKeyAction.ts` (`resolveKeyAction` / `resolveZoomKeyAction`); the display labels live in `shortcutCatalog.ts`. The open/close state lives in `uiStore` (`omnibarOpen` / `toggleOmnibar`, map #1371 Decision #2).
 

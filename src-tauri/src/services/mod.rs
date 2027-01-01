@@ -1,5 +1,6 @@
 //! Application service layer — business logic between commands and DB/IO
 
+pub(crate) mod agent_desktop;
 pub mod agent_node;
 pub mod agent_node_discovery;
 pub mod agy_session;

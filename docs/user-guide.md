@@ -47,6 +47,7 @@ programs for you.
 - [Harness permission modes](#harness-permission-modes)
 - [Claude Code display mode](#claude-code-display-mode)
 - [Build and Run](#build-and-run)
+- [Keep agent windows off your screen](#keep-agent-windows-off-your-screen)
 - [Open web pages in Buildmesh](#open-web-pages-in-buildmesh)
 - [Remote access](#remote-access)
   - [Using Buildmesh on your phone](#using-buildmesh-on-your-phone)
@@ -2779,6 +2780,50 @@ each appears in the menu in creation order and opens the same kind of interactiv
 terminal with that command submitted, unless it is a
 [web page](#open-web-pages-in-buildmesh). Command output and exit status stay in the
 terminal. Choose **Manage commands…** from the menu to edit the list.
+
+## Keep agent windows off your screen
+
+On Windows, an app, game or browser that an agent starts normally opens in front
+of whatever you are doing. To stop that, turn on **Settings → General → Behaviour
+→ Keep agent windows in the background**. It is off by default and applies to
+agents you start or resume afterwards.
+
+Those windows then open on a second, hidden Windows desktop. They cannot take
+focus, appear on your screen or end another program's fullscreen. They run as
+ordinary programs with your normal graphics driver. There is no virtual machine.
+
+**Also set the Windows default terminal to Windows Console Host** (Windows
+Settings → search "Default terminal"). Windows Terminal otherwise shows any new
+console window an agent opens, such as `start cmd`, on your screen.
+
+**To see the app yourself**, use the node's **Run** command. Build, Run and
+Terminal panes, and plain terminal nodes, still open windows normally.
+
+**To let agents see it**, tell them where to look. Add this to your global or
+project agent instructions, such as `CLAUDE.md` or `AGENTS.md`:
+
+```text
+If BUILDMESH_WINDOWS_URL is set, windows you open are on a hidden desktop that
+the user cannot see. GET that URL to list your windows, then GET a window's
+"screenshot" URL for a PNG. The response's "note" explains the limits. Always
+start browsers with their own --user-data-dir, never with `start <url>`. Ask the
+user to press Run when they should look at the app. Inside WSL, use curl.exe:
+Linux curl may not reach Windows.
+```
+
+Each agent can list and capture only its own windows.
+
+| Limit | What to do |
+|---|---|
+| If an agent opens your everyday browser while it is closed, clicking that browser yourself does nothing | Close the agent, then open the browser. The instructions above tell agents to use a separate profile. Playwright already does |
+| A sign-in page an agent opens is hidden, or does not open at all | Sign in from a terminal node, or turn the setting off while you sign in |
+| Chrome, Edge, Electron and WebView2 apps show a blank picture | Start them with `--disable-features=CalculateNativeWinOcclusion`. Playwright's own screenshots do not use this picture |
+| Direct3D 9 apps, and older Direct3D 11 apps, show a blank picture | Use the app's or engine's own screenshot |
+| Exclusive fullscreen is refused | Run the game windowed or borderless |
+| Scripts that capture the screen or simulate the physical mouse and keyboard fail | Use `BUILDMESH_WINDOWS_URL`, window messages or in-app automation |
+| Microsoft Store apps and Linux windows from WSL may still appear. Windows apps started by a WSL agent have not been tested | No workaround in Buildmesh |
+
+To undo it, turn the setting off and restart the agent.
 
 ## Open web pages in Buildmesh
 

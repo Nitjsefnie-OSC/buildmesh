@@ -197,7 +197,7 @@ test('the Windows-only contracts still select every test they did separately', (
   assert.ok(invocation, 'the Windows ConPTY contract is no longer run in `platform-smoke`');
   assert.match(
     invocation.line,
-    /--\s+conpty_preserves_synchronized_cursor_frames\s+agent::background::tests\s*$/,
+    /--\s+conpty_preserves_synchronized_cursor_frames\s+agent::background::tests\s+agent_desktop\s*$/,
     `the Windows contracts must both follow the \`--\` separator, got: \`${invocation.line}\``,
   );
   // Counted over real invocations, not raw text: the job's comment explains the

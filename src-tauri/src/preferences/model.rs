@@ -538,6 +538,8 @@ pub struct AppPreferences {
     pub external_editor: Option<String>,
     #[serde(default)]
     pub link_target: LinkTarget,
+    #[serde(default)]
+    pub background_agent_windows: bool,
     /// Custom template for the initial prompt handed to an agent spawned
     /// from the Probe's GitHub Issues tab (`create_issue_node`).
     /// `None` (the default) keeps the built-in wording (see

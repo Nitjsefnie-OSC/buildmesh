@@ -288,6 +288,7 @@ pub enum Confinement<'a> {
     None,
     AppContainer(&'a AppContainerProfile),
     RestrictedToken(&'a RestrictedToken),
+    Desktop(&'a str),
 }
 
 /// Spawn `command_line` inside the AppContainer described by `profile` (or
@@ -328,6 +329,24 @@ pub fn spawn_with_restricted_token(
     )
 }
 
+pub fn spawn_on_desktop(
+    command_line: &str,
+    cwd: Option<&str>,
+    env: &[(String, String)],
+    rows: u16,
+    cols: u16,
+    desktop: &str,
+) -> Result<(SandboxChild, SandboxPty), String> {
+    spawn_confined(
+        command_line,
+        cwd,
+        env,
+        rows,
+        cols,
+        Confinement::Desktop(desktop),
+    )
+}
+
 /// The shared owned-ConPTY spawn core. Returns the child (process handle wrapper)
 /// and the master PTY (pipes + pseudoconsole) implementing portable-pty's traits.
 fn spawn_confined(
@@ -344,6 +363,10 @@ fn spawn_confined(
     };
     let restricted_token = match confinement {
         Confinement::RestrictedToken(t) => Some(t),
+        _ => None,
+    };
+    let mut desktop = match confinement {
+        Confinement::Desktop(name) => Some(to_wide(name)),
         _ => None,
     };
     // SAFETY: every handle created is tracked and closed on its owning struct's
@@ -443,6 +466,9 @@ fn spawn_confined(
         si.StartupInfo.hStdOutput = ffi::INVALID_HANDLE_VALUE;
         si.StartupInfo.hStdError = ffi::INVALID_HANDLE_VALUE;
         si.lpAttributeList = attr_list;
+        if let Some(desktop) = desktop.as_mut() {
+            si.StartupInfo.lpDesktop = desktop.as_mut_ptr();
+        }
 
         let mut cmdline_w = to_wide(command_line);
         let cwd_w = cwd.map(to_wide);

@@ -323,7 +323,7 @@ fn quote_arg(arg: &OsStr) -> String {
     out
 }
 
-fn argv_to_cmdline(argv: &[std::ffi::OsString]) -> String {
+pub(crate) fn argv_to_cmdline(argv: &[std::ffi::OsString]) -> String {
     argv.iter()
         .map(|a| quote_arg(a))
         .collect::<Vec<_>>()

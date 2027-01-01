@@ -414,6 +414,7 @@ pub fn run() {
             commands::preferences::set_app_worktree_directory,
             commands::preferences::set_app_external_editor,
             commands::preferences::set_app_link_target,
+            commands::preferences::set_app_background_agent_windows,
             commands::preferences::get_worktree_directory_config,
             // Coordinator read API (ADR-0008)
             commands::coordinator::get_coordinator_status,
