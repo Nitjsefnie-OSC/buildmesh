@@ -105,7 +105,7 @@ fn old_side(plan: &DiffPlan, now: Option<&str>) -> Result<Option<OldSide>, Strin
         .filter(|_| entry.status != "deleted")
         .unwrap_or_default();
     if too_large_to_diff(old.as_bytes(), now.as_bytes()) {
-        return Err("this file is too large to compare".to_string());
+        return Ok(None);
     }
     let removed = compute_file_diff(old, now)
         .iter()
