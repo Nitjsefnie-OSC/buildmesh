@@ -156,7 +156,7 @@ jobs:
       run: |
         set -euo pipefail
         git init --initial-branch main "$MESH_PATH"
-        echo 'Scratch repository for the recovery check.' > "$MESH_PATH/README.md"
+        echo 'Scratch repository for the early-exit check.' > "$MESH_PATH/README.md"
         git -C "$MESH_PATH" add README.md
         git -C "$MESH_PATH" -c user.name=check -c user.email=check@example.invalid commit -m 'Add a README'
 
@@ -381,10 +381,19 @@ jobs:
           check('the prompt', [asked.title, asked.text], ['Buildmesh', "Buildmesh isn't responding. Exit anyway?"]);
           check('no marker while it waits', markers(), []);
           shot('5-prompt');
+          await sleep(25_000);
+          check('the renderer is back and leaves the close to the prompt',
+            { alive: alive(pid), box: boxOf(pid)?.text ?? null, dialog: await exitDialog().isVisible() },
+            { alive: true, box: "Buildmesh isn't responding. Exit anyway?", dialog: false });
           ui('answer', pid, 7);
           await sleep(2_000);
-          check('No keeps the app', { alive: alive(pid), box: boxOf(pid) ?? null, markers: markers() }, { alive: true, box: null, markers: [] });
-          await sleep(25_000);
+          check('No keeps the app', { alive: alive(pid), box: boxOf(pid) ?? null, markers: markers(), dialog: await exitDialog().isVisible() },
+            { alive: true, box: null, markers: [], dialog: false });
+          ui('close', pid);
+          await exitDialog().waitFor({ state: 'visible' });
+          await page.getByRole('button', { name: 'Keep Working' }).click();
+          await exitDialog().waitFor({ state: 'hidden' });
+          check('the next close asks in the window again', alive(pid), true);
           block();
           await sleep(1_000);
           ui('close', pid);
