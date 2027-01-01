@@ -41,6 +41,7 @@ export interface HarnessReviewEligibility {
   supports_passive_turn_watcher: boolean;
   supports_native_turn_pull: boolean;
   supports_result_file_handoff: boolean;
+  accepts_initial_prompt: boolean;
   /** Read by the node pane, which asks for the prompt before it launches. */
   requires_initial_prompt: boolean;
 }
@@ -77,6 +78,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
   },
   "eligibility": {
     "agy": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -85,6 +87,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "anthropic": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -93,6 +96,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "claude-cloud": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": false,
       "requires_initial_prompt": true,
@@ -101,6 +105,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": false
     },
     "cline": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -109,6 +114,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "codex": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -117,6 +123,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "commandcode": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -125,6 +132,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "cursor": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -133,6 +141,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "devin": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -141,6 +150,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "dsh": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": false,
       "requires_initial_prompt": false,
@@ -149,6 +159,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "freebuff": {
+      "accepts_initial_prompt": false,
       "is_plain_terminal": false,
       "requires_attention_hook": false,
       "requires_initial_prompt": false,
@@ -157,6 +168,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": false
     },
     "grok": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -165,6 +177,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "kimi": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -173,6 +186,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "mcode": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -181,6 +195,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "muse": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": false,
       "requires_initial_prompt": false,
@@ -189,6 +204,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "opencode2": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -197,6 +213,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "perch": {
+      "accepts_initial_prompt": true,
       "is_plain_terminal": false,
       "requires_attention_hook": true,
       "requires_initial_prompt": false,
@@ -205,6 +222,7 @@ export const HARNESS_REVIEW_ELIGIBILITY_CATALOG = {
       "supports_result_file_handoff": true
     },
     "terminal": {
+      "accepts_initial_prompt": false,
       "is_plain_terminal": true,
       "requires_attention_hook": false,
       "requires_initial_prompt": false,

@@ -159,6 +159,7 @@ fn lane_for(label: &str) -> BlockingLane {
             | "diff_node_against_base"
             | "diff_node_counts_against_base"
             | "diff_node_file_against_base"
+            | "diff_review_drafts"
             | "free_base_branch"
             | "get_current_branch"
             | "get_default_branch"

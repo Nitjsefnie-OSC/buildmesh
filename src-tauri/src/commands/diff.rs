@@ -185,10 +185,14 @@ pub async fn send_diff_review(
     note: String,
     comment_ids: Vec<i64>,
 ) -> Result<InputOutcome, String> {
+    let drafts = crate::commands::run_blocking("diff_review_drafts", move || {
+        diff_review::drafts_to_send(node_id, &comment_ids)
+    })
+    .await?;
     crate::commands::run_blocking("send_diff_review", move || {
         let sink = crate::agent::session_lifecycle::AppSessionLifecycleSink { app: &app };
         let registry = &crate::agent::process::PROCESS_REGISTRY;
-        diff_review::send(registry, &sink, node_id, &note, &comment_ids)
+        diff_review::send(registry, &sink, node_id, &note, &drafts)
     })
     .await
 }

@@ -57,10 +57,8 @@ export function useHunkComments(
 
   useLayoutEffect(() => {
     if (!wantsBox.current) return;
-    const box = rows.current?.querySelector<HTMLElement>('[data-comment-box="new"]');
-    if (!box) return;
     wantsBox.current = false;
-    box.focus();
+    rows.current?.querySelector<HTMLElement>('[data-comment-box="new"]')?.focus();
   });
 
   if (comments === undefined) return NO_COMMENTS;

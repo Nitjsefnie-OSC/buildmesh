@@ -84,15 +84,18 @@ impl Review {
             .collect()
     }
 
-    fn send(&self) -> Result<InputOutcome, String> {
+    fn drafts(&self) -> Result<Vec<DiffComment>, String> {
         let ids: Vec<i64> = list(self.node_id).unwrap().iter().map(|c| c.id).collect();
-        send(
-            &self.registry,
-            &RecordingSink::new(),
-            self.node_id,
-            "",
-            &ids,
-        )
+        drafts_to_send(self.node_id, &ids)
+    }
+
+    fn send_these(&self, drafts: &[DiffComment]) -> Result<InputOutcome, String> {
+        let sink = RecordingSink::new();
+        send(&self.registry, &sink, self.node_id, "", drafts)
+    }
+
+    fn send(&self) -> Result<InputOutcome, String> {
+        self.send_these(&self.drafts()?)
     }
 
     fn written(&self) -> String {
@@ -154,6 +157,52 @@ fn a_refused_or_unsubmitted_review_keeps_its_drafts_and_says_why() {
     assert!(review.send().unwrap_err().contains("unsent text"));
     assert_eq!(review.written(), "draft");
     assert_eq!(review.shown(), draft);
+}
+
+#[test]
+fn a_draft_edited_while_the_review_goes_out_stays_a_draft() {
+    let review = Review::new("claude");
+    review.comment(CommentSide::New, 4, "Lower case.").unwrap();
+    review.comment(CommentSide::Old, 4, "Keep this.").unwrap();
+    let drafts = review.drafts().unwrap();
+    let edited = drafts.iter().find(|c| c.body == "Keep this.").unwrap().id;
+    edit(edited, "Delete this.").unwrap();
+    assert!(review.send_these(&drafts).unwrap().activity.submitted);
+    assert!(review.written().contains("Keep this."));
+    let mut left: Vec<_> = list(review.node_id)
+        .unwrap()
+        .into_iter()
+        .map(|comment| (comment.body, comment.state))
+        .collect();
+    left.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        left,
+        [
+            ("Delete this.".to_string(), CommentState::Draft),
+            ("Lower case.".to_string(), CommentState::Sent),
+        ]
+    );
+}
+
+#[test]
+fn a_file_too_large_to_compare_is_unknown_and_not_changed() {
+    let review = Review::new("claude");
+    review.comment(CommentSide::Old, 4, "Keep this.").unwrap();
+    for too_large in [
+        "x\n".repeat(crate::diff::engine::MAX_DIFF_COMBINED_LINES),
+        "x".repeat(crate::diff::engine::MAX_DIFF_COMBINED_BYTES),
+    ] {
+        review.write(&too_large);
+        let shown = list(review.node_id).unwrap();
+        assert_eq!(shown[0].placement, CommentPlacement::Unknown);
+        assert_eq!(shown[0].location, "line 4 (old version)");
+        let refused = review.send().unwrap_err();
+        assert!(refused.contains("nothing was sent"), "{refused}");
+    }
+    assert_eq!(review.written(), "");
+    review.write(BASE);
+    let shown = list(review.node_id).unwrap();
+    assert_eq!(shown[0].placement, CommentPlacement::Outdated);
 }
 
 #[test]
