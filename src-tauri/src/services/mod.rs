@@ -24,6 +24,7 @@ pub mod create_operation;
 pub mod device_session_expiry;
 pub mod devin_cloud;
 pub mod devin_session;
+pub mod diff_review;
 pub(crate) mod fs_watch;
 pub mod gh_auth_cache;
 pub mod github;

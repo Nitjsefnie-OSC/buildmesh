@@ -69,6 +69,7 @@ pub mod agent_node;
 pub mod auth;
 pub mod circuit;
 pub mod create_operation;
+pub mod diff_comments;
 pub mod drive;
 pub mod error;
 pub mod mesh;

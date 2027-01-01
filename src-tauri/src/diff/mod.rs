@@ -37,6 +37,7 @@
 
 pub mod baseline;
 pub mod cancel;
+pub mod comments;
 pub mod engine;
 pub mod highlight;
 pub mod revert;

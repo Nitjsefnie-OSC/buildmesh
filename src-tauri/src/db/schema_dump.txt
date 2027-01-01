@@ -74,6 +74,10 @@ index:idx_coordinator_drive_prompts_created_at
 CREATE INDEX idx_coordinator_drive_prompts_created_at
             ON coordinator_drive_prompts(created_at)
 
+index:idx_diff_comments_node
+CREATE INDEX idx_diff_comments_node
+        ON diff_comments(node_id)
+
 index:idx_mesh_room_messages_mesh_at
 CREATE INDEX idx_mesh_room_messages_mesh_at
         ON mesh_room_messages(mesh_id, at, id)
@@ -360,6 +364,19 @@ CREATE TABLE device_sessions (
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             last_active_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
+
+table:diff_comments
+CREATE TABLE diff_comments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        node_id INTEGER NOT NULL REFERENCES agent_nodes(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        side TEXT NOT NULL,
+        anchor TEXT NOT NULL,
+        body TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'draft',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )
 
 table:legacy_autopilot_retirements
 CREATE TABLE legacy_autopilot_retirements (
