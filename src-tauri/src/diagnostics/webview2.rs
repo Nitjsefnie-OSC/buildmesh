@@ -32,16 +32,25 @@ unsafe fn attach(webview: &ICoreWebView2, app: AppHandle) -> windows_core::Resul
     let record_failures = super::diagnostics_enabled();
     let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
         let args = args.as_ref();
-        if record_failures {
-            FAILURES.fetch_add(1, Ordering::Relaxed);
-            unsafe { record(args) };
-        }
         let kind = args.and_then(|args| unsafe { failed_kind(args) });
-        recovery::perform(&app, recovery::failed(kind.map_or(Failure::Other, failure)));
+        let failure = received(kind, record_failures, || unsafe { record(args, kind) });
+        recovery::perform(&app, recovery::failed(failure));
         Ok(())
     }));
     let mut token = 0;
     unsafe { webview.add_ProcessFailed(&handler, &mut token) }
+}
+
+fn received(
+    kind: Option<COREWEBVIEW2_PROCESS_FAILED_KIND>,
+    record_failures: bool,
+    record: impl FnOnce(),
+) -> Failure {
+    if record_failures {
+        FAILURES.fetch_add(1, Ordering::Relaxed);
+        record();
+    }
+    kind.map_or(Failure::Other, failure)
 }
 
 unsafe fn failed_kind(
@@ -60,13 +69,14 @@ fn failure(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> Failure {
     }
 }
 
-unsafe fn record(args: Option<&ICoreWebView2ProcessFailedEventArgs>) {
+unsafe fn record(
+    args: Option<&ICoreWebView2ProcessFailedEventArgs>,
+    kind: Option<COREWEBVIEW2_PROCESS_FAILED_KIND>,
+) {
     let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
     let mut exit_code = 0;
     let mut description = PWSTR::null();
-    let kind = args
-        .and_then(|args| unsafe { failed_kind(args) })
-        .map(kind_name);
+    let kind = kind.map(kind_name);
     let extended = args.and_then(|args| args.cast::<ICoreWebView2ProcessFailedEventArgs2>().ok());
     let reason = extended
         .as_ref()
@@ -123,3 +133,7 @@ fn reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> String {
     }
     .to_owned()
 }
+
+#[cfg(test)]
+#[path = "webview2_tests.rs"]
+mod webview2_tests;
