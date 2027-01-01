@@ -138,25 +138,30 @@ pub fn start(log_dir: &Path) -> Result<(), String> {
             parent_pid,
             "external crash watchdog started"
         );
-        if let Ok(mut supervisor) = SUPERVISOR.lock() {
-            *supervisor = Some(child);
-        }
+        *SUPERVISOR
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(child);
         Ok(())
     }
 }
 
 #[cfg(windows)]
 pub(super) fn will_relaunch() -> bool {
-    let supervised = SUPERVISOR.lock().is_ok_and(|mut supervisor| {
-        supervisor
-            .as_mut()
-            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
-    });
+    let supervised = SUPERVISOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_mut()
+        .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
     let log_dir = EXPECTED_EXIT_MARKER
         .get()
         .and_then(|marker| marker.parent());
-    supervised
-        && log_dir.is_some_and(|log_dir| !cooldown_active(log_dir, unix_time_ms().unwrap_or(0)))
+    supervised && log_dir.is_some_and(|log_dir| !relaunch_blocked(log_dir, std::process::id()))
+}
+
+#[cfg(any(windows, test))]
+fn relaunch_blocked(log_dir: &Path, parent_pid: u32) -> bool {
+    cooldown_active(log_dir, unix_time_ms().unwrap_or(0))
+        && !uncommitted_relaunch_owned_by(log_dir, parent_pid)
 }
 
 /// Tell the external supervisor that the current shutdown/relaunch is known.
@@ -265,9 +270,7 @@ fn classify_and_record(
     exit_result: &Result<u32, String>,
 ) -> RelaunchDecision {
     let expected_exit = marker.exists();
-    let cooldown = cooldown_active(log_dir, unix_time_ms().unwrap_or(0))
-        && !uncommitted_relaunch_owned_by(log_dir, parent_pid);
-    let decision = decide_relaunch(expected_exit, cooldown);
+    let decision = decide_relaunch(expected_exit, relaunch_blocked(log_dir, parent_pid));
     let exit_code = match exit_result {
         Ok(code) => format!("0x{code:08X}"),
         Err(error) => format!("unavailable({error})"),

@@ -79,7 +79,7 @@ fn an_acknowledged_close_never_prompts() {
     let CloseAction::AwaitAcknowledgement(first) = lifecycle.close_requested() else {
         panic!("the first close waits");
     };
-    lifecycle.close_acknowledged();
+    assert!(lifecycle.close_acknowledged());
     assert!(!lifecycle.close_timed_out(first));
 
     let CloseAction::AwaitAcknowledgement(second) = lifecycle.close_requested() else {
@@ -100,11 +100,60 @@ fn an_unanswered_close_prompts_once_until_the_user_answers() {
     assert!(!lifecycle.close_timed_out(request));
     assert_eq!(lifecycle.close_requested(), CloseAction::Ignore);
 
-    lifecycle.prompt_answered();
+    assert_eq!(lifecycle.prompt_answered(false), PromptAction::KeepRunning);
     assert!(matches!(
         lifecycle.close_requested(),
         CloseAction::AwaitAcknowledgement(_)
     ));
+}
+
+#[test]
+fn a_renderer_that_comes_back_leaves_the_close_to_the_open_prompt() {
+    let mut lifecycle = Lifecycle::new();
+    let CloseAction::AwaitAcknowledgement(request) = lifecycle.close_requested() else {
+        panic!("the first close waits");
+    };
+    assert!(lifecycle.close_timed_out(request));
+    assert!(!lifecycle.close_acknowledged());
+    assert_eq!(lifecycle.prompt_answered(true), PromptAction::Exit);
+}
+
+#[test]
+fn each_close_request_is_decided_once_even_after_a_late_acknowledgement() {
+    let mut lifecycle = Lifecycle::new();
+    let CloseAction::AwaitAcknowledgement(first) = lifecycle.close_requested() else {
+        panic!("the first close waits");
+    };
+    assert!(lifecycle.close_timed_out(first));
+    lifecycle.prompt_answered(false);
+    let CloseAction::AwaitAcknowledgement(second) = lifecycle.close_requested() else {
+        panic!("a close after the prompt waits");
+    };
+    assert!(lifecycle.close_acknowledged());
+    assert!(!lifecycle.close_timed_out(second));
+    assert!(!lifecycle.close_acknowledged());
+}
+
+#[test]
+fn a_stale_prompt_cannot_take_back_an_exit() {
+    for (ending, yes) in [
+        (Ending::User, PromptAction::Ignore),
+        (Ending::Recovery, PromptAction::Exit),
+    ] {
+        let mut lifecycle = Lifecycle::new();
+        let CloseAction::AwaitAcknowledgement(request) = lifecycle.close_requested() else {
+            panic!("the first close waits");
+        };
+        assert!(lifecycle.close_timed_out(request));
+        match ending {
+            Ending::User => lifecycle.exit_requested(),
+            Ending::Recovery => {
+                lifecycle.failed(Failure::BrowserExited, Instant::now());
+            }
+        }
+        assert_eq!(lifecycle.prompt_answered(false), PromptAction::Ignore);
+        assert_eq!(lifecycle.prompt_answered(true), yes, "{ending:?}");
+    }
 }
 
 #[test]

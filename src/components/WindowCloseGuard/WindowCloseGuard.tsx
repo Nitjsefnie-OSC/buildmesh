@@ -27,9 +27,14 @@ export function WindowCloseGuard() {
         const win = getCurrentWindow();
         if (typeof win.onCloseRequested !== 'function') return;
         unlisten = await win.onCloseRequested(async (event) => {
-          void acknowledgeWindowClose().catch((error) => {
+          const decidesHere = await acknowledgeWindowClose().catch((error) => {
             console.warn('[WindowCloseGuard] Failed to acknowledge the close request:', error);
+            return true;
           });
+          if (!decidesHere) {
+            event.preventDefault();
+            return;
+          }
           const store = useExitPromptStore.getState();
           if (store.exiting || store.pending || fetchingRef.current) {
             event.preventDefault();

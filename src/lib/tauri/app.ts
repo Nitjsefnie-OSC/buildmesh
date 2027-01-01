@@ -16,7 +16,7 @@ export const cancelWindowClose = () =>
   _invoke('cancel_window_close');
 
 export const acknowledgeWindowClose = () =>
-  _invoke('acknowledge_window_close');
+  _invoke<boolean>('acknowledge_window_close');
 
 export const resetRendererFramePipeline = () =>
   _invoke('reset_renderer_frame_pipeline');
