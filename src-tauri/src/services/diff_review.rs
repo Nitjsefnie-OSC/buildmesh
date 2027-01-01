@@ -57,7 +57,10 @@ pub fn add(node_id: i64, comment: &NewDiffComment) -> Result<(), String> {
 
 pub fn reply(id: i64, body: &str) -> Result<(), String> {
     let added = rows::reply_to_diff_comment(id, written(body)?);
-    applied(added, "this comment was not sent yet")
+    applied(
+        added,
+        "only a sent comment that is not resolved takes a reply",
+    )
 }
 
 pub fn edit(id: i64, body: &str) -> Result<(), String> {
@@ -77,8 +80,10 @@ pub fn resolve(id: i64, resolved: bool) -> Result<(), String> {
     } else {
         (CommentState::Resolved, CommentState::Sent)
     };
-    let moved = rows::move_diff_comments(&[id], from, to).map(|changed| changed > 0);
-    applied(moved, "this comment has changed. Look at it again")
+    applied(
+        rows::move_diff_comment(id, from, to),
+        "this comment has changed. Look at it again",
+    )
 }
 
 fn refusal(node: &AgentNode) -> Option<String> {
@@ -104,16 +109,7 @@ fn refusal(node: &AgentNode) -> Option<String> {
     Some(format!("{} {busy}, so nothing was sent.", node.name))
 }
 
-pub fn send(
-    registry: &AgentProcessRegistry,
-    sink: &dyn SessionLifecycleSink,
-    node_id: i64,
-    note: &str,
-    ids: &[i64],
-) -> Result<InputOutcome, String> {
-    if let Some(reason) = refusal(&node(node_id)?) {
-        return Err(reason);
-    }
+pub fn drafts_to_send(node_id: i64, ids: &[i64]) -> Result<Vec<DiffComment>, String> {
     let drafts: Vec<DiffComment> = list(node_id)?
         .into_iter()
         .filter(|comment| comment.state == CommentState::Draft && ids.contains(&comment.id))
@@ -126,18 +122,28 @@ pub fn send(
         .find(|comment| comment.placement == CommentPlacement::Unknown)
     {
         return Err(format!(
-            "{} could not be read, so nothing was sent.",
+            "{} could not be read or compared, so nothing was sent.",
             unread.path
         ));
     }
-    let outcome = send_prompt_to_agent(registry, sink, node_id, &review_prompt(note, &drafts))?;
+    Ok(drafts)
+}
+
+pub fn send(
+    registry: &AgentProcessRegistry,
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    note: &str,
+    drafts: &[DiffComment],
+) -> Result<InputOutcome, String> {
+    if let Some(reason) = refusal(&node(node_id)?) {
+        return Err(reason);
+    }
+    let outcome = send_prompt_to_agent(registry, sink, node_id, &review_prompt(note, drafts))?;
     if outcome.is_accepted() && outcome.activity.submitted {
-        let sent: Vec<i64> = drafts.iter().map(|comment| comment.id).collect();
-        rows::move_diff_comments(&sent, CommentState::Draft, CommentState::Sent).map_err(
-            |error| {
-                format!("The review was sent, but its comments are still marked as drafts: {error}")
-            },
-        )?;
+        rows::mark_drafts_sent(drafts).map_err(|error| {
+            format!("The review was sent, but its comments are still marked as drafts: {error}")
+        })?;
     }
     Ok(outcome)
 }

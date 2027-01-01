@@ -115,7 +115,7 @@ const STATE_WORDS = { draft: 'Draft', sent: 'Sent', resolved: 'Resolved' } as co
 
 export function commentState(comment: DiffComment, turnEnded: boolean): string {
   const word = STATE_WORDS[comment.state];
-  if (comment.placement === 'unknown') return `${word} · the file could not be read`;
+  if (comment.placement === 'unknown') return `${word} · the file could not be read or compared`;
   return comment.state === 'sent' && turnEnded && comment.placement === 'found' ? `${word} · lines unchanged` : word;
 }
 
@@ -136,6 +136,7 @@ export function DiffCommentCard({
   const key = `${action}:${comment.id}`;
   const text = useDiffCommentStore((state) => state.texts[key]);
   const setText = useDiffCommentStore((state) => state.setText);
+  const dropWaiting = useDiffCommentStore((state) => state.dropWaiting);
   const trigger = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -212,7 +213,10 @@ export function DiffCommentCard({
           onConfirm={() => {
             setDeleting(false);
             setText(key, null);
-            void change('The comment was not deleted', () => deleteDiffComment(comment.id));
+            void change('The comment was not deleted', async () => {
+              await deleteDiffComment(comment.id);
+              dropWaiting(nodeId, comment.id);
+            });
           }}
         />
       )}

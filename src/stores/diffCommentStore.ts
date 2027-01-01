@@ -20,6 +20,7 @@ interface DiffCommentState {
   setText: (key: string, text: string | null) => void;
   setNote: (nodeId: number, note: string | null) => void;
   setWaiting: (nodeId: number, review: WaitingReview | null) => void;
+  dropWaiting: (nodeId: number, id: number) => void;
 }
 
 function put<T>(record: Readonly<Record<PropertyKey, T>>, key: PropertyKey, value: T | null): Record<PropertyKey, T> {
@@ -38,4 +39,10 @@ export const useDiffCommentStore = create<DiffCommentState>((set) => ({
   setText: (key, text) => set(({ texts }) => ({ texts: put(texts, key, text) })),
   setNote: (nodeId, note) => set(({ notes }) => ({ notes: put(notes, nodeId, note) })),
   setWaiting: (nodeId, review) => set(({ waiting }) => ({ waiting: put(waiting, nodeId, review) })),
+  dropWaiting: (nodeId, id) => set(({ waiting }) => {
+    const review: WaitingReview | undefined = waiting[nodeId];
+    if (review === undefined) return {};
+    const ids = review.ids.filter((waitingId) => waitingId !== id);
+    return { waiting: put(waiting, nodeId, ids.length > 0 ? { ...review, ids } : null) };
+  }),
 }));

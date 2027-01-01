@@ -32,8 +32,9 @@ fn a_comment_changes_only_in_the_state_that_allows_it() {
 
     assert!(!reply_to_diff_comment(id, "too early").unwrap());
     assert!(edit_diff_comment(id, "why not?").unwrap());
-    let sent = move_diff_comments(&[id], CommentState::Draft, CommentState::Sent);
-    assert_eq!(sent.unwrap(), 1);
+    let sent = |id| move_diff_comment(id, CommentState::Draft, CommentState::Sent).unwrap();
+    assert!(sent(id));
+    assert!(!sent(id));
     assert!(!edit_diff_comment(id, "late").unwrap());
     assert!(!delete_diff_comment(id).unwrap());
     assert!(reply_to_diff_comment(id, "still open").unwrap());
@@ -44,6 +45,8 @@ fn a_comment_changes_only_in_the_state_that_allows_it() {
             ("still open".to_string(), CommentState::Draft),
         ]
     );
+    assert!(move_diff_comment(id, CommentState::Sent, CommentState::Resolved).unwrap());
+    assert!(!reply_to_diff_comment(id, "too late").unwrap());
 }
 
 #[test]

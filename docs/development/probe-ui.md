@@ -1098,12 +1098,16 @@ takes them as an optional `comments` prop; without it the rows are as before.
 - **Text outlives its box.** `diffCommentStore` holds an unsaved comment by node and
   path, an edit or a reply by comment, and the note by node, until the app closes.
   Escape leaves a box that has text, and the next Escape closes the diff.
-- **Sent means submitted.** `send_diff_review` marks the drafts only after Enter went
-  out. A refusal, or text left in the input box, keeps them. `reviewBlocked` is the
+- **Sent means submitted.** `send_diff_review` reads the drafts on the Git lane and
+  sends them off it. It marks a draft only after Enter went out, and only if its text
+  is still the one that was sent. A refusal, or text left in the input box, keeps
+  them. A file that cannot be read or compared is unknown, not outdated, and holds the
+  review back. `reviewBlocked` is the
   twin of `refusal` in `services/diff_review.rs`; `input_required` blocks neither,
   because some harnesses end a turn with it.
 - **The wait is in memory.** `sendReviewWhenReady` keeps one review per node, watches
-  `agentNodeStore` and sends the ids that are still drafts.
+  `agentNodeStore` and sends the ids that are still drafts. A deleted draft leaves the
+  wait, and the last one ends it.
 
 `src-tauri/src/diff/comments_tests.rs`, `src-tauri/src/services/diff_review_tests.rs`
 and `tests/unit/diff-comments.test.tsx` pin this.
