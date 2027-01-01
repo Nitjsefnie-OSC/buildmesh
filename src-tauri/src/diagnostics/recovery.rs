@@ -129,9 +129,8 @@ impl Lifecycle {
     fn prompt_answered(&mut self, exit: bool) -> PromptAction {
         self.prompting = false;
         match (exit, self.ending) {
-            (true, Some(Ending::User)) | (false, Some(_)) => PromptAction::Ignore,
             (true, _) => PromptAction::Exit,
-            (false, None) => PromptAction::KeepRunning,
+            (false, _) => PromptAction::KeepRunning,
         }
     }
 }
