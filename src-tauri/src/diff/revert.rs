@@ -25,6 +25,26 @@ pub fn revert_change(
     hunk: Option<HunkRange>,
 ) -> Result<NodeRevert, String> {
     let path = repo_relative_path(path).ok_or("invalid path")?;
+    let Shown { plan, target, now } =
+        shown_file(repo_path, baseline, path, content_id)?.ok_or(FILE_CHANGED)?;
+    match hunk {
+        Some(hunk) => revert_hunk(&target, &plan, path, now.as_ref(), hunk),
+        None => target.restore(path, now.as_ref()),
+    }
+}
+
+pub(super) struct Shown {
+    pub plan: DiffPlan,
+    pub target: RevertTarget,
+    pub now: Option<PathContent>,
+}
+
+pub(super) fn shown_file(
+    repo_path: &str,
+    baseline: Baseline,
+    path: &str,
+    content_id: &str,
+) -> Result<Option<Shown>, String> {
     let plan = crate::git::diff::diff_plan(&to_host_path(repo_path), &baseline, Some(path))
         .map_err(|e| e.to_string())?;
     let target = RevertTarget::open(repo_path, baseline)?;
@@ -41,13 +61,7 @@ pub fn revert_change(
         }
     });
     let shown = shown_content_id(&plan, shown_bytes.as_deref());
-    if shown.as_deref() != Some(content_id) {
-        return Err(FILE_CHANGED.to_string());
-    }
-    match hunk {
-        Some(hunk) => revert_hunk(&target, &plan, path, now.as_ref(), hunk),
-        None => target.restore(path, now.as_ref()),
-    }
+    Ok((shown.as_deref() == Some(content_id)).then_some(Shown { plan, target, now }))
 }
 
 fn revert_hunk(

@@ -3385,6 +3385,30 @@ fn a_database_without_relay_gets_it_on_the_next_launch() {
 }
 
 #[test]
+fn a_database_without_diff_comments_gets_them_once() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::init_schema(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO meshes (id, name, path) VALUES (9071, 'review', 'C:/review');
+         INSERT INTO agent_nodes (id, mesh_id, name, path, branch)
+         VALUES (9072, 9071, 'fix', 'C:/review', 'main');
+         DROP TABLE diff_comments;",
+    )
+    .expect("a database from before diff comments existed");
+    crate::db::init_schema(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO diff_comments (node_id, path, side, anchor, body, created_at, updated_at)
+         VALUES (9072, 'a.ts', 'new', '{}', 'kept', 1, 1);",
+    )
+    .unwrap();
+    crate::db::init_schema(&conn).unwrap();
+    let kept: i64 = conn
+        .query_row("SELECT COUNT(*) FROM diff_comments", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, 1, "a second initialisation changes nothing");
+}
+
+#[test]
 fn a_relay_from_before_issue_rows_gains_the_column_and_keeps_its_messages() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::db::init_schema(&conn).unwrap();

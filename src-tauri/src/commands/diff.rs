@@ -11,12 +11,14 @@
 //! [`crate::git::state`]: this module asks for a baseline and gets plain
 //! data back.
 
+use crate::agent::process::InputOutcome;
 use crate::commands::git::{reject_traversal, ChangedFileList, GitStatus, GitSummary};
 use crate::models::{
-    DiffCounts, DiffResult, HunkRange, MeshOverlapReport, NodeRevert, OverlapPairConflict,
-    RevertedPath,
+    DiffComment, DiffCounts, DiffResult, HunkRange, MeshOverlapReport, NewDiffComment, NodeRevert,
+    OverlapPairConflict, RevertedPath,
 };
-use tauri::command;
+use crate::services::diff_review;
+use tauri::{command, AppHandle};
 
 /// Diff two files on disk.
 // Offloaded via `run_blocking` (issue #762 convention): file reads + the
@@ -132,6 +134,61 @@ pub async fn undo_node_revert(node_id: i64, files: Vec<RevertedPath>) -> Result<
             reject_traversal(&file.path)?;
         }
         crate::diff::revert::undo_node_revert(node_id, &files)
+    })
+    .await
+}
+
+#[command]
+pub async fn list_diff_comments(node_id: i64) -> Result<Vec<DiffComment>, String> {
+    crate::commands::run_blocking("list_diff_comments", move || diff_review::list(node_id)).await
+}
+
+#[command]
+pub async fn add_diff_comment(node_id: i64, comment: NewDiffComment) -> Result<(), String> {
+    crate::commands::run_blocking("add_diff_comment", move || {
+        reject_traversal(&comment.path)?;
+        diff_review::add(node_id, &comment)
+    })
+    .await
+}
+
+#[command]
+pub async fn reply_to_diff_comment(id: i64, body: String) -> Result<(), String> {
+    crate::commands::run_blocking("reply_to_diff_comment", move || {
+        diff_review::reply(id, &body)
+    })
+    .await
+}
+
+#[command]
+pub async fn edit_diff_comment(id: i64, body: String) -> Result<(), String> {
+    crate::commands::run_blocking("edit_diff_comment", move || diff_review::edit(id, &body)).await
+}
+
+#[command]
+pub async fn delete_diff_comment(id: i64) -> Result<(), String> {
+    crate::commands::run_blocking("delete_diff_comment", move || diff_review::delete(id)).await
+}
+
+#[command]
+pub async fn resolve_diff_comment(id: i64, resolved: bool) -> Result<(), String> {
+    crate::commands::run_blocking("resolve_diff_comment", move || {
+        diff_review::resolve(id, resolved)
+    })
+    .await
+}
+
+#[command]
+pub async fn send_diff_review(
+    app: AppHandle,
+    node_id: i64,
+    note: String,
+    comment_ids: Vec<i64>,
+) -> Result<InputOutcome, String> {
+    crate::commands::run_blocking("send_diff_review", move || {
+        let sink = crate::agent::session_lifecycle::AppSessionLifecycleSink { app: &app };
+        let registry = &crate::agent::process::PROCESS_REGISTRY;
+        diff_review::send(registry, &sink, node_id, &note, &comment_ids)
     })
     .await
 }
