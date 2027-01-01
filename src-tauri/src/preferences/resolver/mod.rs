@@ -36,17 +36,16 @@ pub mod snapshot;
 pub use harness::is_known_harness_id;
 pub use harness::{
     default_harness_profiles, harness_capabilities_for, harness_profiles, harness_runtime,
-    merge_detected_profiles, resolve_harness_provider, resolve_harness_provider_for,
-    resolved_harness_profile, resolved_harness_profile_from, set_harness_order,
+    merge_detected_profiles, merge_detected_profiles_in, resolve_harness_provider,
+    resolve_harness_provider_for, resolved_harness_profile, resolved_harness_profile_from,
+    set_harness_order,
 };
 // The store-scoped twins are reached by the sibling suites that own a store
 // (issue #2450) — production reaches the ambient façade above.
 #[cfg(test)]
 // allow-test-in-production: the store-scoped twins are reached by the sibling suites that
 // own a store.
-pub use harness::{
-    harness_profiles_from, harness_runtime_from, merge_detected_profiles_in, set_harness_order_in,
-};
+pub use harness::{harness_profiles_from, harness_runtime_from, set_harness_order_in};
 
 // ----- Re-exports: catalog -----------------------------------------------
 
