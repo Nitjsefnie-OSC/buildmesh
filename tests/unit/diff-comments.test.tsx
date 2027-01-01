@@ -56,6 +56,7 @@ const ROWS = [' above', '-old one', '-old two', '+new one', '+new two', ' below'
 let file: Partial<FileDiff>;
 let stored: DiffComment[];
 let changedPaths: string[];
+let unread: string | null;
 let answer: () => Promise<unknown>;
 
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
@@ -83,6 +84,7 @@ beforeEach(() => {
   __resetDiffViewModeForTests();
   file = { content_id: 'shown', hunks: [hunk(10, ROWS)] };
   stored = [];
+  unread = null;
   changedPaths = [PATH];
   answer = () => Promise.resolve(SENT);
   vi.mocked(invoke).mockReset();
@@ -98,7 +100,7 @@ beforeEach(() => {
       case 'get_git_status':
         return Promise.resolve(changedFileList(changedPaths.map((path) => ({ path, status: 'modified', additions: 2, deletions: 2 }))));
       case 'list_diff_comments':
-        return Promise.resolve(stored);
+        return unread === null ? Promise.resolve(stored) : Promise.reject(unread);
       case 'send_diff_review':
       case 'add_diff_comment':
       case 'reply_to_diff_comment':
@@ -345,6 +347,45 @@ describe('Comments on diff lines (issue #3371)', () => {
     expect(calls('send_diff_review')).toEqual([]);
   });
 
+  it.each<[string, number[], number[][]]>([
+    ['every', [1, 2], []],
+    ['one', [1], [[2]]],
+  ])('forgets %s deleted draft of a review that waits', async (_what, deleted, sent) => {
+    stored = [comment(), comment({ id: 2, body: 'Other', start_line: 12, end_line: 12, quote: ['new two'] })];
+    seedAgentNodes([node({ status: 'running' })], 7);
+    await open();
+    fireEvent.click(within(await openReview()).getByRole('button', { name: 'Send when it is next ready' }));
+    fireEvent.click(button('Close'));
+    for (const id of deleted) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
+      stored = stored.filter((candidate) => candidate.id !== id);
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete this comment?' })).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryAllByTestId('diff-comment')).toHaveLength(stored.length));
+    }
+    act(() => seedAgentNodes([node()], 7));
+    await waitFor(() => expect(useDiffCommentStore.getState().waiting).toEqual({}));
+    expect(calls('send_diff_review')).toEqual(sent.map((commentIds) => ({ nodeId: 7, note: '', commentIds })));
+  });
+
+  it('keeps a note that was written while the review went out', async () => {
+    stored = [comment()];
+    let finish: (outcome: InputOutcome) => void = () => {};
+    answer = () => new Promise((resolve) => { finish = resolve; });
+    await open();
+    const dialog = await openReview();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send review' }));
+    act(() => useDiffCommentStore.getState().setNote(7, 'For the next one'));
+    await act(async () => finish(SENT));
+    await waitFor(() => expect(toasts()).toEqual(['Sent the review to the agent.']));
+    expect(useDiffCommentStore.getState().notes).toEqual({ 7: 'For the next one' });
+  });
+
+  it('says in Agent Changes that the comments could not be loaded', async () => {
+    unread = 'the database is locked';
+    render(<AgentChangedFilesList nodeId={7} rootPath={ROOT} selectedFile={null} onOpenFile={vi.fn()} />);
+    expect((await screen.findByRole('alert')).textContent).toBe('The comments could not be loaded: the database is locked');
+  });
+
   it('sends at once when a harness only says that it wants input', async () => {
     stored = [comment()];
     seedAgentNodes([node(waitingOn('input_required'))], 7);
@@ -356,6 +397,7 @@ describe('Comments on diff lines (issue #3371)', () => {
   it.each<[string, DiffContext, Partial<AgentNode>]>([
     ['uncommitted changes', { ...BASE, source: 'head' }, {}],
     ['a plain terminal', BASE, { provider: 'terminal' }],
+    ['a harness that takes prompts only from a person', BASE, { provider: 'freebuff' }],
   ])('stays away from the diff of %s', async (_what, diff, over) => {
     seedAgentNodes([node(over)], 7);
     await open(diff);

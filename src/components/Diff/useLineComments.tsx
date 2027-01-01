@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { invalidateDiffComments, useDiffComments } from '../../hooks/useDiffComments';
 import { findShown, rangeBetween, reviewBlocked, type CommentRange } from '../../lib/diffComments';
 import { formatError } from '../../lib/errorUtils';
-import { parseExitHarnessId } from '../../lib/exitGuard';
+import { takesPrompts } from '../../lib/nodeTask';
 import { addDiffComment } from '../../lib/tauri/git';
 import { useAgentNodeStore } from '../../stores/agentNodeStore';
 import { openCommentKey, useDiffCommentStore } from '../../stores/diffCommentStore';
@@ -15,7 +15,7 @@ const RELOCATE = 'These lines have changed. Select them again in the diff.';
 
 export function useReviewNode(nodeId: number | null): { nodeId: number; name: string; blocked: string | null } | null {
   const node = useAgentNodeStore((state) => (nodeId === null ? undefined : state.nodesById[nodeId]));
-  if (node === undefined || parseExitHarnessId(node.provider) === 'terminal') return null;
+  if (node === undefined || !takesPrompts(node)) return null;
   return { nodeId: node.id, name: node.name, blocked: reviewBlocked(node) };
 }
 

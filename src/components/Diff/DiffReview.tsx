@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { sendReview, sendReviewWhenReady } from '../../hooks/useDiffReview';
 import { useDiffComments } from '../../hooks/useDiffComments';
 import { useDiffCommentStore } from '../../stores/diffCommentStore';
+import { formatError } from '../../lib/errorUtils';
 import type { DiffComment } from '../../types/generated/DiffComment';
 import { Modal } from '../shared/Modal';
 import { COMMENT_BUTTON, commentState } from './DiffComments';
@@ -25,21 +26,26 @@ export function DiffReviewBar({
   onOpenFile: (path: string) => void;
 }) {
   const node = useReviewNode(nodeId);
-  const { comments } = useDiffComments(node?.nodeId ?? null, rootPath);
+  const { comments, error } = useDiffComments(node?.nodeId ?? null, rootPath);
   const waiting = useDiffCommentStore((state) => (nodeId === null ? undefined : state.waiting[nodeId]));
   const [open, setOpen] = useState(false);
 
   const drafts = comments.filter((comment) => comment.state === 'draft');
   const sent = comments.filter((comment) => comment.state === 'sent');
-  if (node === null || (drafts.length === 0 && sent.length === 0)) return null;
+  const hasReview = drafts.length > 0 || sent.length > 0 || waiting !== undefined;
+  const unread = withCount ? error : null;
+  if (node === null || !(hasReview || unread)) return null;
 
   return (
     <div data-testid="diff-review-bar" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle bg-bg-surface px-3 py-1.5 text-micro text-text-secondary">
       {withCount && drafts.length > 0 && <span>{countOf(drafts.length, 'draft ')}</span>}
       {waiting && <span role="status">The review waits for the agent</span>}
-      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={COMMENT_BUTTON}>
-        {drafts.length > 0 && !waiting ? 'Send review…' : 'Show review…'}
-      </button>
+      {unread && <p role="alert" className="text-status-error [overflow-wrap:anywhere]">The comments could not be loaded: {formatError(unread)}</p>}
+      {hasReview && (
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={COMMENT_BUTTON}>
+          {drafts.length > 0 && !waiting ? 'Send review…' : 'Show review…'}
+        </button>
+      )}
       {open && (
         <DiffReviewDialog
           node={node}
@@ -134,7 +140,7 @@ function DiffReviewDialog({ node, rootPath, drafts, sent, onClose, onOpenFile }:
         />
       </>}
       {refusal !== null && <p role="alert" className="mb-3 text-micro text-status-error [overflow-wrap:anywhere]">{refusal}</p>}
-      {drafts.length > 0 && blocked !== null && (
+      {(drafts.length > 0 || waiting) && blocked !== null && (
         <p role="status" className="mb-3 text-micro text-text-secondary">
           {waiting
             ? `${countOf(waiting.ids.length)} will be sent when the agent is next ready. Closing Buildmesh ends the wait, and the comments stay drafts.`

@@ -94,26 +94,28 @@ struct OldSide {
     removed: HashSet<usize>,
 }
 
-fn old_side(plan: &DiffPlan, now: Option<&str>) -> Option<OldSide> {
-    let entry = plan.entries.iter().find(|entry| {
+fn old_side(plan: &DiffPlan, now: Option<&str>) -> Result<Option<OldSide>, String> {
+    let Some(entry) = plan.entries.iter().find(|entry| {
         !entry.binary && !entry.submodule && !matches!(entry.status.as_str(), "added" | "untracked")
-    })?;
+    }) else {
+        return Ok(None);
+    };
     let old = &entry.old_content;
     let now = now
         .filter(|_| entry.status != "deleted")
         .unwrap_or_default();
     if too_large_to_diff(old.as_bytes(), now.as_bytes()) {
-        return None;
+        return Err("this file is too large to compare".to_string());
     }
     let removed = compute_file_diff(old, now)
         .iter()
         .filter(|line| line.line_type == "remove")
         .filter_map(|line| line.old_num)
         .collect();
-    Some(OldSide {
+    Ok(Some(OldSide {
         content: old.clone(),
         removed,
-    })
+    }))
 }
 
 fn location(
@@ -208,7 +210,7 @@ pub fn place_comments(
             let plan =
                 crate::git::diff::diff_plan(&to_host_path(repo_path), &baseline, Some(&path))
                     .map_err(|error| error.to_string())?;
-            Ok(old_side(&plan, now.as_deref()))
+            old_side(&plan, now.as_deref())
         };
         let known = std::cell::OnceCell::new();
         let old = || known.get_or_init(read_old);
@@ -239,11 +241,11 @@ pub fn anchor_comment(
     let (start, end) = (comment.start_line, comment.end_line);
     let anchor = match comment.side {
         CommentSide::New => now.and_then(|now| LineAnchor::at(&now, start, end)),
-        CommentSide::Old => old_side(&shown.plan, now.as_deref())
+        CommentSide::Old => old_side(&shown.plan, now.as_deref())?
             .filter(|old| old.removed.contains(&start))
             .and_then(|old| LineAnchor::at(&old.content, start, end)),
     };
-    let anchor = anchor.ok_or("these lines are not in the diff, or the file is too large")?;
+    let anchor = anchor.ok_or("these lines are not in the diff")?;
     let quoted: usize = anchor.quote.iter().map(String::len).sum();
     if quoted > MAX_QUOTE_BYTES {
         return Err("these lines are too long to quote. Select fewer lines.".to_string());
