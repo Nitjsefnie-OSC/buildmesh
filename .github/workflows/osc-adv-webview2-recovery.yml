@@ -324,7 +324,12 @@ jobs:
           await waitFor('the resumed agent', () => launches().length > before, 60_000);
           const resumed = launches()[before].argv;
           check('the resumable agent resumes its session', resumed[resumed.indexOf('--resume') + 1], session);
-          check('it runs', ['ready', 'running', 'awaiting_input'].includes(await nodeStatus(nodes.claude)), true);
+          const status = await waitFor('the resumed agent to run', async () => {
+            const seen = await nodeStatus(nodes.claude);
+            if (!['ready', 'running', 'awaiting_input'].includes(seen)) throw new Error(`its status is ${seen}`);
+            return seen;
+          }, 30_000);
+          note(`the resumed agent is ${status}`);
           shot('1-relaunched');
 
           scenario = '2 again inside the cooldown';
@@ -446,7 +451,7 @@ jobs:
           [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
           [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr w, StringBuilder s, int n);
           [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, StringBuilder s, int n);
-          [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr w, int id);
+          [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr w, int id);
           [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
           static string Text(IntPtr w) { var s = new StringBuilder(2048); GetWindowTextW(w, s, 2048); return s.ToString(); }
           static string Class(IntPtr w) { var s = new StringBuilder(256); GetClassNameW(w, s, 256); return s.ToString(); }
@@ -483,7 +488,11 @@ jobs:
           'answer' {
             $box = Windows $A | Where-Object { $_.class -eq '#32770' } | Select-Object -First 1
             if (-not $box) { throw "No message box for $A" }
-            if (-not [Ui]::PostMessageW([IntPtr][int64]$box.hwnd, 0x0111, [IntPtr][int]$B, [IntPtr]::Zero)) { throw 'The answer was not posted' }
+            # The one button of an MB_OK box has the ID of Cancel.
+            $id = if ([Ui]::GetDlgItem([IntPtr][int64]$box.hwnd, [int]$B) -ne [IntPtr]::Zero) { [int]$B } else { 2 }
+            $button = [Ui]::GetDlgItem([IntPtr][int64]$box.hwnd, $id)
+            if ($button -eq [IntPtr]::Zero) { throw "The message box has no button $B" }
+            if (-not [Ui]::PostMessageW([IntPtr][int64]$box.hwnd, 0x0111, [IntPtr]$id, $button)) { throw 'The answer was not posted' }
             Out-List @($box)
           }
           'kill-browser' {
