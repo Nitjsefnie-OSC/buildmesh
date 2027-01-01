@@ -114,7 +114,8 @@ impl Lifecycle {
     }
 
     fn close_acknowledged(&mut self) -> bool {
-        self.pending_close.take().is_some()
+        self.pending_close = None;
+        true
     }
 
     fn close_timed_out(&mut self, request: u64) -> bool {
