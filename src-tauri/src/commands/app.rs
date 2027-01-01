@@ -40,9 +40,15 @@ pub fn cancel_window_close() -> Result<(), String> {
 }
 
 #[command]
-pub fn acknowledge_window_close() {
+pub fn acknowledge_window_close() -> bool {
     #[cfg(windows)]
-    crate::diagnostics::recovery::close_acknowledged();
+    {
+        crate::diagnostics::recovery::close_acknowledged()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 /// Confirmed exit (issue #1501).
