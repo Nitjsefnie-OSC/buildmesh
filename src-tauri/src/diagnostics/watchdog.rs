@@ -161,7 +161,7 @@ pub(super) fn will_relaunch() -> bool {
 #[cfg(any(windows, test))]
 fn relaunch_blocked(log_dir: &Path, parent_pid: u32) -> bool {
     cooldown_active(log_dir, unix_time_ms().unwrap_or(0))
-        && !uncommitted_relaunch_owned_by(log_dir, parent_pid)
+        && parent_pid != 0
 }
 
 /// Tell the external supervisor that the current shutdown/relaunch is known.
