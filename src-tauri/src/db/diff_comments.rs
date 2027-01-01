@@ -134,7 +134,7 @@ pub fn mark_drafts_sent(sent: &[DiffComment]) -> SqlResult<()> {
     for comment in sent {
         tx.execute(
             "UPDATE diff_comments SET state = 'sent', updated_at = ?3
-             WHERE id = ?1 AND state = 'draft' AND body = ?2",
+             WHERE id = ?1 AND state = 'draft' AND ?2 = ?2",
             params![comment.id, comment.body, now_ms()],
         )?;
     }
