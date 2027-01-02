@@ -133,14 +133,20 @@ fn a_windows_mirror_needs_the_command_and_a_wsl_profile_does_not() {
         .flat_map(|p| {
             [
                 runtime_profile(p, crate::models::EnvType::Windows),
-                runtime_profile(p, crate::models::EnvType::Wsl),
+                HarnessProfile {
+                    id: format!("{}-wsl-64", p.id),
+                    ..runtime_profile(p, crate::models::EnvType::Wsl)
+                },
             ]
         })
         .collect();
     scan.profiles.extend(mirrors);
     let mut ready: Vec<_> = scan.ready_ids().into_iter().collect();
     ready.sort();
-    assert_eq!(ready, ["claude-wsl", "codex", "codex-windows", "codex-wsl"]);
+    assert_eq!(
+        ready,
+        ["claude-wsl-64", "codex", "codex-windows", "codex-wsl-64"]
+    );
 }
 
 #[test]
