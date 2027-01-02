@@ -19,7 +19,10 @@ interface DirectoryListingsOptions {
 
 const sameListing = (a: DirectoryListing | undefined, b: DirectoryListing): boolean =>
   a !== undefined && a.error === b.error && a.entries.length === b.entries.length
-  && a.entries.every((entry, index) => entry.path === b.entries[index].path && entry.is_dir === b.entries[index].is_dir);
+  && a.entries.every((entry, index) => {
+    const other = b.entries[index];
+    return entry.path === other.path && entry.name === other.name && entry.is_dir === other.is_dir;
+  });
 
 const withAnswers = (listings: Listings, answers: DirectoryListing[]): Listings => {
   const changed = answers.filter(answer => !sameListing(listings.get(answer.path), answer));
@@ -55,6 +58,12 @@ export function useDirectoryListings({ rootPath, watchPath, expandedPaths, showH
     [listings, rootPath, expandedPaths, showHidden],
   );
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const lastRequest = useRef(0);
   const requestOf = useRef(new Map<string, number>());
   const read = useCallback(async (paths: string[]) => {
@@ -67,6 +76,7 @@ export function useDirectoryListings({ rootPath, watchPath, expandedPaths, showH
       const error = formatError(e);
       answers = paths.map(path => ({ path, entries: [], error }));
     }
+    if (!mounted.current) return;
     const current = answers.filter(answer => requestOf.current.get(answer.path) === request);
     setListings(before => withAnswers(before, current));
   }, []);
@@ -85,7 +95,7 @@ export function useDirectoryListings({ rootPath, watchPath, expandedPaths, showH
     refreshAgain.current = true;
     if (refreshing.current) return;
     refreshing.current = true;
-    while (refreshAgain.current && opened.current.size > 0) {
+    while (mounted.current && refreshAgain.current && opened.current.size > 0) {
       refreshAgain.current = false;
       await read([...opened.current]);
     }

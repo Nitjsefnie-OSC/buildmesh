@@ -1046,8 +1046,13 @@ the rows `FileTree` draws.
 - **Expansion, selection and the tab stop go by path, not by position.** When
   the focused row is gone from the disk, the row that takes its place gets the
   focus.
-- **Only `.git` is never listed.** The **Hidden files** toggle filters names
-  with a dot in the renderer, and hidden folders are not read while it is off.
+- **Only `.git` is never listed.** The **Hide dotfiles** toggle filters names
+  with a dot in the renderer, and hidden folders are not read while it is on.
+  It is off by default and has no colour of its own then: only the exception is
+  marked.
+- **Another root is another tree.** `FileTree` is keyed by its root, so the
+  listings, open folders and tab stop of the last root are gone, and a read that
+  ends after the tree has left the screen starts no other.
 
 `tests/unit/file-tree-live.test.tsx` pins this.
 

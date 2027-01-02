@@ -26,10 +26,12 @@ const gitChanged = async () => {
   await settle();
 };
 
-const mount = (props: { showHidden?: boolean; selectedFile?: string } = {}) => render(
-  <FileTree rootPath="/repo" showGitStatus={false} selectedFile={props.selectedFile ?? null}
-    onFileSelect={() => {}} onUnchangedFileSelect={() => {}} showHidden={props.showHidden} />,
+interface Props { rootPath?: string; showHidden?: boolean; selectedFile?: string }
+const tree = (props: Props = {}) => (
+  <FileTree rootPath={props.rootPath ?? '/repo'} gitRootPath="/repo" showGitStatus={false} selectedFile={props.selectedFile ?? null}
+    onFileSelect={() => {}} onUnchangedFileSelect={() => {}} showHidden={props.showHidden} />
 );
+const mount = (props: Props = {}) => render(tree(props));
 
 function deferred() {
   let answer!: () => void;
@@ -217,13 +219,55 @@ describe('FileTree follows the disk', () => {
   });
 });
 
+describe('FileTree starts afresh', () => {
+  it('reads nothing more once it is gone', async () => {
+    const { unmount } = mount();
+    await row('src');
+    const { gate, answer } = deferred();
+    respond = async args => { await gate; return listTree(root, args); };
+    const before = requests().length;
+    await gitChanged();
+    await gitChanged();
+    unmount();
+    answer();
+    await settle();
+    expect(requests().length - before).toBe(1);
+  });
+
+  it('reads an opened folder again that becomes the root, with every folder closed', async () => {
+    const { rerender } = mount();
+    await open('src');
+    await open('lib');
+    (await row('deep.ts')).focus();
+    root.children[0].children.push(fileNode('/repo/src/new.ts'));
+    const before = requests().length;
+    rerender(tree({ rootPath: '/repo/src' }));
+    await settle();
+    expect(names()).toEqual(['lib', 'app.ts', 'new.ts']);
+    expect(requests().slice(before)).toEqual([['/repo/src']]);
+    expect(screen.getAllByRole('treeitem').map(item => item.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it('does not show what the last root answers late', async () => {
+    const { gate, answer } = deferred();
+    respond = async args => { await gate; return listTree(root, args); };
+    const { rerender } = mount();
+    respond = args => Promise.resolve(listTree(root, args));
+    rerender(tree({ rootPath: '/repo/src' }));
+    await row('app.ts');
+    answer();
+    await settle();
+    expect(names()).toEqual(['lib', 'app.ts']);
+  });
+});
+
 describe('FileTree hidden files', () => {
   it('leaves out names with a dot, and does not read a hidden folder', async () => {
     root.children.unshift(folderNode('/repo/.github', [fileNode('/repo/.github/ci.yml')]));
     const { rerender } = mount();
     await open('.github');
     await row('ci.yml');
-    rerender(<FileTree rootPath="/repo" showGitStatus={false} selectedFile={null} onFileSelect={() => {}} showHidden={false} />);
+    rerender(tree({ showHidden: false }));
     expect(names()).toEqual(['src', 'README.md']);
     const before = requests().length;
     await gitChanged();

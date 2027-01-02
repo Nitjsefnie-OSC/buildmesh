@@ -150,16 +150,16 @@ export function ProjectFilesTab() {
         {fileTreeExpanded && (
           <button
             type="button"
-            aria-pressed={showHidden}
+            aria-pressed={!showHidden}
             onClick={toggleHidden}
-            title={showHidden ? 'Hide names that start with a dot' : 'Show names that start with a dot'}
+            title="Leave out names that start with a dot"
             className={`mr-2 min-h-[24px] shrink-0 rounded-md border border-border-subtle px-2 text-micro transition-colors ${
               showHidden
-                ? 'bg-accent-cyan/10 text-text-primary'
-                : 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'
+                ? 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'
+                : 'bg-bg-card-hover text-text-primary'
             }`}
           >
-            Hidden files
+            Hide dotfiles
           </button>
         )}
         </div>

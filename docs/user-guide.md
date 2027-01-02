@@ -279,7 +279,7 @@ The File Tree reads a folder when you open it, at any depth, so a large
 `node_modules` or `target` costs nothing until you look inside. New, removed and
 renamed files appear by themselves while the active Agent Node works in the
 folder you are looking at; without one, close a folder and open it again to
-read it. Everything but `.git` is listed. **Hidden files**, beside the
+read it. Everything but `.git` is listed. **Hide dotfiles**, beside the
 **File Tree** heading, leaves out the names that start with a dot and
 remembers your choice. A folder that cannot be read says why in a row of its
 own; click that row to try again.

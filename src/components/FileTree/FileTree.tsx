@@ -88,7 +88,11 @@ type FileTreeProps = FileTreeSelectionProps & (
   | { showGitStatus: false; onChangedFileSelect?: ChangedFileSelect }
 );
 
-export function FileTree({
+export function FileTree(props: FileTreeProps) {
+  return <RootedFileTree key={props.rootPath} {...props} />;
+}
+
+function RootedFileTree({
   rootPath,
   gitRootPath = rootPath,
   showGitStatus,
@@ -365,9 +369,9 @@ function relativeToRoot(root: string, abs: string): string | null {
   return na.startsWith(prefix) ? na.slice(prefix.length) : null;
 }
 
-const rowClass = (isSelected = false) => `
-        flex min-h-[24px] min-w-0 items-center gap-1 px-2 py-0.5 rounded-md cursor-pointer
-        hover:bg-bg-card transition-colors outline-none
+const rowClass = ({ isSelected = false, isInert = false } = {}) => `
+        flex min-h-[24px] min-w-0 items-center gap-1 px-2 py-0.5 rounded-md outline-none
+        ${isInert ? '' : 'cursor-pointer hover:bg-bg-card transition-colors'}
         focus-visible:ring-2 focus-visible:ring-accent-blue/60
         ${isSelected ? 'bg-bg-overlay' : ''}
       `;
@@ -383,7 +387,7 @@ function PendingRow({ row, isActive, onActivate }: {
       role="treeitem"
       aria-level={row.depth + 1}
       tabIndex={isActive ? 0 : -1}
-      className={rowClass()}
+      className={rowClass({ isInert: row.kind === 'loading' })}
       style={rowIndent(row.depth)}
       onClick={() => onActivate(row)}
     >
@@ -424,7 +428,7 @@ function TreeRow({
       // Only folder rows carry aria-expanded — it's invalid on leaf treeitems.
       aria-expanded={node.is_dir ? expanded : undefined}
       tabIndex={isActive ? 0 : -1}
-      className={rowClass(isSelected)}
+      className={rowClass({ isSelected })}
       style={rowIndent(row.depth)}
       onClick={() => onActivate(row)}
     >

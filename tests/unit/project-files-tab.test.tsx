@@ -135,17 +135,18 @@ describe('ProjectFilesTab (#376)', () => {
     const names = () => screen.getAllByRole('treeitem').map(row => row.textContent);
     const first = render(<ProjectFilesTab />);
     await screen.findByRole('treeitem', { name: '.gitignore' });
-    const toggle = screen.getByRole('button', { name: 'Hidden files' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(toggle);
+    const toggle = screen.getByRole('button', { name: 'Hide dotfiles' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).not.toContain('cyan');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(names()).toEqual(['app.ts']);
 
     first.unmount();
     render(<ProjectFilesTab />);
     await screen.findByRole('treeitem', { name: 'app.ts' });
     expect(names()).toEqual(['app.ts']);
-    fireEvent.click(screen.getByRole('button', { name: 'Hidden files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide dotfiles' }));
     expect(names()).toEqual(['.gitignore', 'app.ts']);
   });
 
