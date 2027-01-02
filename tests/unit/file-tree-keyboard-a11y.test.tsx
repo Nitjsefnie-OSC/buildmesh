@@ -27,13 +27,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { FileTree } from '../../src/components/FileTree/FileTree';
-import type { FileNode } from '../../src/lib/tauri';
 import { changedFileList } from './helpers/changedFileList';
+import { listTree, type TreeNode } from './helpers/directoryListings';
 
 // Tree shape — three top-level rows, two folders with children, one file.
 // `git_status` returns `[]` so every file is "unchanged" — Enter must fire
 // `onUnchangedFileSelect` (not `onChangedFileSelect`).
-const TREE: FileNode = {
+const TREE: TreeNode = {
   name: 'repo',
   path: '/repo',
   is_dir: true,
@@ -60,8 +60,8 @@ const TREE: FileNode = {
 };
 
 function mockBackend() {
-  vi.mocked(invoke).mockImplementation((cmd: string) => {
-    if (cmd === 'list_directory') return Promise.resolve(TREE);
+  vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+    if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
     if (cmd === 'get_git_status') return Promise.resolve(changedFileList([]));
     if (cmd === 'diff_file_against_head') return Promise.resolve({ files: [] });
     return Promise.resolve({});
@@ -215,6 +215,7 @@ describe('FileTree keyboard a11y — WAI-ARIA tree contract', () => {
     expect(attr(items[0], 'aria-expanded')).toBe('false');
     items[0].focus();
     fireEvent.keyDown(items[0], { key: 'ArrowRight' });
+    await screen.findByText('app.ts');
     const after = treeItems();
     expect(attr(after[0], 'aria-expanded')).toBe('true');
     // 3 → 5: src + its 2 children + docs + LICENSE
@@ -234,6 +235,7 @@ describe('FileTree keyboard a11y — WAI-ARIA tree contract', () => {
     const items = await screen.findAllByRole('treeitem');
     items[0].focus();
     fireEvent.keyDown(items[0], { key: 'ArrowRight' }); // expand src
+    await screen.findByText('app.ts');
     const expanded = treeItems();
     expect(attr(expanded[0], 'aria-expanded')).toBe('true');
     expanded[0].focus();
@@ -255,6 +257,7 @@ describe('FileTree keyboard a11y — WAI-ARIA tree contract', () => {
     const items = await screen.findAllByRole('treeitem');
     items[0].focus();
     fireEvent.keyDown(items[0], { key: 'ArrowRight' }); // expand
+    await screen.findByText('app.ts');
     expect(attr(treeItems()[0], 'aria-expanded')).toBe('true');
     fireEvent.keyDown(treeItems()[0], { key: 'ArrowLeft' }); // collapse
     const collapsed = treeItems();
@@ -275,6 +278,7 @@ describe('FileTree keyboard a11y — WAI-ARIA tree contract', () => {
     const items = await screen.findAllByRole('treeitem');
     items[0].focus();
     fireEvent.keyDown(items[0], { key: 'ArrowRight' }); // expand src
+    await screen.findByText('app.ts');
     const expanded = treeItems();
     expanded[1].focus(); // focus on app.ts (child)
     expect(expanded[1].hasAttribute('aria-expanded')).toBe(false);
@@ -370,6 +374,7 @@ describe('FileTree keyboard a11y — WAI-ARIA tree contract', () => {
     const items = await screen.findAllByRole('treeitem');
     items[0].focus();
     fireEvent.keyDown(items[0], { key: 'ArrowRight' }); // expand src
+    await screen.findByText('app.ts');
     // Walk deep into the tree, then collapse the ancestor — the roving
     // tabindex must NOT get stuck on an index past visible.length.
     let after = treeItems();

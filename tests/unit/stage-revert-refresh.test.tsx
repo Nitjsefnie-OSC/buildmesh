@@ -14,6 +14,7 @@ import type { DiffContext } from '../../src/stores/uiStore';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { Mesh } from '../../src/types/generated/Mesh';
 import { changedFileList } from './helpers/changedFileList';
+import { fileNode, folderNode, listTree } from './helpers/directoryListings';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 
 const ROOT = '/repo';
@@ -84,7 +85,7 @@ describe('Stage and Revert reload every view of the file without a watcher event
     });
     seedAgentNodes([NODE], NODE.id);
     vi.mocked(invoke).mockReset();
-    vi.mocked(invoke).mockImplementation(async (command: string) => {
+    vi.mocked(invoke).mockImplementation(async (command: string, args) => {
       const files = status === null ? [] : [{ path: 'new.md', status, additions: 1, deletions: 0 }];
       switch (command) {
         case 'get_git_status':
@@ -99,10 +100,8 @@ describe('Stage and Revert reload every view of the file without a watcher event
               mesh_id: id, health: { is_dirty: status !== null }, error: null,
             })),
           };
-        case 'list_directory':
-          return { name: 'repo', path: ROOT, is_dir: true, children: [
-            { name: 'new.md', path: `${ROOT}/new.md`, is_dir: false, children: [] },
-          ] };
+        case 'list_directories':
+          return listTree(folderNode(ROOT, [fileNode(`${ROOT}/new.md`)]), args);
         case 'diff_file_against_head':
           return { files: files.map((file) => ({
             ...file, hunks: [], old_path: null, binary: false, large: false, old_bytes: 0, new_bytes: 0,

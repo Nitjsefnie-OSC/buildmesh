@@ -1,4 +1,5 @@
 import { _invoke } from './_invoke';
+import type { DirectoryListing } from '../../types/generated/DirectoryListing';
 import type { FileNode } from '../../types/generated/FileNode';
 import type { ChatImage } from '../../types/generated/ChatImage';
 import type { ChatFilePreview } from '../../types/generated/ChatFilePreview';
@@ -23,10 +24,10 @@ export const unwatchAgentNode = (nodeId: number) =>
   _invoke('unwatch_agent_node', { nodeId });
 
 // File tree
-export type { FileNode };
+export type { DirectoryListing, FileNode };
 
-export const listDirectory = (path: string, maxDepth?: number) =>
-  _invoke<FileNode>('list_directory', { path, maxDepth });
+export const listDirectories = (paths: string[]) =>
+  _invoke<DirectoryListing[]>('list_directories', { paths });
 
 export const openInEditor = (path: string) =>
   _invoke('open_in_editor', { path });

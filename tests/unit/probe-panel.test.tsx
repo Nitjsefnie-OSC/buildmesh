@@ -6,9 +6,10 @@ import { ProbePanel } from '../../src/components/Probe/ProbePanel';
 import { useUIStore } from '../../src/stores/uiStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
-import type { DiffResult, FileNode, GitStatus } from '../../src/lib/tauri';
+import type { DiffResult, GitStatus } from '../../src/lib/tauri';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 import { changedFileList } from './helpers/changedFileList';
+import { listTree, type TreeNode } from './helpers/directoryListings';
 import type { Mesh } from '../../src/types/generated/Mesh';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 /**
@@ -58,7 +59,7 @@ const FILES: GitStatus[] = [
   { path: 'src/app.ts', status: 'modified', additions: 2, deletions: 1 },
 ];
 
-const TREE: FileNode = {
+const TREE: TreeNode = {
   name: 'repo',
   path: '/repo',
   is_dir: true,
@@ -170,10 +171,10 @@ describe('ProbePanel', () => {
       activeDiffFile: null,
       viewMode: 'mesh',
     });
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
       if (cmd === 'get_provider_meters' || cmd === 'get_provider_accounts') return Promise.resolve([]);
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(FILES));
-      if (cmd === 'list_directory') return Promise.resolve(TREE);
+      if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
       if (cmd === 'diff_file_against_head') return Promise.resolve(DIFF);
       if (cmd === 'diff_node_against_base') return Promise.resolve(DIFF);
       if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(FILES));
@@ -353,7 +354,7 @@ describe('ProbePanel', () => {
   });
 
   it('renders the Mesh Properties form when the properties tab is open', async () => {
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
       if (cmd === 'get_mesh_properties') {
         return Promise.resolve({
           name: 'demo', build_command: null, run_command: null, model: null, effort: null,
@@ -371,7 +372,7 @@ describe('ProbePanel', () => {
       if (cmd === 'check_gh_auth') return Promise.resolve(false);
       if (cmd === 'get_default_branch') return Promise.resolve('main');
       if (cmd === 'list_providers') return Promise.resolve([]);
-      if (cmd === 'list_directory') return Promise.resolve(TREE);
+      if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(FILES));
       if (cmd === 'node_changed_files') return Promise.resolve(changedFileList(FILES));
       return Promise.resolve({});

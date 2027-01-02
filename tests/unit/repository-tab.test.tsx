@@ -255,7 +255,7 @@ function mockBackend(
         return Promise.resolve('main');
       case 'get_git_status':
         return Promise.resolve({ files: [], total: 0, summary: { total: 0, added: 0, modified: 0, deleted: 0 } });
-      case 'list_directory':
+      case 'list_directories':
         return Promise.resolve([]);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));

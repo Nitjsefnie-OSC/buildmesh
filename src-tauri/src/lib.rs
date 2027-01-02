@@ -608,7 +608,7 @@ pub fn run() {
             commands::diff::get_mesh_overlap_report,
             commands::diff::get_mesh_overlap_pair_conflict,
             // File tree
-            commands::file_tree::list_directory,
+            commands::file_tree::list_directories,
             commands::file_tree::open_in_editor,
             commands::file_tree::open_in_file_manager,
             commands::file_tree::get_user_config_dir,

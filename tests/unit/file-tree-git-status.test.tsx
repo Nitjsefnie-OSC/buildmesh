@@ -3,14 +3,12 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { FileTree } from '../../src/components/FileTree/FileTree';
-import type { FileNode, GitStatus } from '../../src/lib/tauri';
+import type { GitStatus } from '../../src/lib/tauri';
 
 import { changedFileList } from './helpers/changedFileList';
+import { listTree, type TreeNode } from './helpers/directoryListings';
 
-// list_directory returns ABSOLUTE node paths; get_git_status returns paths
-// RELATIVE to the repo root. The tree must reconcile the two so changed files
-// are badged and their diffs load.
-const TREE: FileNode = {
+const TREE: TreeNode = {
   name: 'repo',
   path: '/repo',
   is_dir: true,
@@ -32,8 +30,8 @@ const STATUS: GitStatus[] = [
 ];
 
 function mockBackend() {
-  vi.mocked(invoke).mockImplementation((cmd: string) => {
-    if (cmd === 'list_directory') return Promise.resolve(TREE);
+  vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+    if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
     if (cmd === 'get_git_status') return Promise.resolve(changedFileList(STATUS));
     return Promise.resolve({});
   });
@@ -43,14 +41,14 @@ const noop = () => {};
 
 describe('FileTree git status reconciliation', () => {
   it.each([false, true])('browses a scoped folder and keeps repository actions and watcher identity (owned=%s)', async owned => {
-    const tree: FileNode = { name: 'parents', path: '/scoped/family/parents', is_dir: true, children: [
+    const tree: TreeNode = { name: 'parents', path: '/scoped/family/parents', is_dir: true, children: [
       { name: 'AGENTS.md', path: '/scoped/family/parents/AGENTS.md', is_dir: false, children: [] },
     ] };
     const queryPath = owned ? '/scoped' : tree.path;
     const changed = { path: 'family/parents/AGENTS.md', project_path: owned ? 'family/parents/AGENTS.md' : 'AGENTS.md', status: 'modified', additions: 1, deletions: 0 };
     let statuses: GitStatus[] = [changed];
-    vi.mocked(invoke).mockImplementation(cmd => {
-      if (cmd === 'list_directory') return Promise.resolve(tree);
+    vi.mocked(invoke).mockImplementation((cmd, args) => {
+      if (cmd === 'list_directories') return Promise.resolve(listTree(tree, args));
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(statuses));
       return Promise.resolve(null);
     });
@@ -65,7 +63,7 @@ describe('FileTree git status reconciliation', () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
     await act(async () => { await emit('git-changed', { path: queryPath }); });
     await waitFor(() => expect(row.textContent).toContain('A'));
-    expect(invoke).toHaveBeenCalledWith('list_directory', { path: tree.path, maxDepth: 4 });
+    expect(invoke).toHaveBeenCalledWith('list_directories', { paths: [tree.path] });
   });
   beforeEach(() => {
     vi.mocked(invoke).mockReset();
@@ -100,10 +98,10 @@ describe('FileTree git status reconciliation', () => {
     [{ status: 'untracked', binary: true }, '?', 'Untracked, binary'],
     [{ status: 'added', symlink: true }, 'A', 'Added, symlink'],
   ])('names a file marked %o in the tooltip of its letter', async (file, letter, title) => {
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, path: `/repo-${title}`, children: [
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+      if (cmd === 'list_directories') return Promise.resolve(listTree({ ...TREE, path: `/repo-${title}`, children: [
         { name: 'logo', path: `/repo-${title}/logo`, is_dir: false, children: [] },
-      ] });
+      ] }, args));
       if (cmd === 'get_git_status') {
         return Promise.resolve(changedFileList([{ path: 'logo', additions: 0, deletions: 0, ...file }]));
       }
@@ -168,8 +166,8 @@ describe('FileTree git status reconciliation', () => {
       { path: 'src/app.ts', status: 'modified', additions: 3, deletions: 1 },
       { path: 'README.md', status: 'modified', additions: 1, deletions: 0 },
     ];
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'list_directory') return Promise.resolve(TREE);
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+      if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(UPDATED_STATUS));
       return Promise.resolve({});
     });

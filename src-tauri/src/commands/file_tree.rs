@@ -4,7 +4,7 @@ use crate::env;
 use crate::process_util::command_no_window;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::command;
@@ -12,23 +12,24 @@ use ts_rs::TS;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "FileNode.ts")]
-/// Generated to src/types/generated/FileNode.ts (issue #404). The recursive
-/// `children: Vec<FileNode>` is handled by ts-rs.
 pub struct FileNode {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
-    pub children: Vec<FileNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "DirectoryListing.ts")]
+pub struct DirectoryListing {
+    pub path: String,
+    pub entries: Vec<FileNode>,
+    pub error: Option<String>,
 }
 
 struct ListedEntry {
     path: PathBuf,
     name: OsString,
     is_dir: bool,
-}
-
-fn entry_name_is_hidden(name: &OsStr) -> bool {
-    name.to_string_lossy().starts_with('.')
 }
 
 /// Follows symlinks, matching `Path::is_dir`. `DirEntry::file_type` does not,
@@ -39,101 +40,61 @@ fn entry_is_directory(path: &Path) -> bool {
     path.is_dir()
 }
 
-/// `read_dir` item errors are dropped. A failure to open the directory
-/// yields no children. A metadata failure is `is_dir == false`.
-fn list_sorted_children<F>(path: &Path, classify: &F) -> Vec<ListedEntry>
+fn list_sorted_children<F>(path: &Path, classify: &F) -> std::io::Result<Vec<ListedEntry>>
 where
     F: Fn(&Path) -> bool,
 {
     let mut listed = Vec::new();
-    if let Ok(entries) = fs::read_dir(path) {
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name();
-            if entry_name_is_hidden(&name) {
-                continue;
-            }
-            let child = entry.path();
-            // Classify once, before sorting, and keep the bit for the node.
-            // The comparator reads only that bit and the name.
-            let is_dir = match entry.file_type() {
-                Ok(file_type) if !file_type.is_symlink() => file_type.is_dir(),
-                _ => classify(&child),
-            };
-            listed.push(ListedEntry {
-                path: child,
-                name,
-                is_dir,
-            });
+    for entry in fs::read_dir(path)?.filter_map(Result::ok) {
+        let name = entry.file_name();
+        if name == ".git" {
+            continue;
         }
+        let child = entry.path();
+        // Classify once, before sorting, and keep the bit for the node.
+        // The comparator reads only that bit and the name.
+        let is_dir = match entry.file_type() {
+            Ok(file_type) if !file_type.is_symlink() => file_type.is_dir(),
+            _ => classify(&child),
+        };
+        listed.push(ListedEntry {
+            path: child,
+            name,
+            is_dir,
+        });
     }
     listed.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
         _ => a.name.cmp(&b.name),
     });
-    listed
+    Ok(listed)
 }
 
-fn read_dir_recursive<F>(
-    path: &Path,
-    is_dir: bool,
-    base_path: &str,
-    host_base: &str,
-    depth: usize,
-    max_depth: usize,
-    classify: &F,
-) -> FileNode
-where
-    F: Fn(&Path) -> bool,
-{
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.to_string_lossy().to_string());
-
-    let mut children = Vec::new();
-
+fn file_node(entry: ListedEntry, base_path: &str, host_base: &str) -> FileNode {
     // Calculate the internal path for the frontend
     // We replace the host-specific prefix with the original guest path
-    let host_path_str = path.to_string_lossy().to_string();
-    let internal_path = if let Some(stripped) = host_path_str.strip_prefix(host_base) {
-        format!("{}{}", base_path, stripped.replace('\\', "/"))
-    } else {
-        host_path_str.replace('\\', "/")
+    let host_path = entry.path.to_string_lossy();
+    let path = match host_path.strip_prefix(host_base) {
+        Some(stripped) => format!(
+            "{}{}",
+            base_path,
+            stripped.replace(std::path::MAIN_SEPARATOR, "/")
+        ),
+        None => host_path.replace(std::path::MAIN_SEPARATOR, "/"),
     };
-
-    if is_dir && depth < max_depth {
-        for entry in list_sorted_children(path, classify) {
-            children.push(read_dir_recursive(
-                &entry.path,
-                entry.is_dir,
-                base_path,
-                host_base,
-                depth + 1,
-                max_depth,
-                classify,
-            ));
-        }
-    }
-
     FileNode {
-        name,
-        path: internal_path,
-        is_dir,
-        children,
+        name: entry.name.to_string_lossy().into_owned(),
+        path,
+        is_dir: entry.is_dir,
     }
 }
 
-fn read_listed_directory<F>(
-    path: &str,
-    max_depth: Option<usize>,
-    classify: &F,
-) -> Result<FileNode, String>
+fn read_entries<F>(path: &str, host_path: &str, classify: &F) -> Result<Vec<FileNode>, String>
 where
     F: Fn(&Path) -> bool,
 {
-    let host_path = env::to_host_path(path);
-    let path_obj = Path::new(&host_path);
+    let path_obj = Path::new(host_path);
 
     if !path_obj.exists() {
         return Err(format!(
@@ -145,26 +106,36 @@ where
         return Err(format!("Path is not a directory: {}", host_path));
     }
 
-    let depth = max_depth.unwrap_or(3);
-    // The checks above already classified the root. Pass that bit through so
-    // the walk does not stat the root again.
-    Ok(read_dir_recursive(
-        path_obj, true, path, &host_path, 0, depth, classify,
-    ))
+    let children = list_sorted_children(path_obj, classify)
+        .map_err(|e| format!("Cannot read {}: {}", host_path, e))?;
+    Ok(children
+        .into_iter()
+        .map(|entry| file_node(entry, path, host_path))
+        .collect())
 }
 
-fn list_directory_blocking(path: String, max_depth: Option<usize>) -> Result<FileNode, String> {
-    read_listed_directory(&path, max_depth, &entry_is_directory)
+fn list_directories_blocking(paths: Vec<String>) -> Vec<DirectoryListing> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let host_path = env::to_host_path(&path);
+            let (entries, error) = match read_entries(&path, &host_path, &entry_is_directory) {
+                Ok(entries) => (entries, None),
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            DirectoryListing {
+                path,
+                entries,
+                error,
+            }
+        })
+        .collect()
 }
 
-/// List a directory as a tree structure
-// Offloaded via `run_blocking` (issue #762 convention): `#[command(async)]`
-// ran the recursive walk on a *bounded tokio* worker, parking it for the
-// whole traversal — slow on big trees and pathological on WSL UNC paths.
 #[command]
-pub async fn list_directory(path: String, max_depth: Option<usize>) -> Result<FileNode, String> {
-    crate::commands::run_blocking("list_directory", move || {
-        list_directory_blocking(path, max_depth)
+pub async fn list_directories(paths: Vec<String>) -> Result<Vec<DirectoryListing>, String> {
+    crate::commands::run_blocking("list_directories", move || {
+        Ok(list_directories_blocking(paths))
     })
     .await
 }

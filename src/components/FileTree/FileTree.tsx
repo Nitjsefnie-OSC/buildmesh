@@ -1,21 +1,17 @@
-import { formatError } from '../../lib/errorUtils';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import {
-  listDirectory,
-  type FileNode,
-  type GitStatus,
-} from '../../lib/tauri';
+import type { FileNode, GitStatus } from '../../lib/tauri';
 import { useChangedFiles } from '../../hooks/useChangedFiles';
-import { useAsyncEffect } from '../../hooks/useAsyncEffect';
 import { fileDiffStatusMeta as statusMeta, fileKindWord } from '../../lib/status';
 import { LoadingState } from '../shared/Spinner';
+import { useDirectoryListings, type VisibleRow } from './useDirectoryListings';
 
 /** Lucide-style glyphs for the tree rows. */
 function ChevronRightIcon({ className }: { className?: string }) {
@@ -84,18 +80,13 @@ interface FileTreeSelectionProps {
   onFileSelect: (path: string | null) => void;
   /** A containing panel can keep recovery outside its body scroller. */
   onReadError?: (error: string | null, retry: () => void) => void;
+  showHidden?: boolean;
 }
 
 type FileTreeProps = FileTreeSelectionProps & (
   | { showGitStatus: true; onChangedFileSelect: ChangedFileSelect }
   | { showGitStatus: false; onChangedFileSelect?: ChangedFileSelect }
 );
-
-/** A flat row entry — one per currently-visible node, in DOM/visual order. */
-interface VisibleRow {
-  node: FileNode;
-  depth: number;
-}
 
 export function FileTree({
   rootPath,
@@ -106,57 +97,33 @@ export function FileTree({
   selectedFile,
   onFileSelect,
   onReadError,
+  showHidden = true,
 }: FileTreeProps) {
-  const [treeState, setTreeState] = useState<FileNode | null>(null);
-  const [loadingState, setLoadingState] = useState(true);
-  const [errorState, setErrorState] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const retryRead = useCallback(() => setReloadKey(value => value + 1), []);
-  useEffect(() => { onReadError?.(errorState, retryRead); }, [errorState, retryRead, onReadError]);
-  useEffect(() => () => { onReadError?.(null, retryRead); }, [onReadError, retryRead]);
   // Lifted from per-TreeNode state (issue #728) so the keyboard handler
   // can compute a stable visible-order index space without walking the DOM.
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
-  // Roving tabindex — exactly one row is `tabIndex={0}` at a time.
-  const [activeIndex, setActiveIndex] = useState(0);
+  const { root, rows: visible, retry } = useDirectoryListings({
+    rootPath, watchPath: gitRootPath, expandedPaths, showHidden,
+  });
+  const errorState = root?.error ?? null;
+  const retryRead = useCallback(() => retry(rootPath), [retry, rootPath]);
+  useEffect(() => { onReadError?.(errorState, retryRead); }, [errorState, retryRead, onReadError]);
+  useEffect(() => () => { onReadError?.(null, retryRead); }, [onReadError, retryRead]);
+  const [active, setActive] = useState<{ key: string; index: number } | null>(null);
+  const lastRow = Math.max(visible.length - 1, 0);
+  const keptIndex = active ? visible.findIndex(row => row.key === active.key) : 0;
+  const activeIndex = keptIndex >= 0 ? keptIndex : Math.min(active?.index ?? 0, lastRow);
 
-  useAsyncEffect((signal) => {
-    if (!rootPath) return;
-    setLoadingState(true);
-    setErrorState(null);
-    setTreeState(null);
-
-    listDirectory(rootPath, 4)
-      .then((treeData) => {
-        if (signal.aborted) return;
-        setTreeState(treeData);
-        setLoadingState(false);
-      })
-      .catch((e) => {
-        if (signal.aborted) return;
-        setErrorState(formatError(e));
-        setLoadingState(false);
-      });
-  }, [rootPath, reloadKey]);
-
-  // Git status badges come from the shared cache (dedupes with
-  // ChangedFilesSection + useMeshGitStatus, and refreshes on GIT_CHANGED — the
-  // old combined fetch did neither). Gate the loading view on both so a file's
-  // changed/unchanged state is settled before the user can click it.
-  //
   // Issue #2328: `files` is `null` until a status fetch succeeds, so an
   // unavailable or never-observed status resolves to "no badges" here. That is
   // deliberate — the tree annotates rows, it never asserts a repo is clean, so
   // withholding a badge cannot make a false claim. Surfaces that DO make such a
   // claim (ChangedFilesSection, the node header) render the unavailable state
   // explicitly instead.
-  const { files: changedFiles, loading: gitLoading, total: changedTotal, truncated: statusTruncated } = useChangedFiles(
+  const { files: changedFiles, total: changedTotal, truncated: statusTruncated } = useChangedFiles(
     showGitStatus ? gitRootPath || null : null,
   );
 
-  // list_directory returns absolute node paths; get_git_status returns paths
-  // relative to the repo root. Key the map by the relative path and reconcile
-  // each node by stripping rootPath, so changed files are badged correctly.
   // Declared before `handleKeyDown` so the keyboard handler's closure can
   // read it on every render without tripping the TDZ (issue #728). Wrapped
   // in `useMemo` keyed on `changedFiles` so the downstream `useCallback`
@@ -186,39 +153,6 @@ export function FileTree({
     [onChangedFileSelect, onUnchangedFileSelect, onFileSelect]
   );
 
-  // Flatten the tree to the rows the user can see right now. The keyboard
-  // handler reads this list to index ArrowDown/Up/Home/End and to compute
-  // parent/child hops for ArrowLeft/Right — keeping it a memoised array
-  // (not a DOM walk) means nav math is O(visible.length).
-  const visible = useMemo<VisibleRow[]>(() => {
-    if (!treeState) return [];
-    const result: VisibleRow[] = [];
-    const walk = (node: FileNode, depth: number) => {
-      result.push({ node, depth });
-      if (node.is_dir && expandedPaths.has(node.path)) {
-        for (const child of node.children) {
-          walk(child, depth + 1);
-        }
-      }
-    };
-    for (const child of treeState.children) {
-      walk(child, 0);
-    }
-    return result;
-  }, [treeState, expandedPaths]);
-
-  // Clamp the roving tabindex when the visible list shrinks beneath it
-  // (e.g. a parent folder was collapsed, hiding the focused descendant).
-  useEffect(() => {
-    if (visible.length === 0) {
-      if (activeIndex !== 0) setActiveIndex(0);
-      return;
-    }
-    if (activeIndex >= visible.length) {
-      setActiveIndex(visible.length - 1);
-    }
-  }, [visible.length, activeIndex]);
-
   const toggleExpanded = useCallback((path: string) => {
     setExpandedPaths((prev) => {
       const next = new Set(prev);
@@ -228,7 +162,27 @@ export function FileTree({
     });
   }, []);
 
+  const activateRow = useCallback((row: VisibleRow) => {
+    if (row.kind === 'error') retry(row.parent);
+    else if (row.kind === 'entry' && row.node.is_dir) toggleExpanded(row.node.path);
+    else if (row.kind === 'entry') {
+      const relPath = relativeToRoot(gitRootPath, row.node.path);
+      const status = relPath != null ? gitStatusMap.get(relPath) : undefined;
+      handleFileClick(row.node.path, status?.path ?? relPath ?? row.node.path, status !== undefined);
+    }
+  }, [retry, toggleExpanded, gitRootPath, gitStatusMap, handleFileClick]);
+
   const treeRef = useRef<HTMLDivElement>(null);
+  const hasFocus = useRef(false);
+  useLayoutEffect(() => {
+    const row = visible[activeIndex];
+    setActive(before => before && row && (before.key !== row.key || before.index !== activeIndex)
+      ? { key: row.key, index: activeIndex }
+      : before);
+    const tree = treeRef.current;
+    if (!hasFocus.current || !tree || tree.contains(document.activeElement)) return;
+    tree.querySelectorAll<HTMLElement>('[role="treeitem"]')[activeIndex]?.focus();
+  }, [visible, activeIndex]);
 
   // Sync the roving tabindex to whichever row currently holds focus.
   // Without this, focusing a non-active row via mouse click or tab leaves
@@ -238,12 +192,13 @@ export function FileTree({
   const handleFocus = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target.getAttribute('role') !== 'treeitem') return;
+    hasFocus.current = true;
     const root = treeRef.current;
     if (!root) return;
     const items = root.querySelectorAll<HTMLElement>('[role="treeitem"]');
     const idx = Array.from(items).indexOf(target);
-    if (idx >= 0) setActiveIndex(idx);
-  }, []);
+    if (visible[idx]) setActive({ key: visible[idx].key, index: idx });
+  }, [visible]);
 
   // WAI-ARIA tree keyboard contract (issue #728). Delegated on the tree
   // container so a single handler covers every row, regardless of how
@@ -285,7 +240,7 @@ export function FileTree({
           nextIndex = visible.length - 1;
           break;
         case 'ArrowRight':
-          if (current.node.is_dir) {
+          if (current.kind === 'entry' && current.node.is_dir) {
             if (!expandedPaths.has(current.node.path)) {
               action = 'expand';
             } else {
@@ -298,7 +253,7 @@ export function FileTree({
           }
           break;
         case 'ArrowLeft':
-          if (current.node.is_dir && expandedPaths.has(current.node.path)) {
+          if (current.kind === 'entry' && current.node.is_dir && expandedPaths.has(current.node.path)) {
             action = 'collapse';
           } else {
             // Leaf or already-collapsed folder — ArrowLeft ascends to the
@@ -321,36 +276,16 @@ export function FileTree({
       }
 
       e.preventDefault();
-      if (action === 'expand' || action === 'collapse') {
-        toggleExpanded(current.node.path);
-      } else if (action === 'activate') {
-        if (current.node.is_dir) {
-          toggleExpanded(current.node.path);
-        } else {
-          const relPath = relativeToRoot(gitRootPath, current.node.path);
-          const status = relPath != null ? gitStatusMap.get(relPath) : undefined;
-          const isChanged = status !== undefined;
-          handleFileClick(current.node.path, status?.path ?? relPath ?? current.node.path, isChanged);
-        }
-      }
+      if (action !== null) activateRow(current);
       if (nextIndex !== null && nextIndex !== currentIndex) {
-        setActiveIndex(nextIndex);
+        setActive({ key: visible[nextIndex].key, index: nextIndex });
         items[nextIndex]?.focus();
       }
     },
-    [visible, activeIndex, expandedPaths, toggleExpanded, gitRootPath, gitStatusMap, handleFileClick]
+    [visible, activeIndex, expandedPaths, activateRow]
   );
 
-  // Block on the initial file-listing fetch, and on the initial git-status
-  // fetch only while the tree hasn't rendered yet (so a file's changed/
-  // unchanged state is settled before it's first clickable). Once
-  // `treeState` exists, a background GIT_CHANGED refresh must NOT blank
-  // the tree — re-mounting the whole list would reset the lifted
-  // `expandedPaths` set and snap shut every folder the user had opened
-  // (issue #804). `changedFiles` keeps its last value during the refresh
-  // (see `pathInvalidatedCache.ts`), so badges just update in place once
-  // the new status resolves.
-  if (loadingState || (gitLoading && !treeState)) {
+  if (rootPath && !root) {
     return (
       <div className="flex items-center justify-center h-20">
         <LoadingState label="Loading files…" />
@@ -368,7 +303,7 @@ export function FileTree({
     );
   }
 
-  if (!treeState) {
+  if (visible.length === 0) {
     return (
       <div className="flex items-center justify-center h-20 text-text-muted text-micro">
         No files found
@@ -389,29 +324,25 @@ export function FileTree({
       aria-label={rootPath ? `Files in ${rootPath}` : 'Files'}
       onKeyDown={handleKeyDown}
       onFocus={handleFocus}
+      onBlur={() => { hasFocus.current = false; }}
       className="text-micro font-mono"
     >
       {visible.map((row, index) => {
-        const expanded = expandedPaths.has(row.node.path);
-        const relPath = relativeToRoot(gitRootPath, row.node.path);
-        const status = relPath != null ? gitStatusMap.get(relPath) : undefined;
-        const isChanged = status !== undefined;
-        const isSelected = selectedFile === row.node.path;
         const isActive = index === activeIndex;
+        if (row.kind !== 'entry') {
+          return <PendingRow key={row.key} row={row} isActive={isActive} onActivate={activateRow} />;
+        }
+        const relPath = relativeToRoot(gitRootPath, row.node.path);
         return (
           <TreeRow
-            key={row.node.path}
-            node={row.node}
-            depth={row.depth}
-            expanded={expanded}
+            key={row.key}
+            row={row}
+            expanded={expandedPaths.has(row.node.path)}
             isActive={isActive}
-            isChanged={isChanged}
-            isSelected={isSelected}
+            isSelected={selectedFile === row.node.path}
             showGitStatus={showGitStatus}
-            status={status}
-            onToggleExpanded={toggleExpanded}
-            onFileClick={handleFileClick}
-            relPath={status?.path ?? relPath}
+            status={relPath != null ? gitStatusMap.get(relPath) : undefined}
+            onActivate={activateRow}
           />
         );
       })}
@@ -434,56 +365,68 @@ function relativeToRoot(root: string, abs: string): string | null {
   return na.startsWith(prefix) ? na.slice(prefix.length) : null;
 }
 
+const rowClass = (isSelected = false) => `
+        flex min-h-[24px] min-w-0 items-center gap-1 px-2 py-0.5 rounded-md cursor-pointer
+        hover:bg-bg-card transition-colors outline-none
+        focus-visible:ring-2 focus-visible:ring-accent-blue/60
+        ${isSelected ? 'bg-bg-overlay' : ''}
+      `;
+const rowIndent = (depth: number) => ({ paddingLeft: `${depth * 16 + 8}px` });
+
+function PendingRow({ row, isActive, onActivate }: {
+  row: Exclude<VisibleRow, { kind: 'entry' }>;
+  isActive: boolean;
+  onActivate: (row: VisibleRow) => void;
+}) {
+  return (
+    <div
+      role="treeitem"
+      aria-level={row.depth + 1}
+      tabIndex={isActive ? 0 : -1}
+      className={rowClass()}
+      style={rowIndent(row.depth)}
+      onClick={() => onActivate(row)}
+    >
+      <span className="w-3 h-3" />
+      {row.kind === 'loading'
+        ? <span className="text-text-muted">Loading…</span>
+        : <span title={row.error} className="flex-1 min-w-0 truncate text-status-error">Retry: {row.error}</span>}
+    </div>
+  );
+}
+
 interface TreeRowProps {
-  node: FileNode;
-  depth: number;
+  row: Extract<VisibleRow, { kind: 'entry' }>;
   expanded: boolean;
   isActive: boolean;
-  isChanged: boolean;
   isSelected: boolean;
   showGitStatus: boolean;
   status: GitStatus | undefined;
-  onToggleExpanded: (path: string) => void;
-  onFileClick: (path: string, relPath: string, isChanged: boolean) => void;
-  relPath: string | null;
+  onActivate: (row: VisibleRow) => void;
 }
 
 function TreeRow({
-  node,
-  depth,
+  row,
   expanded,
   isActive,
-  isChanged,
   isSelected,
   showGitStatus,
   status,
-  onToggleExpanded,
-  onFileClick,
-  relPath,
+  onActivate,
 }: TreeRowProps) {
+  const node: FileNode = row.node;
   const meta = status && statusMeta(status.status);
   const kind = status && fileKindWord(status);
   return (
     <div
       role="treeitem"
-      aria-level={depth + 1}
+      aria-level={row.depth + 1}
       // Only folder rows carry aria-expanded — it's invalid on leaf treeitems.
       aria-expanded={node.is_dir ? expanded : undefined}
       tabIndex={isActive ? 0 : -1}
-      className={`
-        flex min-h-[24px] min-w-0 items-center gap-1 px-2 py-0.5 rounded-md cursor-pointer
-        hover:bg-bg-card transition-colors outline-none
-        focus-visible:ring-2 focus-visible:ring-accent-blue/60
-        ${isSelected ? 'bg-bg-overlay' : ''}
-      `}
-      style={{ paddingLeft: `${depth * 16 + 8}px` }}
-      onClick={() => {
-        if (node.is_dir) {
-          onToggleExpanded(node.path);
-        } else {
-          onFileClick(node.path, relPath ?? node.path, isChanged);
-        }
-      }}
+      className={rowClass(isSelected)}
+      style={rowIndent(row.depth)}
+      onClick={() => onActivate(row)}
     >
       {node.is_dir ? (
         <span
