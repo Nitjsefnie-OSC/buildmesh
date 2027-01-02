@@ -551,8 +551,7 @@ The window zoom scales the **CSS viewport**, not just the type: at 200% a
 1280px window shows 640 CSS px, which is below the app's 900px minimum window
 width. The chrome survives it (the sidebar, the grid, the Probe and every
 dialog keep working, and `Ctrl + K` still reaches every destination), but
-the title bar's command field is squeezed out of reach at that width — the
-narrow-header layout, which is tracked separately as #2420. A 200% zoom
+the title bar's command field is squeezed out of reach at that width. A 200% zoom
 therefore wants a window of at least 1800 logical px, which a maximised
 1920px display at 100% scaling provides.
 
@@ -798,6 +797,7 @@ Chromium at the default 13px root:
 | Row | Shown when | Height |
 |---|---|---|
 | Title bar | Always | 28px: 24px controls in a 1px-bordered row |
+| Title bar, second line | A narrow title bar has an outcome to name or an agent to resume | 26px: 24px controls and a 2px gap |
 | Activity tab strip | Several sessions, a utility terminal, or a Circuit Run | 25px: 24px tabs plus a border |
 | Semantic-turn banner | The agent is waiting on a decision | about 29px |
 | Mesh Setup proposal banner | The card's agent saved a Mesh Setup proposal that is still pending | about 29px |
@@ -823,6 +823,18 @@ asserts both budgets (32px and 56px) when run with `scripts/ui-shot.mjs`.
 - **Labels follow width.** Title-bar actions show text only above a named
   `HEADER_TIER_BREAKPOINTS` width; below it they are icons with an
   `aria-label` and tooltip. Width tiers swap text for icons rather than adding rows.
+- **The name and the outcome come first.** A title bar that cannot hold both the
+  node name and what the agent needs from a human moves the second group, the
+  outcome chip, background windows, the pull request and **Resume**, to a second
+  line: with an outcome or **Resume** below `attentionLabel` (500px), always below
+  `statusRow` (240px). The line is actionable,
+  names in text what an icon cannot, and leaves with the condition, so the chrome
+  is 28px at rest and 54px while the agent waits. The split panes do not go below
+  300px, so a card at rest keeps one line there.
+- **Low-frequency actions yield to the name.** Below `compact` the build actions
+  and **Start review or circuit** are the first items of the `⋮` menu, below
+  `statusRow` maximize joins them. An action is in the title bar or in the menu,
+  never in both. The `⋮` menu and Close stay at every width.
 - **One icon size.** The title bar's trailing controls draw one glyph
   size: the build, Review, overflow, maximize and close glyphs are 12px,
   measured in Chromium by the node-header ui-shot steps. Their weights
@@ -1288,17 +1300,14 @@ specificity and import order; custom properties don't.
   glyph is `role="img"` with the status name as its accessible name and the
   status detail as its tooltip (`src/components/shared/NodeStatusGlyph.tsx`);
   it paints no visible status text. The actionable-outcome chip beside it
-  paints its visible label only when the header is at least
-  `HEADER_TIER_BREAKPOINTS.attentionLabel` (500px) wide; a narrower header
-  keeps the glyph, the accessible name and the tooltip. Status **text** is
+  paints its label at every width; below
+  `HEADER_TIER_BREAKPOINTS.attentionLabel` (500px) it has a line of its own. Status **text** is
   rendered in the Agent History rows (the status label as text,
   `src/components/Probe/AgentHistoryTab.tsx`) and in the Activity tab list,
   which prints the status words. The Activity tab strip, the sidebar and the
   mesh summary use the glyph or the dot, with the status named in a tooltip. The circle's shape (solid,
   hollow, dashed, slashed, half-filled, ringed dot, thin, cross) carries its
   own meaning so a reader who cannot rely on colour can still tell them apart.
-  Putting visible status text back into narrow grid headers is a usability
-  follow-up tracked by #2420; this document does not promise it today.
 
   The mesh colour picker is the same rule one level down: the selected
   swatch carries a **checkmark** as well as a ring, so the selection does
