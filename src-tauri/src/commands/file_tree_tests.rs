@@ -1,6 +1,6 @@
 use super::*;
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,131 +15,183 @@ fn write_file(path: &Path) {
     fs::write(path, b"x").expect("write file");
 }
 
-fn child<'a>(node: &'a FileNode, name: &str) -> &'a FileNode {
-    node.children
+fn child<'a>(entries: &'a [FileNode], name: &str) -> &'a FileNode {
+    entries
         .iter()
         .find(|entry| entry.name == name)
         .unwrap_or_else(|| panic!("missing child {name}"))
 }
 
-fn names(node: &FileNode) -> Vec<&str> {
-    node.children
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect()
+fn names(entries: &[FileNode]) -> Vec<&str> {
+    entries.iter().map(|entry| entry.name.as_str()).collect()
 }
 
-fn outline(node: &FileNode) -> String {
-    let mut lines = Vec::new();
-    fn walk(node: &FileNode, lines: &mut Vec<String>) {
-        lines.push(format!(
-            "{} {} {}",
-            node.name,
-            if node.is_dir { "dir" } else { "file" },
-            node.path
-        ));
-        for child in &node.children {
-            walk(child, lines);
-        }
-    }
-    walk(node, &mut lines);
-    lines.join("\n")
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn list(path: &str) -> Vec<FileNode> {
+    let mut listings = list_directories_blocking(vec![path.to_string()]);
+    assert_eq!(listings.len(), 1);
+    let listing = listings.remove(0);
+    assert_eq!(listing.path, path);
+    assert_eq!(listing.error, None);
+    listing.entries
 }
 
 #[test]
-fn listing_sorts_directories_first_then_name_and_skips_hidden() {
+fn listing_sorts_directories_first_then_name_and_keeps_dot_names() {
     let dir = scratch();
     write_file(&dir.path().join("b.txt"));
     write_file(&dir.path().join("a.txt"));
     write_file(&dir.path().join("m_dir").join("child.txt"));
     fs::create_dir(dir.path().join("a_dir")).unwrap();
-    write_file(&dir.path().join(".hidden"));
+    write_file(&dir.path().join(".gitignore"));
+    write_file(&dir.path().join(".github").join("ci.yml"));
     write_file(&dir.path().join(".git").join("config"));
 
-    let node =
-        list_directory_blocking(dir.path().to_string_lossy().into_owned(), Some(2)).expect("list");
+    let entries = list(&text(dir.path()));
 
-    assert_eq!(names(&node), ["a_dir", "m_dir", "a.txt", "b.txt"]);
-    assert!(child(&node, "a_dir").is_dir);
-    assert!(child(&node, "a_dir").children.is_empty());
-    assert_eq!(names(child(&node, "m_dir")), ["child.txt"]);
-    assert!(!child(&node, "a.txt").is_dir);
-    assert!(node
-        .children
-        .iter()
-        .all(|entry| !entry.name.starts_with('.')));
+    assert_eq!(
+        names(&entries),
+        [".github", "a_dir", "m_dir", ".gitignore", "a.txt", "b.txt"]
+    );
+    assert!(child(&entries, ".github").is_dir);
+    assert!(child(&entries, "a_dir").is_dir);
+    assert!(!child(&entries, ".gitignore").is_dir);
 }
 
 #[test]
-fn depth_limit_keeps_deeper_directories_closed() {
+fn the_git_file_of_a_worktree_is_not_listed() {
     let dir = scratch();
-    write_file(&dir.path().join("a").join("b").join("c").join("leaf.txt"));
-    write_file(&dir.path().join("file.txt"));
+    write_file(&dir.path().join(".git"));
+    write_file(&dir.path().join("a.txt"));
 
-    let node =
-        list_directory_blocking(dir.path().to_string_lossy().into_owned(), Some(3)).expect("list");
+    assert_eq!(names(&list(&text(dir.path()))), ["a.txt"]);
+}
 
-    let a = child(&node, "a");
-    let b = child(a, "b");
-    let c = child(b, "c");
-    assert!(c.is_dir);
-    assert!(
-        c.children.is_empty(),
-        "depth 3 lists c and does not open it"
+#[test]
+fn a_listed_directory_opens_by_its_own_path_at_any_depth() {
+    let dir = scratch();
+    let levels = ["l1", "l2", "l3", "l4", "l5", "l6"];
+    let deepest = levels
+        .iter()
+        .fold(dir.path().to_path_buf(), |path, name| path.join(name));
+    write_file(&deepest.join("leaf.txt"));
+
+    let mut path = text(dir.path());
+    for level in levels {
+        let entries = list(&path);
+        assert_eq!(names(&entries), [level]);
+        path = entries[0].path.clone();
+    }
+    assert_eq!(names(&list(&path)), ["leaf.txt"]);
+}
+
+#[test]
+fn a_dependency_directory_costs_one_entry_until_it_is_asked_for() {
+    let dir = scratch();
+    let modules = dir.path().join("node_modules");
+    for index in 0..50 {
+        write_file(&modules.join(format!("p{index:02}")).join("index.js"));
+    }
+    write_file(&dir.path().join("package.json"));
+
+    let root = text(dir.path());
+    let listings = list_directories_blocking(vec![root]);
+
+    assert_eq!(listings.len(), 1);
+    assert_eq!(
+        names(&listings[0].entries),
+        ["node_modules", "package.json"]
     );
-    assert_eq!(names(&node), ["a", "file.txt"]);
+    assert_eq!(list(&listings[0].entries[0].path).len(), 50);
+}
 
-    let closed = list_directory_blocking(dir.path().to_string_lossy().into_owned(), Some(0))
-        .expect("list root only");
-    assert!(closed.is_dir);
-    assert!(closed.children.is_empty());
+#[test]
+fn one_unreadable_path_leaves_the_other_listings_whole() {
+    let dir = scratch();
+    write_file(&dir.path().join("sub").join("a.txt"));
+    write_file(&dir.path().join("b.txt"));
+    let root = text(dir.path());
+    let gone = format!("{root}/gone");
+    let file = format!("{root}/b.txt");
+    let sub = format!("{root}/sub");
+
+    let listings =
+        list_directories_blocking(vec![gone.clone(), root.clone(), file.clone(), sub.clone()]);
+
+    let paths: Vec<&str> = listings.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(paths, [&gone, &root, &file, &sub]);
+    assert!(listings[0]
+        .error
+        .as_ref()
+        .is_some_and(|error| error.contains("does not exist")));
+    assert_eq!(names(&listings[1].entries), ["sub", "b.txt"]);
+    assert!(listings[2]
+        .error
+        .as_ref()
+        .is_some_and(|error| error.contains("is not a directory")));
+    assert_eq!(names(&listings[3].entries), ["a.txt"]);
+    assert!(listings[1].error.is_none() && listings[3].error.is_none());
+}
+
+#[test]
+fn a_directory_that_cannot_be_opened_is_an_error_and_not_an_empty_listing() {
+    let dir = scratch();
+    let file = dir.path().join("plain.txt");
+    write_file(&file);
+
+    assert!(list_sorted_children(&file, &entry_is_directory).is_err());
 }
 
 #[test]
 fn guest_prefix_replaces_the_host_prefix() {
     let dir = scratch();
     write_file(&dir.path().join("sub").join("a.txt"));
-    let host_base = dir.path().to_string_lossy().into_owned();
 
-    let node = read_dir_recursive(
-        dir.path(),
-        true,
-        "/guest/repo",
-        &host_base,
-        0,
-        2,
+    let root = read_entries("/guest/repo", &text(dir.path()), &entry_is_directory).expect("root");
+    assert_eq!(child(&root, "sub").path, "/guest/repo/sub");
+
+    let sub = read_entries(
+        "/guest/repo/sub",
+        &text(&dir.path().join("sub")),
         &entry_is_directory,
-    );
-
-    assert_eq!(node.path, "/guest/repo");
-    assert_eq!(child(&node, "sub").path, "/guest/repo/sub");
-    assert_eq!(
-        child(child(&node, "sub"), "a.txt").path,
-        "/guest/repo/sub/a.txt"
-    );
+    )
+    .expect("sub");
+    assert_eq!(child(&sub, "a.txt").path, "/guest/repo/sub/a.txt");
 }
 
 #[test]
 fn unmatched_host_prefix_falls_back_to_the_host_path() {
     let dir = scratch();
-    write_file(&dir.path().join("a.txt"));
+    let path = dir.path().join("a.txt");
 
-    let node = read_dir_recursive(
-        dir.path(),
-        true,
+    let node = file_node(
+        ListedEntry {
+            path: path.clone(),
+            name: "a.txt".into(),
+            is_dir: false,
+        },
         "/guest/repo",
         "NOT-A-PREFIX",
-        0,
-        1,
-        &entry_is_directory,
     );
 
-    let expected = dir
-        .path()
-        .join("a.txt")
-        .to_string_lossy()
-        .replace('\\', "/");
-    assert_eq!(child(&node, "a.txt").path, expected);
+    assert_eq!(
+        node.path,
+        text(&path).replace(std::path::MAIN_SEPARATOR, "/")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backslash_in_a_unix_name_survives_the_listing() {
+    let dir = scratch();
+    write_file(&dir.path().join("a\\b").join("leaf.txt"));
+
+    let entries = list(&text(dir.path()));
+
+    assert_eq!(names(&list(&entries[0].path)), ["leaf.txt"]);
 }
 
 #[test]
@@ -159,39 +211,12 @@ fn metadata_failure_sorts_and_renders_as_a_file() {
             entry_is_directory(path)
         }
     };
-    let host = dir.path().to_string_lossy().into_owned();
-    let node = read_dir_recursive(dir.path(), true, &host, &host, 0, 2, &classify);
+    let host = text(dir.path());
+    let entries = read_entries(&host, &host, &classify).expect("list");
 
-    assert_eq!(names(&node), ["a_dir", "m_file", "z_dir"]);
-    let failed = child(&node, "z_dir");
-    assert!(!failed.is_dir);
-    assert!(
-        failed.children.is_empty(),
-        "a metadata failure does not open the directory"
-    );
-    assert!(child(&node, "a_dir").is_dir);
-}
-
-#[test]
-fn directory_open_failure_keeps_the_directory_without_children() {
-    let dir = scratch();
-    link_directory(
-        &dir.path().join("missing-target"),
-        &dir.path().join("locked.txt"),
-    )
-    .expect("dangling directory link");
-    write_file(&dir.path().join("plain.txt"));
-
-    let classify = |path: &Path| {
-        path.file_name() == Some(OsStr::new("locked.txt")) || entry_is_directory(path)
-    };
-    let host = dir.path().to_string_lossy().into_owned();
-    let node = read_dir_recursive(dir.path(), true, &host, &host, 0, 2, &classify);
-
-    assert_eq!(names(&node), ["locked.txt", "plain.txt"]);
-    let locked = child(&node, "locked.txt");
-    assert!(locked.is_dir);
-    assert!(locked.children.is_empty());
+    assert_eq!(names(&entries), ["a_dir", "m_file", "z_dir"]);
+    assert!(!child(&entries, "z_dir").is_dir);
+    assert!(child(&entries, "a_dir").is_dir);
 }
 
 fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
@@ -315,70 +340,22 @@ fn symlink_to_a_directory_sorts_and_expands_as_a_directory() {
         Err(err) => panic!("could not create a file symlink: {err}"),
     }
 
-    let node =
-        list_directory_blocking(dir.path().to_string_lossy().into_owned(), Some(2)).expect("list");
+    let entries = list(&text(dir.path()));
 
     // Followed: m_link is a directory, with real_dir and z_dir. file_type
     // would leave m_link in the file group.
     let mut expected = vec!["m_link", "real_dir", "z_dir"];
     expected.extend(file_names);
-    assert_eq!(names(&node), expected);
-    assert!(child(&node, "m_link").is_dir);
-    assert_eq!(names(child(&node, "m_link")), ["nested.txt"]);
-    if node.children.iter().any(|entry| entry.name == "b_link") {
-        assert!(!child(&node, "b_link").is_dir);
-        assert!(!child(&node, "dangling").is_dir);
-        assert!(child(&node, "dangling").children.is_empty());
-    }
-}
-
-#[test]
-fn classifications_are_one_per_visible_entry() {
-    let dir = scratch();
-    for index in (0..8).rev() {
-        write_file(&dir.path().join(format!("f{index}")));
-    }
-    for index in 0..4 {
-        write_file(&dir.path().join("d").join(format!("c{index}")));
-    }
-    write_file(&dir.path().join(".hidden"));
-    write_file(&dir.path().join(".hdir").join("nope"));
-
-    let seen = RefCell::new(HashSet::<PathBuf>::new());
-    let calls = RefCell::new(0usize);
-    let classify = |path: &Path| {
-        *calls.borrow_mut() += 1;
-        assert!(
-            seen.borrow_mut().insert(path.to_path_buf()),
-            "classified twice: {}",
-            path.display()
-        );
-        entry_is_directory(path)
-    };
-
-    let requested = dir.path().to_string_lossy().into_owned();
-    let host = env::to_host_path(&requested);
-    let node = read_dir_recursive(Path::new(&host), true, &requested, &host, 0, 3, &classify);
-
-    let expected = 0usize;
+    assert_eq!(names(&entries), expected);
+    assert!(child(&entries, "m_link").is_dir);
     assert_eq!(
-        *calls.borrow(),
-        expected,
-        "directory classification scaled with comparator calls"
+        names(&list(&child(&entries, "m_link").path)),
+        ["nested.txt"]
     );
-    assert!(seen.borrow().iter().all(|path| {
-        path.file_name()
-            .map(|name| !entry_name_is_hidden(name))
-            .unwrap_or(false)
-    }));
-    assert_eq!(
-        names(&node),
-        ["d", "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7"]
-    );
-    assert_eq!(names(child(&node, "d")), ["c0", "c1", "c2", "c3"]);
-
-    let via_command = list_directory_blocking(requested, Some(3)).expect("list");
-    assert_eq!(outline(&node), outline(&via_command));
+    if entries.iter().any(|entry| entry.name == "b_link") {
+        assert!(!child(&entries, "b_link").is_dir);
+        assert!(!child(&entries, "dangling").is_dir);
+    }
 }
 
 #[test]
@@ -386,30 +363,24 @@ fn only_symlink_entries_are_classified() {
     let dir = scratch();
     let real_dir = dir.path().join("real_dir");
     write_file(&real_dir.join("nested.txt"));
-    write_file(&real_dir.join("sub").join("leaf.txt"));
     let real_file = dir.path().join("real_file");
     write_file(&real_file);
     write_file(&dir.path().join("a_file"));
-    write_file(&dir.path().join("z_dir").join("z_child.txt"));
     write_file(&dir.path().join(".hidden"));
 
-    let mut symlinks = vec![
-        dir.path().join("m_link"),
-        dir.path().join("z_dir").join("inner_link"),
-    ];
+    let mut symlinks = vec![dir.path().join("m_link"), dir.path().join(".hidden_link")];
     for link in &symlinks {
         link_directory(&real_dir, link).expect("directory link");
     }
-    link_directory(&real_dir, &dir.path().join(".hidden_link")).expect("hidden directory link");
 
-    let mut file_names = vec!["a_file", "real_file"];
+    let mut file_names = vec![".hidden", "a_file", "real_file"];
     let link_file = dir.path().join("b_link");
     let dangling = dir.path().join("dangling");
     match symlink_file(&real_file, &link_file) {
         Ok(()) => {
             symlink_file(&dir.path().join("missing-target"), &dangling).expect("dangling symlink");
             symlinks.extend([link_file, dangling]);
-            file_names = vec!["a_file", "b_link", "dangling", "real_file"];
+            file_names = vec![".hidden", "a_file", "b_link", "dangling", "real_file"];
         }
         Err(err) if err.raw_os_error() == Some(1314) => {}
         Err(err) => panic!("could not create a file symlink: {err}"),
@@ -420,60 +391,18 @@ fn only_symlink_entries_are_classified() {
         classified.borrow_mut().push(path.to_path_buf());
         entry_is_directory(path)
     };
-    let host = dir.path().to_string_lossy().into_owned();
-    let node = read_dir_recursive(dir.path(), true, &host, &host, 0, 4, &classify);
+    let host = text(dir.path());
+    let entries = read_entries(&host, &host, &classify).expect("list");
 
     let mut seen = classified.take();
     seen.sort();
     symlinks.sort();
-    let plain: Vec<&PathBuf> = seen
-        .iter()
-        .filter(|path| !symlinks.contains(path))
-        .collect();
-    assert!(
-        plain.is_empty(),
-        "plain files and directories were classified: {plain:?}"
-    );
     assert_eq!(
         seen, symlinks,
         "each symlink entry is classified exactly once"
     );
 
-    let mut expected = vec!["m_link", "real_dir", "z_dir"];
+    let mut expected = vec![".hidden_link", "m_link", "real_dir"];
     expected.extend(file_names);
-    assert_eq!(names(&node), expected);
-    assert!(child(&node, "m_link").is_dir);
-    assert_eq!(names(child(&node, "m_link")), ["sub", "nested.txt"]);
-    assert!(child(child(&node, "m_link"), "sub").is_dir);
-    assert_eq!(names(child(&node, "real_dir")), ["sub", "nested.txt"]);
-    let z_dir = child(&node, "z_dir");
-    assert!(z_dir.is_dir);
-    assert_eq!(names(z_dir), ["inner_link", "z_child.txt"]);
-    assert!(child(z_dir, "inner_link").is_dir);
-    assert_eq!(
-        names(child(child(z_dir, "inner_link"), "sub")),
-        ["leaf.txt"]
-    );
-    assert!(!child(&node, "a_file").is_dir);
-    if node.children.iter().any(|entry| entry.name == "b_link") {
-        assert!(!child(&node, "b_link").is_dir);
-        assert!(!child(&node, "dangling").is_dir);
-        assert!(child(&node, "dangling").children.is_empty());
-    }
-
-    let via_command = list_directory_blocking(host, Some(4)).expect("list");
-    assert_eq!(outline(&node), outline(&via_command));
-}
-
-#[test]
-fn list_directory_blocking_rejects_a_missing_path_and_a_file() {
-    let missing = list_directory_blocking(
-        "Z:\\definitely-not-a-real-buildmesh-path-12345".to_string(),
-        Some(1),
-    );
-    assert!(missing.unwrap_err().contains("does not exist"));
-
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    let file = list_directory_blocking(manifest.to_string_lossy().into_owned(), Some(1));
-    assert!(file.unwrap_err().contains("is not a directory"));
+    assert_eq!(names(&entries), expected);
 }

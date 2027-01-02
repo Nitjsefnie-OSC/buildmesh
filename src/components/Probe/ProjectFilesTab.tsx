@@ -61,6 +61,12 @@ function ChevronRightIcon({ className }: { className?: string }) {
   );
 }
 
+const SHOW_HIDDEN_KEY = 'buildmesh.file-tree.show-hidden';
+
+function wasHiddenShown(): boolean {
+  try { return localStorage.getItem(SHOW_HIDDEN_KEY) !== 'false'; } catch { return true; }
+}
+
 export function ProjectFilesTab() {
   const { activePath, activeMeshId, activeNodeId } = useProbeContext();
   const node = useAgentNodeStore(s => activeNodeId === null ? undefined : s.nodesById[activeNodeId]);
@@ -68,6 +74,11 @@ export function ProjectFilesTab() {
   const openDiff = useUIStore((s) => s.openDiff);
 
   const [fileTreeExpanded, setFileTreeExpanded] = useState(true);
+  const [showHidden, setShowHidden] = useState(wasHiddenShown);
+  const toggleHidden = () => {
+    setShowHidden(!showHidden);
+    try { localStorage.setItem(SHOW_HIDDEN_KEY, String(!showHidden)); } catch {}
+  };
   const [treeFailure, setTreeFailure] = useState<{ error: string; retry: () => void } | null>(null);
   const handleTreeError = useCallback((error: string | null, retry: () => void) => {
     setTreeFailure(error ? { error, retry } : null);
@@ -120,11 +131,12 @@ export function ProjectFilesTab() {
         onChangedFileSelect={handleChangedFileSelect}
       />
       <div className="border-b border-border-subtle">
+        <div className="flex items-center">
         <button
           aria-expanded={fileTreeExpanded}
           aria-controls="project-file-tree"
           onClick={() => setFileTreeExpanded(!fileTreeExpanded)}
-          className="w-full min-h-[24px] flex items-center gap-1 px-2 py-1.5 text-micro font-medium text-text-secondary hover:bg-bg-card transition-colors"
+          className="flex-1 min-w-0 min-h-[24px] flex items-center gap-1 px-2 py-1.5 text-micro font-medium text-text-secondary hover:bg-bg-card transition-colors"
         >
           <span
             className={`w-3 h-3 flex items-center justify-center text-text-muted transition-transform ${
@@ -136,12 +148,29 @@ export function ProjectFilesTab() {
           <span className="flex-1 text-left">File Tree</span>
         </button>
         {fileTreeExpanded && (
+          <button
+            type="button"
+            aria-pressed={!showHidden}
+            onClick={toggleHidden}
+            title="Leave out names that start with a dot"
+            className={`mr-2 min-h-[24px] shrink-0 rounded-md border border-border-subtle px-2 text-micro transition-colors ${
+              showHidden
+                ? 'text-text-secondary hover:bg-bg-card-hover hover:text-text-primary'
+                : 'bg-bg-card-hover text-text-primary'
+            }`}
+          >
+            Hide dotfiles
+          </button>
+        )}
+        </div>
+        {fileTreeExpanded && (
           <div id="project-file-tree"><FileTree
             key={`${activeMeshId}:${activeNodeId}`}
             rootPath={browsePath ?? activePath}
             gitRootPath={activePath}
             onReadError={handleTreeError}
             showGitStatus
+            showHidden={showHidden}
             selectedFile={null}
             onFileSelect={() => {}}
             onChangedFileSelect={(_path, relativePath) => handleChangedFileSelect(relativePath)}

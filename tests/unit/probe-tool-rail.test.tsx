@@ -148,7 +148,7 @@ describe('ProbeToolRail (ADR-0032)', () => {
       probeWorkingSet: EMPTY_PROBE_WORKING_SET,
       activeDiffFile: null,
     });
-    vi.mocked(invoke).mockImplementation(() => Promise.resolve({}));
+    vi.mocked(invoke).mockImplementation(cmd => Promise.resolve(cmd === 'list_directories' ? [] : {}));
   });
 
   it('renders only while the panel is open — closed still means GONE (ADR-0030 discipline)', () => {

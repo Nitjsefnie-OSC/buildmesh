@@ -275,6 +275,15 @@ Changed files open the in-app diff from either list. Unchanged files in the
 File Tree open in your configured editor. If a diff cannot load, an error
 appears and the file is not presented as successfully reviewed.
 
+The File Tree reads a folder when you open it, at any depth, so a large
+`node_modules` or `target` costs nothing until you look inside. New, removed and
+renamed files appear by themselves while the active Agent Node works in the
+folder you are looking at; without one, close a folder and open it again to
+read it. Everything but `.git` is listed. **Hide dotfiles**, beside the
+**File Tree** heading, leaves out the names that start with a dot and
+remembers your choice. A folder that cannot be read says why in a row of its
+own; click that row to try again.
+
 In the lists of changed files, `?` marks a file git does not track yet; once
 you stage it, the mark is `A`. A binary file or a symlink says `binary` or
 `symlink` where other files show their line counts, and the diff of a symlink

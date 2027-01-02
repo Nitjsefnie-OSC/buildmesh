@@ -326,7 +326,7 @@ test('a project file diff opens over Chat and returns to the same conversation',
     ...roomFixtures,
     get_git_status: { files: [{ path: 'parser.ts', status: 'modified', additions: 1, deletions: 0 }], total: 1, summary: { total: 1, added: 0, modified: 1, deleted: 0 } },
     diff_file_against_head: { files: [] },
-    list_directory: { name: 'buildmesh', path: '/repo/buildmesh', is_dir: true, children: [] },
+    list_directories: [],
   }));
   await installRoomMock(page);
   await page.goto('/');

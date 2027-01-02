@@ -39,6 +39,10 @@ const defaultHandlers = {
       ? responses.get_mesh_scratchpad
       : ''
   ),
+  list_directories: (args, responses) => (args?.paths ?? []).map(path => (
+    (responses.list_directories ?? []).find(listing => listing.path === path)
+      ?? { path, entries: [], error: null }
+  )),
   spawn_agent: (args, responses) => {
     const sessionId = args?.request?.sessionId;
     if (sessionId === undefined || sessionId === null || !Array.isArray(responses.list_agent_nodes)) return null;

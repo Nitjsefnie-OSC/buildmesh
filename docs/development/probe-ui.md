@@ -1024,6 +1024,38 @@ removed it reproduces the incident shape — hundreds of thousands of live CDP
 nodes in the open view, a renderer private-bytes peak approaching 1 GiB in
 the test browser, and a native-memory step after the tab closes.
 
+## The file tree reads one level per open folder (issue #1569)
+
+`list_directories` takes the paths of folders and answers with one level for
+each, so nothing below a closed folder is walked. `useDirectoryListings` in
+`src/components/FileTree/` owns the answers, keyed by path, and turns them into
+the rows `FileTree` draws.
+
+- **A folder that just became visible and open is read,** also one that was
+  read before, so reopening a folder brings it up to date. Until the first
+  answer it has a **Loading…** row below it.
+- **`git-changed` reads the root and every visible open folder again,** in one
+  request, at most once every 2 seconds and one at a time. A change that
+  arrives during a read starts one more after it. Equal answers draw nothing.
+- **The newest request for a path wins.** An older answer that arrives later is
+  dropped for that path.
+- **A failure belongs to its folder.** The answer carries an error per path, and
+  the row below that folder names it and reads it again. A root that cannot be
+  read replaces the tree with the error; the open folders are still open when
+  it can be read again.
+- **Expansion, selection and the tab stop go by path, not by position.** When
+  the focused row is gone from the disk, the row that takes its place gets the
+  focus.
+- **Only `.git` is never listed.** The **Hide dotfiles** toggle filters names
+  with a dot in the renderer, and hidden folders are not read while it is on.
+  It is off by default and has no colour of its own then: only the exception is
+  marked.
+- **Another root is another tree.** `FileTree` is keyed by its root, so the
+  listings, open folders and tab stop of the last root are gone, and a read that
+  ends after the tree has left the screen starts no other.
+
+`tests/unit/file-tree-live.test.tsx` pins this.
+
 ## Filtering and stepping through a changeset (issue #2798)
 
 `src/lib/changesetNavigation.ts` owns one model for the diff overlay's local

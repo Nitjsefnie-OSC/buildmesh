@@ -15,10 +15,11 @@ import { ProjectFilesTab } from '../../src/components/Probe/ProjectFilesTab';
 import { useUIStore } from '../../src/stores/uiStore';
 import { useMeshStore } from '../../src/stores/meshStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
-import type { FileNode, GitStatus, DiffResult } from '../../src/lib/tauri';
+import type { GitStatus, DiffResult } from '../../src/lib/tauri';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
 import { useToastStore } from '../../src/stores/toastStore';
 import { changedFileList } from './helpers/changedFileList';
+import { fileNode, listTree, type TreeNode } from './helpers/directoryListings';
 import type { Mesh } from '../../src/types/generated/Mesh';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 
@@ -53,7 +54,7 @@ const FILES: GitStatus[] = [
 
 const DIFF: DiffResult = { files: [{ path: 'src/app.ts', hunks: [] }] };
 
-const TREE: FileNode = {
+const TREE: TreeNode = {
   name: 'repo',
   path: '/repo',
   is_dir: true,
@@ -64,9 +65,9 @@ const TREE: FileNode = {
 
 /** Route invoke() so both the git status and the file tree can be controlled. */
 function mockBackend() {
-  vi.mocked(invoke).mockImplementation((cmd: string) => {
+  vi.mocked(invoke).mockImplementation((cmd: string, args) => {
     if (cmd === 'get_git_status') return Promise.resolve(changedFileList(FILES));
-    if (cmd === 'list_directory') return Promise.resolve(TREE);
+    if (cmd === 'list_directories') return Promise.resolve(listTree(TREE, args));
     if (cmd === 'diff_file_against_head') return Promise.resolve(DIFF);
     if (cmd === 'get_git_branch_status') return Promise.resolve(null);
     return Promise.resolve({});
@@ -80,7 +81,7 @@ describe('ProjectFilesTab (#376)', () => {
     seedAgentNodes([scoped], scoped.id);
     render(<ProjectFilesTab />);
     await screen.findByText('src/app.ts');
-    expect(invoke).toHaveBeenCalledWith('list_directory', { path: '/owned/scoped/family/parents', maxDepth: 4 });
+    expect(invoke).toHaveBeenCalledWith('list_directories', { paths: ['/owned/scoped/family/parents'] });
     expect(invoke).toHaveBeenCalledWith('get_git_status', { path: '/owned/scoped' });
     fireEvent.click(screen.getByText('src/app.ts'));
     await waitFor(() => expect(useUIStore.getState().activeDiffFile).toEqual({
@@ -124,12 +125,37 @@ describe('ProjectFilesTab (#376)', () => {
     expect(screen.getByText('Changed Files')).toBeTruthy();
   });
 
+  it('hides names with a dot on request and remembers it', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+      if (cmd === 'list_directories') {
+        return Promise.resolve(listTree({ ...TREE, children: [fileNode('/repo/.gitignore'), fileNode('/repo/app.ts')] }, args));
+      }
+      return Promise.resolve(cmd === 'get_git_status' ? changedFileList([]) : null);
+    });
+    const names = () => screen.getAllByRole('treeitem').map(row => row.textContent);
+    const first = render(<ProjectFilesTab />);
+    await screen.findByRole('treeitem', { name: '.gitignore' });
+    const toggle = screen.getByRole('button', { name: 'Hide dotfiles' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).not.toContain('cyan');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(names()).toEqual(['app.ts']);
+
+    first.unmount();
+    render(<ProjectFilesTab />);
+    await screen.findByRole('treeitem', { name: 'app.ts' });
+    expect(names()).toEqual(['app.ts']);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide dotfiles' }));
+    expect(names()).toEqual(['.gitignore', 'app.ts']);
+  });
+
   it('keeps long directory-read recovery outside the body scroller and retries the actual read', async () => {
     let directoryReads = 0;
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
-      if (cmd === 'list_directory') return ++directoryReads === 1
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
+      if (cmd === 'list_directories') return ++directoryReads === 1
         ? Promise.reject(new Error('unspaced-directory/'.repeat(100)))
-        : Promise.resolve(TREE);
+        : Promise.resolve(listTree(TREE, args));
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(FILES));
       return Promise.resolve(null);
     });
@@ -144,12 +170,11 @@ describe('ProjectFilesTab (#376)', () => {
   });
 
   it('opens changed tree files in the diff and unchanged files in the editor', async () => {
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList([{ path: 'app.ts', status: 'modified', additions: 3, deletions: 1 }]));
-      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, children: [
-        { name: 'app.ts', path: '/repo/app.ts', is_dir: false, children: [] },
-        { name: 'readme.md', path: '/repo/readme.md', is_dir: false, children: [] },
-      ] });
+      if (cmd === 'list_directories') {
+        return Promise.resolve(listTree({ ...TREE, children: [fileNode('/repo/app.ts'), fileNode('/repo/readme.md')] }, args));
+      }
       if (cmd === 'diff_file_against_head') return Promise.resolve(DIFF);
       return Promise.resolve(null);
     });
@@ -162,9 +187,11 @@ describe('ProjectFilesTab (#376)', () => {
   });
 
   it.each(['tree', 'list'])('opens the diff from the %s before it has loaded, and the last click wins', async origin => {
-    vi.mocked(invoke).mockImplementation((cmd: string) => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args) => {
       if (cmd === 'get_git_status') return Promise.resolve(changedFileList(['app.ts', 'other.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 0 }))));
-      if (cmd === 'list_directory') return Promise.resolve({ ...TREE, children: ['app.ts', 'other.ts'].map(name => ({ name, path: `/repo/${name}`, is_dir: false, children: [] })) });
+      if (cmd === 'list_directories') {
+        return Promise.resolve(listTree({ ...TREE, children: [fileNode('/repo/app.ts'), fileNode('/repo/other.ts')] }, args));
+      }
       if (cmd === 'diff_file_against_head') return new Promise<DiffResult>(() => {});
       return Promise.resolve(null);
     });

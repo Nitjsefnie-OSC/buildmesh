@@ -34,7 +34,7 @@ import type { LoadUsage } from '../../src/types/generated/LoadUsage';
 import type { MeshTokenUseReport, NodeTokenUse, NodeTokenUseReport } from '../../src/types/generated/ObservedTokenUse';
 import type { MeshHealth } from '../../src/types/generated/MeshHealth';
 import type { MeshGitStateBatch } from '../../src/types/generated/MeshGitStateBatch';
-import type { FileNode } from '../../src/types/generated/FileNode';
+import type { DirectoryListing } from '../../src/types/generated/DirectoryListing';
 import type { AgentHistoryEntry } from '../../src/types/generated/AgentHistoryEntry';
 import type { NodeRunRecord } from '../../src/types/generated/NodeRunRecord';
 import type { GitHubIssueFeed } from '../../src/types/generated/GitHubIssueFeed';
@@ -272,13 +272,16 @@ export function buildDefaultFixtures() {
       },
       transcript_unavailable: null,
     } satisfies NodeRunRecord,
-    list_directory: {
-      name: 'buildmesh', path: '/home/user/buildmesh', is_dir: true,
-      children: [
-        { name: 'src', path: '/home/user/buildmesh/src', is_dir: true, children: [] },
-        { name: 'package.json', path: '/home/user/buildmesh/package.json', is_dir: false, children: [] },
-      ],
-    } satisfies FileNode,
+    list_directories: [
+      { path: '/home/user/buildmesh', error: null, entries: [
+        { name: '.github', path: '/home/user/buildmesh/.github', is_dir: true },
+        { name: 'src', path: '/home/user/buildmesh/src', is_dir: true },
+        { name: 'package.json', path: '/home/user/buildmesh/package.json', is_dir: false },
+      ] },
+      { path: '/home/user/buildmesh/src', error: null, entries: [
+        { name: 'main.ts', path: '/home/user/buildmesh/src/main.ts', is_dir: false },
+      ] },
+    ] satisfies DirectoryListing[],
     get_repo_issues: {
       items: [],
       completeness: { returned: 0, pages_fetched: 1, complete: true, incomplete_reason: null, reported_total: 0 },

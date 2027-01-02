@@ -16,6 +16,7 @@ import { useNodeActivityStore } from '../../src/stores/nodeActivityStore';
 import { __resetProviderCachesForTests } from '../../src/lib/tauri';
 import { __resetSharedProviderListForTests } from '../../src/hooks/useProviderList';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
+import { fileNode, folderNode, listTree } from './helpers/directoryListings';
 import { showLaunchConfigurations } from '../utils/settings-panes';
 import type { ProviderInfo } from '../../src/types/generated/ProviderInfo';
 import type { LaunchTarget } from '../../src/types/generated/LaunchTarget';
@@ -281,9 +282,9 @@ describe('October desktop audit follow-up', () => {
 
   it('FileTree retry replaces a long read failure with real file rows', async () => {
     let attempts = 0;
-    vi.mocked(invoke).mockImplementation(cmd => {
-      if (cmd === 'list_directory') return ++attempts === 1 ? Promise.reject(new Error('unavailable/'.repeat(50)))
-        : Promise.resolve({ path: '/api', name: 'api', is_dir: true, children: [{ path: '/api/README.md', name: 'README.md', is_dir: false, children: [] }] });
+    vi.mocked(invoke).mockImplementation((cmd, args) => {
+      if (cmd === 'list_directories') return ++attempts === 1 ? Promise.reject(new Error('unavailable/'.repeat(50)))
+        : Promise.resolve(listTree(folderNode('/api', [fileNode('/api/README.md')]), args));
       return Promise.resolve([]);
     });
     render(<FileTree rootPath="/api" showGitStatus={false} selectedFile={null} onFileSelect={vi.fn()} />);
