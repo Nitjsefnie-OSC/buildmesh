@@ -19,15 +19,17 @@ permissions:
   contents: read
 jobs:
   native-start-dialog:
-    name: Native start-up dialog (${{ matrix.leg }})
+    name: Native start-up dialog (${{ matrix.leg }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         leg: [target, base]
+        part: [one dialog, two dialogs]
     env:
       LEG: ${{ matrix.leg }}
+      PART: ${{ matrix.part }}
       BUILDMESH_DISABLE_CRASH_WATCHDOG: '1'
     steps:
     - name: Checkout
@@ -95,7 +97,7 @@ jobs:
       run: |
         mkdir -p .tmp
         cat > .tmp/driver.mjs <<'DRIVER'
-        import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs';
+        import { readdirSync, readFileSync, existsSync } from 'node:fs';
         import { execFileSync } from 'node:child_process';
         import path from 'node:path';
         import { bridgeHeaders, bridgePort } from '../scripts/test-bridge-auth.mjs';
@@ -156,11 +158,8 @@ jobs:
         };
 
         // An accepted bypass permissions question is kept for the user, and then a project's MCP servers are not asked about:
-        // the last part starts with the settings of the first.
-        const settings = ['.claude.json', '.claude/settings.json'].map((f) => path.join(process.env.HOME, f));
-        const fresh = settings.map((f) => (existsSync(f) ? readFileSync(f) : null));
-        const asNew = () => settings.forEach((f, i) => (fresh[i] ? writeFileSync(f, fresh[i]) : rmSync(f, { force: true })));
-
+        // so the last part has a machine of its own.
+        if (process.env.PART === 'one dialog') {
         console.log('== 1. a message while the trust dialog is open');
         const a = await start('plain');
         check('the trust dialog is open', await until('trust dialog', () => /Trustthisfolder\?/.test(drawn(a.id)), 30_000));
@@ -196,10 +195,8 @@ jobs:
           const third = await send(a, 'charlie message');
           // 5 s is how long a delivery waits for the agent's word that it began, on main too; the hold would be 10 s more.
           check('an agent at its prompt takes a message without the hold', third.took < 8_000 && typed(a.id).includes('charlie'), third.took);
-          try { process.kill(Number(a.id)); } catch { /* it has ended */ }
-          await sleep(2_000);
         }
-        asNew();
+        } else {
 
         console.log('== 3. two dialogs, the second after the first was answered');
         const b = await start('server');
@@ -219,6 +216,7 @@ jobs:
         const fifth = await send(b, 'echo message');
         check('after the dialogs a message goes through', typed(b.id).includes('echo') && !/unverified|not staged/.test(fifth.text));
         check('the agent still runs', alive(b.id));
+        }
         console.log(execFileSync('tail', ['-n', '20', path.join(E, 'launches.log')], { encoding: 'utf8' }));
         process.exit(failed ? 1 : 0);
         DRIVER
@@ -243,5 +241,5 @@ jobs:
     - if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: start-dialog-${{ matrix.leg }}
+        name: start-dialog-${{ matrix.leg }}-${{ matrix.part == 'one dialog' && 1 || 2 }}
         path: ${{ env.EVIDENCE }}
