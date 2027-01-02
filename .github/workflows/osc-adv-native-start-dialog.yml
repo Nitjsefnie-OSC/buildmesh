@@ -95,7 +95,7 @@ jobs:
       run: |
         mkdir -p .tmp
         cat > .tmp/driver.mjs <<'DRIVER'
-        import { readdirSync, readFileSync, existsSync } from 'node:fs';
+        import { readdirSync, readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs';
         import { execFileSync } from 'node:child_process';
         import path from 'node:path';
         import { bridgeHeaders, bridgePort } from '../scripts/test-bridge-auth.mjs';
@@ -155,6 +155,12 @@ jobs:
           await press(a, ['\x1b[B', '\r']);
         };
 
+        // An accepted bypass permissions question is kept for the user, and then a project's MCP servers are not asked about:
+        // the last part starts with the settings of the first.
+        const settings = ['.claude.json', '.claude/settings.json'].map((f) => path.join(process.env.HOME, f));
+        const fresh = settings.map((f) => (existsSync(f) ? readFileSync(f) : null));
+        const asNew = () => settings.forEach((f, i) => (fresh[i] ? writeFileSync(f, fresh[i]) : rmSync(f, { force: true })));
+
         console.log('== 1. a message while the trust dialog is open');
         const a = await start('plain');
         check('the trust dialog is open', await until('trust dialog', () => /Trustthisfolder\?/.test(drawn(a.id)), 30_000));
@@ -188,8 +194,12 @@ jobs:
           console.log('  typed:', JSON.stringify(typed(a.id).slice(-200)));
           console.log('  drawn:', drawn(a.id).slice(-700));
           const third = await send(a, 'charlie message');
-          check('an agent at its prompt takes a message at once', third.took < 5_000 && typed(a.id).includes('charlie'), third.took);
+          // 5 s is how long a delivery waits for the agent's word that it began, on main too; the hold would be 10 s more.
+          check('an agent at its prompt takes a message without the hold', third.took < 8_000 && typed(a.id).includes('charlie'), third.took);
+          try { process.kill(Number(a.id)); } catch { /* it has ended */ }
+          await sleep(2_000);
         }
+        asNew();
 
         console.log('== 3. two dialogs, the second after the first was answered');
         const b = await start('server');
