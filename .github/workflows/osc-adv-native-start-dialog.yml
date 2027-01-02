@@ -1,0 +1,224 @@
+# Real-app check, on Linux: a Channel message to Claude Code at its start-up dialog (issue 3396).
+# The dev build runs under Xvfb and is driven through its test bridge. Claude Code is the real one,
+# inside script(1), which keeps what was typed into it and what it drew.
+#   - leg target (target_ref): nothing is typed into the dialog.
+#   - leg base (base_sha): the old behaviour, for comparison. It asserts nothing.
+name: Native start-up dialog check (Linux)
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        required: true
+        type: string
+      base_sha:
+        description: '40-character commit SHA that still has the old behaviour'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native-start-dialog:
+    name: Native start-up dialog (${{ matrix.leg }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [target, base]
+    env:
+      LEG: ${{ matrix.leg }}
+      BUILDMESH_DISABLE_CRASH_WATCHDOG: '1'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ matrix.leg == 'base' && inputs.base_sha || inputs.target_ref }}
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        printf 'checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: "22"
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      with:
+        toolchain: 1.101.0
+    - uses: ./.github/actions/install-linux-build-deps
+    - name: Cache Cargo downloads
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: "src-tauri -> target"
+        cache-targets: false
+    - name: Install frontend dependencies
+      uses: ./.github/actions/install-frontend-deps
+    - run: npm run build:mobile
+    - name: Claude Code inside script(1), signed in with a key that means nothing
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get install -y xvfb dbus-x11 util-linux
+        npm install -g @anthropic-ai/claude-code
+        bin="$(npm prefix -g)/bin"
+        mv "$bin/claude" "$bin/claude-real"
+        evidence="$RUNNER_TEMP/evidence"; mkdir -p "$evidence"
+        key="probe-$(head -c 30 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"
+        printf '{"hasCompletedOnboarding":true,"theme":"dark","customApiKeyResponses":{"approved":["%s"],"rejected":[]}}' "${key: -20}" > ~/.claude.json
+        cat > "$bin/claude" <<SH
+        #!/bin/bash
+        export ANTHROPIC_API_KEY=$key
+        if [ -t 0 ] && [ -t 1 ]; then
+          echo "\$(date +%T.%N) \$\$ \$*" >> $evidence/launches.log
+          printf -v line '%q ' $bin/claude-real "\$@"
+          export SHELL=/bin/bash
+          exec script -q -f -e -O $evidence/out.\$\$ -I $evidence/in.\$\$ -c "\$line"
+        fi
+        exec $bin/claude-real "\$@"
+        SH
+        chmod +x "$bin/claude"; cat "$bin/claude" | sed "s/$key/KEY/"
+        claude --version
+        echo "EVIDENCE=$evidence" >> "$GITHUB_ENV"
+        for name in plain server; do
+          repo="$RUNNER_TEMP/$name-mesh"
+          git init -q --initial-branch main "$repo"
+          echo "Scratch repository for the start-up dialog check." > "$repo/README.md"
+          [ "$name" = plain ] || printf '{"mcpServers":{"probe":{"command":"true"}}}' > "$repo/.mcp.json"
+          git -C "$repo" add -A
+          git -C "$repo" -c user.name=check -c user.email=check@example.invalid commit -qm 'Add a README'
+        done
+    - name: Write the driver
+      shell: bash
+      run: |
+        mkdir -p .tmp
+        cat > .tmp/driver.mjs <<'DRIVER'
+        import { readdirSync, readFileSync, existsSync } from 'node:fs';
+        import { execFileSync } from 'node:child_process';
+        import path from 'node:path';
+        import { bridgeHeaders, bridgePort } from '../scripts/test-bridge-auth.mjs';
+        const E = process.env.EVIDENCE, target = process.env.LEG === 'target';
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        let failed = 0;
+        const check = (name, ok, seen) => {
+          if (!ok && target) failed += 1;
+          console.log(`${ok ? 'PASS' : target ? 'FAIL' : 'DIFFERS'} ${name}${seen === undefined ? '' : ` | ${JSON.stringify(seen)}`}`);
+        };
+        async function bridge(cmd, args = {}) {
+          const response = await fetch(`http://127.0.0.1:${bridgePort()}/invoke`, {
+            method: 'POST', headers: bridgeHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify({ cmd, args }), signal: AbortSignal.timeout(60_000),
+          });
+          const result = await response.json();
+          if (!result.ok) throw new Error(`${cmd}: ${result.error}`);
+          return result.data;
+        }
+        const files = (kind) => readdirSync(E).filter((f) => f.startsWith(`${kind}.`)).map((f) => f.slice(kind.length + 1));
+        const read = (kind, id) => (existsSync(path.join(E, `${kind}.${id}`)) ? readFileSync(path.join(E, `${kind}.${id}`), 'utf8') : '');
+        const drawn = (id) => read('out', id).replace(/\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>78]/g, '').replace(/\s+/g, '');
+        const typed = (id) => read('in', id).replace(/^Script.*\n/, '');
+        const alive = (id) => { try { process.kill(Number(id), 0); return true; } catch { return false; } };
+        async function until(what, probe, ms) {
+          const end = Date.now() + ms;
+          while (Date.now() < end) { const seen = await probe(); if (seen) return seen; await sleep(200); }
+          console.log(`no ${what} within ${ms} ms`);
+          return null;
+        }
+        const facts = (node) => Object.fromEntries(Object.entries(node).filter(([k]) => /status|attention|signal|needs|lifecycle/.test(k)));
+        async function start(name) {
+          const mesh = await bridge('create_test_mesh', { name, path: path.join(process.env.RUNNER_TEMP, `${name}-mesh`) });
+          const before = new Set(files('out'));
+          const node = await bridge('create_agent_node', { meshId: mesh.id, name, path: mesh.path, branch: 'main', useWorktree: false, provider: 'claude' });
+          let id = await until('launch by the window', () => files('out').find((f) => !before.has(f)), 8_000);
+          if (!id) {
+            await bridge('spawn_agent', { nodeId: node.id, provider: 'claude' });
+            id = await until('launch by the bridge', () => files('out').find((f) => !before.has(f)), 20_000);
+          }
+          if (!id) throw new Error('Claude Code was not launched');
+          return { mesh, node, id };
+        }
+        async function send({ mesh, node }, text) {
+          const at = Date.now();
+          const outcome = await bridge('mesh_room_send', { meshId: mesh.id, text, recipients: [{ kind: 'node', nodeId: node.id }] }).catch((e) => ({ error: e.message }));
+          console.log(`  sent "${text}" in ${Date.now() - at} ms: ${JSON.stringify(outcome)}`);
+          return { took: Date.now() - at, text: JSON.stringify(outcome) };
+        }
+        const press = async (a, keys) => { for (const data of keys) { await bridge('write_to_agent', { nodeId: a.node.id, data }); await sleep(150); } };
+
+        console.log('== 1. a message while the trust dialog is open');
+        const a = await start('plain');
+        check('the trust dialog is open', await until('trust dialog', () => /Trustthisfolder\?/.test(drawn(a.id)), 30_000));
+        await sleep(1_000);
+        console.log('  node:', JSON.stringify(facts(await bridge('get_agent_node', { nodeId: a.node.id }))));
+        const first = await send(a, 'alpha message');
+        await sleep(1_500);
+        check('nothing is typed into the dialog', !typed(a.id).includes('alpha'), typed(a.id));
+        check('the agent still runs', alive(a.id));
+        check('the message is shown as not delivered', /not staged/.test(first.text));
+        const waiting = facts(await bridge('get_agent_node', { nodeId: a.node.id }));
+        console.log('  node:', JSON.stringify(waiting));
+        check('the node asks for the person', /attention|needs|input/.test(String(waiting.status)) || Object.values(waiting).includes(true), waiting.status);
+
+        console.log('== 2. a message that waits while the dialog is answered');
+        if (alive(a.id)) {
+          const held = send(a, 'bravo message');
+          await sleep(2_000);
+          check('the held message is not typed', !typed(a.id).includes('bravo'));
+          await press(a, ['\x1b[B', '\r']);
+          const second = await held;
+          check('it is delivered without a warning', /"delivered":\[[^\]]/.test(second.text) || !/not staged|unverified/.test(second.text), second.text);
+          await sleep(4_000);
+          const after = drawn(a.id).split('bravomessage');
+          check('the prompt took it', after.length > 1);
+          check('the agent still runs', alive(a.id));
+          console.log('  typed:', JSON.stringify(typed(a.id).slice(-200)));
+          console.log('  drawn:', drawn(a.id).slice(-700));
+          const third = await send(a, 'charlie message');
+          check('an agent at its prompt takes a message at once', third.took < 5_000 && typed(a.id).includes('charlie'), third.took);
+        }
+
+        console.log('== 3. two dialogs, the second after the first was answered');
+        const b = await start('server');
+        check('the trust dialog is open', await until('trust dialog', () => /Trustthisfolder\?/.test(drawn(b.id)), 30_000));
+        await sleep(1_000);
+        await press(b, ['\x1b[B', '\r']);
+        const mcp = await until('MCP server dialog', () => /NewMCPserver/.test(drawn(b.id)), 15_000);
+        check('the MCP server dialog is open', Boolean(mcp));
+        if (!mcp) console.log('  drawn:', drawn(b.id).slice(-700));
+        await sleep(1_000);
+        const fourth = await send(b, 'delta message');
+        check('nothing is typed into the second dialog', !typed(b.id).includes('delta'));
+        check('the message is shown as not delivered', /not staged/.test(fourth.text));
+        await press(b, ['\r']);
+        await sleep(4_000);
+        const fifth = await send(b, 'echo message');
+        check('after the dialogs a message goes through', typed(b.id).includes('echo') && !/unverified|not staged/.test(fifth.text));
+        check('the agent still runs', alive(b.id));
+        console.log(execFileSync('tail', ['-n', '20', path.join(E, 'launches.log')], { encoding: 'utf8' }));
+        process.exit(failed ? 1 : 0);
+        DRIVER
+    - name: Build and start the app
+      shell: bash
+      run: |
+        set -euo pipefail
+        Xvfb :99 -screen 0 1400x900x24 > /dev/null 2>&1 &
+        export DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1
+        eval "$(dbus-launch --sh-syntax)"
+        ./scripts/run-dev.sh --detach --test-bridge --readiness-timeout-seconds 120
+        sleep 5
+        timeout 420 node .tmp/driver.mjs
+    - name: Collect the app's logs
+      if: always()
+      shell: bash
+      run: |
+        cp -r ~/.local/share/com.alond.buildmesh.dev/logs "$EVIDENCE/app-logs" || true
+        cp -r .harness/logs "$EVIDENCE/harness-logs" || true
+        find "$RUNNER_TEMP" -path '*-mesh/.claude/settings.local.json' -exec cat {} + > "$EVIDENCE/settings.json" || true
+        grep -hE 'Handover|handover|attention webhook' "$EVIDENCE"/app-logs/*.log | tail -n 40 || true
+    - if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: start-dialog-${{ matrix.leg }}
+        path: ${{ env.EVIDENCE }}
