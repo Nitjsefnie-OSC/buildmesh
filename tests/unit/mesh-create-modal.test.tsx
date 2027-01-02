@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StrictMode, useState } from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { MeshCreateModal } from '../../src/components/Mesh/MeshCreateModal';
 import { CloneProgressModal } from '../../src/components/Mesh/CloneProgressModal';
@@ -231,6 +231,27 @@ describe('MeshCreateModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
 
     await waitFor(() => expect(screen.getByText(/Repository not found/)).toBeTruthy());
+  });
+
+  it('links the Git download page when a clone finds no Git', async () => {
+    routeInvoke({
+      pick_mesh_folder: () => ({ path: 'D:\\repos', name: 'repos' }),
+      clone_mesh_repo: () => {
+        throw new Error(
+          'Git was not found on this computer.\nInstall it from https://git-scm.com/downloads, then clone again.'
+        );
+      },
+    });
+
+    render(<MeshCreateModal onClose={() => {}} />);
+    await fillCloneForm();
+    fireEvent.click(screen.getByRole('button', { name: /^clone mesh$/i }));
+
+    const message = await screen.findByTestId('mesh-create-failure-message');
+    expect(message.textContent).toBe(
+      'Git was not found on this computer.Install it from https://git-scm.com/downloads, then clone again.'
+    );
+    expect(within(message).getByRole('link').getAttribute('href')).toBe('https://git-scm.com/downloads');
   });
 
   it('locks the clone form controls while the clone is in flight', async () => {

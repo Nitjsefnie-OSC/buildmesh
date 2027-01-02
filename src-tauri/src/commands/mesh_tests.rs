@@ -9,8 +9,8 @@
 #[cfg(test)]
 mod tests {
     use crate::commands::mesh::{
-        can_cut_worktrees_blocking, clone_target_into_mesh, first_error_line,
-        resolve_clone_destination,
+        can_cut_worktrees_blocking, clone_failure, clone_target_into_mesh, first_error_line,
+        resolve_clone_destination, run_clone,
     };
     use crate::services::github::CloneTarget;
 
@@ -147,6 +147,73 @@ mod tests {
         );
         assert_eq!(first_error_line(""), None);
         assert_eq!(first_error_line("  \n\n"), None);
+    }
+
+    #[test]
+    fn a_clone_without_git_names_git_and_where_to_get_it() {
+        let missing = crate::process_util::command_no_window("buildmesh-no-such-program");
+        let err = run_clone(missing).expect_err("a missing program cannot clone");
+        assert!(err.starts_with("Git was not found"), "{err}");
+        assert!(err.contains("https://git-scm.com/downloads"), "{err}");
+
+        for stub in [
+            "xcode-select: note: No developer tools were found, requesting install.\n",
+            "xcode-select: error: No developer tools were found and no install could be requested\n",
+            "xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools)\n",
+        ] {
+            assert_eq!(clone_failure(stub), err, "{stub}");
+        }
+    }
+
+    #[test]
+    fn a_clone_that_needs_sign_in_keeps_gits_error_and_says_how_to_sign_in() {
+        for (stderr, cause, next) in [
+            (
+                "Cloning into 'x'...\nfatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                "fatal: could not read Username",
+                "gh auth login",
+            ),
+            (
+                "Cloning into 'x'...\nremote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/o/x.git/'\n",
+                "fatal: Authentication failed",
+                "gh auth login",
+            ),
+            (
+                "Cloning into 'x'...\nfatal: Cannot prompt because user interactivity has been disabled.\nfatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                "fatal: Cannot prompt",
+                "gh auth login",
+            ),
+            (
+                "Cloning into 'x'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n",
+                "fatal: Could not read from remote repository.",
+                "SSH key",
+            ),
+        ] {
+            let err = clone_failure(stderr);
+            let (first, hint) = err.split_once('\n').expect("a next step on its own line");
+            assert!(
+                first.starts_with(&format!("git clone failed: {cause}")),
+                "{err}"
+            );
+            assert!(hint.contains(next), "{err}");
+        }
+    }
+
+    #[test]
+    fn other_clone_failures_keep_only_gits_error() {
+        for (stderr, expected) in [
+            (
+                "Cloning into 'authentication failed'...\nfatal: unable to access 'https://github.com/o/x.git/': Could not resolve host: github.com\n",
+                "git clone failed: fatal: unable to access 'https://github.com/o/x.git/': Could not resolve host: github.com",
+            ),
+            (
+                "ssh: Could not resolve hostname github.com\nfatal: Could not read from remote repository.\n",
+                "git clone failed: fatal: Could not read from remote repository.",
+            ),
+            ("", "git clone failed (git produced no diagnostic output)"),
+        ] {
+            assert_eq!(clone_failure(stderr), expected);
+        }
     }
 
     /// Drives the whole orchestration for real — destination guard, `git clone`

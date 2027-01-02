@@ -5,6 +5,7 @@ import { useUIStore } from '../../stores/uiStore';
 import { enterMesh } from '../../lib/navigation';
 import { formatElapsed } from '../../lib/nodeGlance';
 import { useTickingNow } from '../../hooks/useTickingNow';
+import { FailureText } from './FailureText';
 
 const SECTION_LABEL = 'text-micro uppercase tracking-wide text-text-muted mb-1.5';
 
@@ -126,7 +127,7 @@ export function CloneProgressModal({
 
       {operation.status === 'failed' && (
         <p role="alert" className="mb-3 text-micro text-status-error break-words">
-          {operation.error}
+          <FailureText message={operation.error ?? ''} />
         </p>
       )}
 

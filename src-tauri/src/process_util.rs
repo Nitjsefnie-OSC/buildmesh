@@ -166,6 +166,7 @@ pub fn run_command_with_timeout(
 #[derive(Debug)]
 pub struct CommandFailure {
     pub started: bool,
+    pub program_missing: bool,
     pub message: String,
 }
 
@@ -173,6 +174,7 @@ impl CommandFailure {
     fn before_start(message: String) -> Self {
         Self {
             started: false,
+            program_missing: false,
             message,
         }
     }
@@ -182,6 +184,7 @@ impl From<String> for CommandFailure {
     fn from(message: String) -> Self {
         Self {
             started: true,
+            program_missing: false,
             message,
         }
     }
@@ -330,9 +333,10 @@ fn run_with_timeout(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| CommandFailure::before_start(format!("failed to spawn {op_name}: {e}")))?;
+    let mut child = cmd.spawn().map_err(|e| CommandFailure {
+        program_missing: e.kind() == io::ErrorKind::NotFound,
+        ..CommandFailure::before_start(format!("failed to spawn {op_name}: {e}"))
+    })?;
     drop(cmd);
     let job = JobHandle::contain(child.id());
     let status = wait_with_deadline(&mut child, job, op_name, timeout, git_operation)?;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { addToast } from '../../stores/toastStore';
 import { formatError } from '../../lib/errorUtils';
+import { FailureText } from './FailureText';
 
 interface MeshCreateFailurePanelProps {
   /**
@@ -102,7 +103,7 @@ export function MeshCreateFailurePanel({
         className="text-micro text-status-error break-words"
         data-testid="mesh-create-failure-message"
       >
-        {shownMessage}
+        <FailureText message={shownMessage} />
       </p>
       {hint && (
         <p className="mt-1 text-micro text-text-secondary break-words" data-testid="mesh-create-failure-hint">
