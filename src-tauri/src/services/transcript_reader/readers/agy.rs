@@ -118,10 +118,11 @@ pub(crate) fn parse_agy_turns_with_text_limit(
         // are notifications degrades as `Empty`, not `ShapeChanged`.
         match val.get("source").and_then(|s| s.as_str()) {
             Some("USER_EXPLICIT") => {
-                let Some(text) = val.get("content").and_then(|c| c.as_str()) else {
+                let Some(content) = val.get("content").and_then(|c| c.as_str()) else {
                     saw_malformed = true;
                     continue;
                 };
+                let text = agy_user_request(content);
                 if is_agy_synthetic(text) || text.trim().is_empty() {
                     continue;
                 }
@@ -174,6 +175,22 @@ pub(crate) fn parse_agy_turns_with_text_limit(
 
 fn is_agy_reply(record: &serde_json::Value) -> bool {
     record.get("type").and_then(|kind| kind.as_str()) == Some("PLANNER_RESPONSE")
+}
+
+pub(crate) fn agy_user_request(content: &str) -> &str {
+    let Some(rest) = content
+        .strip_prefix("<USER_REQUEST>\r\n")
+        .or_else(|| content.strip_prefix("<USER_REQUEST>\n"))
+    else {
+        return content;
+    };
+    let Some((request, _)) = rest
+        .split_once("\r\n</USER_REQUEST>")
+        .or_else(|| rest.split_once("\n</USER_REQUEST>"))
+    else {
+        return content;
+    };
+    request
 }
 
 /// Synthetic AgY user injections — the AGY equivalent of Claude Code's
@@ -417,6 +434,10 @@ mod agy_locator_tests;
 #[cfg(test)]
 #[path = "agy_tool_result_tests.rs"]
 mod agy_tool_result_tests;
+
+#[cfg(test)]
+#[path = "agy_user_request_tests.rs"]
+mod agy_user_request_tests;
 
 #[cfg(test)]
 mod file_contract_tests {
