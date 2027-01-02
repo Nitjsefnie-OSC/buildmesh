@@ -47,6 +47,7 @@ pub(super) struct ProvisionedWorkspace {
     pub routing: crate::agent::launch_routing::PreparedLaunchRouting,
     pub checkout_host_path: String,
     pub worktree_variables: Vec<crate::models::ResolvedWorktreeVariable>,
+    pub hooks_installed: bool,
 }
 
 pub(super) fn should_prepare_muse_context(
@@ -717,6 +718,7 @@ pub(super) async fn provision_workspace(
         ))
     })
     .await;
+    let hooks_installed = matches!(&provisioning, Ok((_, Ok(()))));
     match provisioning {
         Ok((trust, hooks)) => {
             let trust_ok = trust.is_ok();
@@ -792,6 +794,7 @@ pub(super) async fn provision_workspace(
         routing,
         checkout_host_path,
         worktree_variables,
+        hooks_installed,
     })
 }
 

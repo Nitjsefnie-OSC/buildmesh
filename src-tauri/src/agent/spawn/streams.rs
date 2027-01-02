@@ -38,6 +38,7 @@ pub(super) async fn start_streams(
         writer,
         job,
         launch_prompt,
+        hooks_installed,
     } = launched;
     let adapter = provider.adapter();
     let reader_alive = Arc::new(AtomicBool::new(true));
@@ -82,6 +83,7 @@ pub(super) async fn start_streams(
         deliberate_kill,
         spawn_start: timer.start(),
         mesh_id,
+        reports_start: hooks_installed && adapter.reports_session_start(),
     };
     let generation = register_agent(spawned_session.clone(), child, writer, master, job);
     tracing::info!("start_streams: stored agent process");

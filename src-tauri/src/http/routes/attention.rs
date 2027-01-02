@@ -362,6 +362,7 @@ pub async fn handle_post(req: &ParsedRequest) -> Response {
                 }
                 return Ok(Applied::StaleDropped);
             }
+            crate::agent::process::PROCESS_REGISTRY.mark_started(session_id);
             detail.provider = Some(provider_owned);
 
             let codex_permission_pending =

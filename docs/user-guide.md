@@ -1702,6 +1702,14 @@ dispatching. If the harness does not take the submit, the text is left staged in
 that node's input box, so you can press Enter (or edit it) yourself rather than
 losing the handover.
 
+Claude Code can ask something when it starts, such as whether to trust the
+folder. A handover or a Mesh Channel message to a node that is still starting
+waits up to ten seconds. If the agent has not reached its prompt by then, nothing
+is typed, the message is reported as not delivered and the node shows that it
+needs you: answer the question in its terminal, then send again. An agent that
+has not reported its start gets the message with the note "Delivery is
+unverified".
+
 ## Harnesses and capabilities
 
 The Spawn Menu lists detected harnesses. Each harness's configurations submenu

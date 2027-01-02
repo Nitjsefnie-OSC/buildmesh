@@ -69,6 +69,38 @@ impl AgentProcessRegistry {
         }
     }
 
+    pub(crate) fn mark_started(&self, session_id: i64) {
+        if let Some(agent) = self.get(&session_id) {
+            agent.started.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub(crate) fn has_started(&self, session_id: i64) -> bool {
+        self.get(&session_id)
+            .is_some_and(|agent| agent.started.load(Ordering::SeqCst))
+    }
+
+    pub(crate) fn is_starting(&self, session_id: i64) -> bool {
+        self.get(&session_id).is_some_and(|agent| {
+            agent.reports_start.load(Ordering::SeqCst) && !agent.started.load(Ordering::SeqCst)
+        })
+    }
+
+    pub(crate) fn claim_started_input(
+        &self,
+        session_id: i64,
+        hold: std::time::Duration,
+    ) -> Result<String, InputUnavailable> {
+        let deadline = std::time::Instant::now() + hold;
+        while self.is_starting(session_id) {
+            if std::time::Instant::now() >= deadline {
+                return Err(InputUnavailable::Starting);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        self.claim_handover_input(session_id)
+    }
+
     pub fn write_bytes(&self, session_id: i64, data: &[u8]) -> Result<InputOutcome, String> {
         self.write_input_with_framing(session_id, data, InputFraming::ByteStream)
     }

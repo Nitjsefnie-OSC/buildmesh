@@ -174,6 +174,13 @@ const CLAUDE_HOOKS: HookProvisioningSpec<'static> = HookProvisioningSpec {
         ownership: CLAUDE_OWNERSHIP,
         events: &[
             EventRule {
+                name: "SessionStart",
+                optional: false,
+                merge: EventMerge::MatcherGroup {
+                    matcher: Some("startup|resume"),
+                },
+            },
+            EventRule {
                 name: "Notification",
                 optional: false,
                 merge: EventMerge::MatcherGroup { matcher: Some("") },
@@ -368,6 +375,7 @@ pub(super) struct SpawnedSession {
     pub deliberate_kill: Arc<AtomicBool>,
     pub spawn_start: std::time::Instant,
     pub mesh_id: i64,
+    pub reports_start: bool,
 }
 
 /// Insert the agent into [`PROCESS_REGISTRY`] and return the generation the
@@ -385,6 +393,7 @@ pub(super) fn register_agent(
         deliberate_kill,
         spawn_start,
         mesh_id,
+        reports_start,
     } = session;
     // Issue #1122: spawn the dedicated PTY writer thread and stand up
     // the bounded channel *before* the registry `insert` so a concurrent
@@ -404,8 +413,7 @@ pub(super) fn register_agent(
         .spawn(move || pty_writer_thread(session_id, writer, writer_rx, writer_queue))
         .expect("failed to spawn PTY writer thread");
 
-    PROCESS_REGISTRY.insert(
-        session_id,
+    let process =
         // The reader thread gets its own handles to the shared flags, so the
         // registry entry and the reader keep observing one flag instance.
         AgentProcess::new(AgentProcessParams {
@@ -420,8 +428,11 @@ pub(super) fn register_agent(
             reader_handle: None,
             spawn_start,
             mesh_id,
-        }),
-    )
+        });
+    process
+        .reports_start
+        .store(reports_start, std::sync::atomic::Ordering::SeqCst);
+    PROCESS_REGISTRY.insert(session_id, process)
 }
 
 #[cfg(test)]
@@ -531,6 +542,7 @@ mod tests {
                 deliberate_kill: Arc::new(AtomicBool::new(false)),
                 spawn_start: std::time::Instant::now(),
                 mesh_id: 0,
+                reports_start: false,
             },
             child,
             Box::new(RecordingWriter {

@@ -73,6 +73,7 @@ pub(super) struct LaunchedProcess {
     /// Whether the command line carried a first prompt; see
     /// [`launch_carries_prompt`].
     pub launch_prompt: bool,
+    pub hooks_installed: bool,
 }
 
 /// Whether a launch hands the harness a first prompt on its command line.
@@ -97,6 +98,7 @@ pub(super) async fn launch_process(
         routing,
         checkout_host_path,
         worktree_variables,
+        hooks_installed,
     } = provisioned;
     let LaunchParams {
         rows,
@@ -399,6 +401,7 @@ pub(super) async fn launch_process(
         writer,
         job,
         launch_prompt,
+        hooks_installed,
     })
 }
 

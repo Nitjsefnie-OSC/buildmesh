@@ -239,7 +239,7 @@ fn input_blocker(reason: InputUnavailable) -> Blocker {
     match reason {
         InputUnavailable::MissingProcess => Blocker::ProcessUnavailable,
         InputUnavailable::Draft => Blocker::InputDraft,
-        InputUnavailable::UnknownInput => Blocker::InputUncertain,
+        InputUnavailable::UnknownInput | InputUnavailable::Starting => Blocker::InputUncertain,
         InputUnavailable::Paste => Blocker::InputPaste,
     }
 }

@@ -475,15 +475,14 @@ pub(crate) fn submit_prompt(
         PreparedPrompt,
     };
     use crate::agent::session_lifecycle::LifecycleKind;
-    let input =
-        registry
-            .claim_handover_input(node_id)
-            .map_err(|unavailable| match unavailable {
-                InputUnavailable::MissingProcess => {
-                    UnsentPrompt::Failed(InputWriteError::Closed.to_string())
-                }
-                _ => UnsentPrompt::InputUnavailable(handover_refusal(unavailable)),
-            })?;
+    let input = registry
+        .claim_started_input(node_id, START_HOLD)
+        .map_err(|unavailable| match unavailable {
+            InputUnavailable::MissingProcess => {
+                UnsentPrompt::Failed(InputWriteError::Closed.to_string())
+            }
+            _ => UnsentPrompt::InputUnavailable(handover_refusal(unavailable)),
+        })?;
     let prompt = PreparedPrompt::for_adapter(node_id, adapter, text);
     let permission_requested = std::cell::Cell::new(false);
     let outcome = prompt_delivery::deliver(
@@ -619,6 +618,9 @@ pub async fn handover_to_agent(
     .await
 }
 
+const START_HOLD: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
+
 fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
     match unavailable {
         InputUnavailable::MissingProcess => "The agent process is not running",
@@ -631,6 +633,9 @@ fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
         InputUnavailable::UnknownInput => {
             "The node's terminal is still receiving a key. Send again in a moment"
         }
+        InputUnavailable::Starting => {
+            "The agent is still starting, or its terminal shows a start-up question. Check the terminal, then send again. If the agent is already at its prompt, type a message there first"
+        }
     }
 }
 
@@ -638,18 +643,22 @@ pub(super) fn deliver_handover_prompt(
     registry: &AgentProcessRegistry,
     adapter: &dyn crate::agent::provider::AgentProvider,
     prepared: &crate::agent::prompt_delivery::PreparedPrompt,
-    mark_attention: impl FnOnce(),
+    mut mark_attention: impl FnMut(),
 ) -> Result<Option<String>, String> {
     use crate::agent::prompt_delivery::{
         self, DeliveryMode, DeliveryProgress, DeliveryRequest, ObservationRequirement,
     };
     let target_node_id = prepared.node_id();
     let input = registry
-        .claim_handover_input(target_node_id)
+        .claim_started_input(target_node_id, START_HOLD)
         .map_err(|unavailable| {
+            if unavailable == InputUnavailable::Starting {
+                mark_attention();
+            }
             tracing::info!(target_node_id, ?unavailable, "Handover refused");
             format!("Handover was not staged: {}", handover_refusal(unavailable))
         })?;
+    let started = registry.has_started(target_node_id) || adapter.descriptor().is_plain_terminal;
     let observation = if crate::circuit::evaluator::is_circuit_piloted(target_node_id) {
         ObservationRequirement::Required
     } else {
@@ -678,7 +687,12 @@ pub(super) fn deliver_handover_prompt(
             "Text staged. Check the node before sending again ({stop})."
         )));
     }
-    Ok(None)
+    Ok((!started).then(|| {
+        format!(
+            "Delivery is unverified: {} had not reported that it was ready. Check the node's terminal.",
+            adapter.ui().label
+        )
+    }))
 }
 
 #[command]

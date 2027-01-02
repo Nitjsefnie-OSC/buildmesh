@@ -303,6 +303,10 @@ impl AgentProvider for AnthropicAdapter {
         true
     }
 
+    fn reports_session_start(&self) -> bool {
+        true
+    }
+
     fn launch_instruction_args(
         &self,
         text: &str,
