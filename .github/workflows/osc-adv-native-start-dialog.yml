@@ -147,6 +147,14 @@ jobs:
         }
         const press = async (a, keys) => { for (const data of keys) { await bridge('write_to_agent', { nodeId: a.node.id, data }); await sleep(150); } };
 
+        // Buildmesh starts Claude Code with --dangerously-skip-permissions, which has a question of its own, last of all.
+        const acceptBypass = async (a) => {
+          const open = await until('bypass permissions dialog', () => /Yes,Iaccept/.test(drawn(a.id)), 15_000);
+          check('the bypass permissions dialog is open', Boolean(open));
+          await sleep(500);
+          await press(a, ['\x1b[B', '\r']);
+        };
+
         console.log('== 1. a message while the trust dialog is open');
         const a = await start('plain');
         check('the trust dialog is open', await until('trust dialog', () => /Trustthisfolder\?/.test(drawn(a.id)), 30_000));
@@ -167,6 +175,10 @@ jobs:
           await sleep(2_000);
           check('the held message is not typed', !typed(a.id).includes('bravo'));
           await press(a, ['\x1b[B', '\r']);
+          await until('bypass permissions dialog', () => /Yes,Iaccept/.test(drawn(a.id)), 15_000);
+          await sleep(1_000);
+          check('it is not typed into the next dialog either', !typed(a.id).includes('bravo'));
+          await acceptBypass(a);
           const second = await held;
           check('it is delivered without a warning', /"delivered":\[[^\]]/.test(second.text) || !/not staged|unverified/.test(second.text), second.text);
           await sleep(4_000);
@@ -192,6 +204,7 @@ jobs:
         check('nothing is typed into the second dialog', !typed(b.id).includes('delta'));
         check('the message is shown as not delivered', /not staged/.test(fourth.text));
         await press(b, ['\r']);
+        await acceptBypass(b);
         await sleep(4_000);
         const fifth = await send(b, 'echo message');
         check('after the dialogs a message goes through', typed(b.id).includes('echo') && !/unverified|not staged/.test(fifth.text));
