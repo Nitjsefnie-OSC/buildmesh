@@ -10,7 +10,7 @@ function scenario() {
     custom_commands: [],
   };
   const nodeDefaults = {
-    env: 'windows', provider: 'anthropic', cli_session_id: null, worktree_name: null, use_worktree: true, source_issue: null,
+    env: 'windows', provider: 'claude', cli_session_id: null, worktree_name: null, use_worktree: true, source_issue: null,
     source_pr: null, head_repo_owner: null, head_repo_clone_url: null, source_pr_pinned_sha: null, is_pinned: false,
     signal_health: null, worktree_path: null, created_at: '1970-01-01T00:00:00Z', branch: 'origin/main',
   };

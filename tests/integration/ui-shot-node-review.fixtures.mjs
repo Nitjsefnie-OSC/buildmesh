@@ -1,6 +1,6 @@
 import { defaultFixtures } from '../../scripts/ui-mock/tauri-mock.mjs';
 
-const configuration = { id: 'launch/parser-review', name: 'Parser review configuration', spawn_option_id: 'anthropic', model: null, effort: null, extra_args: null };
+const configuration = { id: 'launch/parser-review', name: 'Parser review configuration', spawn_option_id: 'claude', model: null, effort: null, extra_args: null };
 export default {
   list_agent_nodes: [{ ...defaultFixtures.list_agent_nodes[0], name: 'Fix parser', status: 'ready' }],
   list_spawn_configurations: [configuration],

@@ -171,7 +171,7 @@ export default async function ({ page }) {
   const search = page.getByTestId('grid-search-input');
   await expect(search).toBeVisible();
   await search.fill('alpha');
-  await page.getByLabel('Filter provider').selectOption('anthropic');
+  await page.getByLabel('Filter provider').selectOption('claude');
   await page.getByLabel('Filter status').selectOption('running');
 
   const chips = page.locator('#grid-filter-panel [aria-label^="Remove "]');

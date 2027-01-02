@@ -6,12 +6,12 @@ function scenario() {
   const hour = 60 * minute;
   const iso = at => new Date(at).toISOString();
   const nodeDefaults = {
-    env: 'windows', provider: 'anthropic', cli_session_id: null, worktree_name: null, use_worktree: true, source_issue: null,
+    env: 'windows', provider: 'claude', cli_session_id: null, worktree_name: null, use_worktree: true, source_issue: null,
     source_pr: null, head_repo_owner: null, head_repo_clone_url: null, source_pr_pinned_sha: null, is_pinned: false,
     signal_health: null, worktree_path: null, created_at: '1970-01-01T00:00:00Z', mesh_id: 1, path: '/home/user/buildmesh', branch: 'origin/main',
   };
   const question = {
-    session_id: 2, provider: 'anthropic', kind: 'question_requested', status: 'awaiting_input', provider_event: null,
+    session_id: 2, provider: 'claude', kind: 'question_requested', status: 'awaiting_input', provider_event: null,
     provider_session_id: null, completion_reason: null, transcript_path: null, timestamp: iso(now - 22 * minute), signal_health: 'ok',
     semantic_turn: null, message: 'The diff parser has two call sites. Which one should own hunk splitting?',
     request: { choices: ['Keep it in `src/diff/parser.rs`', 'Move it to the renderer', 'Split it into a shared module'] },

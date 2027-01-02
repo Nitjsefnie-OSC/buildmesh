@@ -1,6 +1,6 @@
 const nodeDefaults = {
   env: 'windows',
-  provider: 'anthropic',
+  provider: 'claude',
   cli_session_id: null,
   worktree_name: null,
   use_worktree: true,
