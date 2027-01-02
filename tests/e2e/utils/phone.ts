@@ -65,8 +65,13 @@ export async function openPhone(
   await expect(page.getByTestId('node-list')).toBeVisible();
 }
 
+export async function openNodeDetails(page: Page, id: number = readyNode.id) {
+  await page.getByTestId(`node-${id}`).click();
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+}
+
 export async function openCreatePr(page: Page) {
-  await page.getByTestId(`node-${readyNode.id}`).click();
+  await openNodeDetails(page);
   await page.getByRole('button', { name: 'Review changes' }).click();
   await page.getByTestId('open-create-pr').click();
   const sheet = page.getByRole('dialog', { name: 'Create Pull Request' });
@@ -82,8 +87,9 @@ export async function openNewNodeSheet(page: Page) {
   return sheet;
 }
 
-export async function openStartReview(page: Page) {
-  await page.getByTestId(`node-${readyNode.id}`).click();
+export async function openStartReview(page: Page, { providersReported = true } = {}) {
+  if (providersReported) await openNodeDetails(page);
+  else await page.getByTestId(`node-${readyNode.id}`).click();
   await page.getByRole('button', { name: 'Start review…' }).click();
   return page.getByRole('dialog', { name: 'Start review' });
 }

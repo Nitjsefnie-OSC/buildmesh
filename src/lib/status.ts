@@ -208,6 +208,24 @@ export type LiveStatusCapabilities = Pick<
   'requires_attention_hook' | 'supports_passive_turn_watcher' | 'is_plain_terminal'
 >;
 
+type UplinkNode = Pick<AgentNode, 'provider' | 'launch_configuration'>;
+
+const reportedChatTier = (node: UplinkNode, providers?: readonly ProviderCapabilityRow[]) => nodeHarnessIds(node)
+  .map(id => providers?.find(provider => provider.id === id || provider.harness_id === id)?.capabilities?.structured_chat)
+  .find(Boolean);
+
+export function reportsUplink(node: UplinkNode, providers?: readonly ProviderCapabilityRow[]): boolean {
+  const tier = reportedChatTier(node, providers);
+  return tier === 'projected' || tier === 'native';
+}
+
+export function hasUplink(node: UplinkNode, providers?: readonly ProviderCapabilityRow[]): boolean {
+  if (reportedChatTier(node, providers)) return reportsUplink(node, providers);
+  const harness = nodeHarnessIds(node).map(harnessIdForProvider).find(Boolean);
+  const tier = harness && HARNESS_REVIEW_ELIGIBILITY[harness].structured_chat;
+  return tier === 'projected' || tier === 'native';
+}
+
 export function hasLimitedLiveStatus(capabilities: LiveStatusCapabilities | null | undefined): boolean {
   return Boolean(
     capabilities
@@ -233,20 +251,24 @@ type ProviderCapabilityRow = {
   id: string;
   harness_id?: string;
   configuration?: unknown;
-  capabilities?: LiveStatusCapabilities | null;
+  capabilities?: (LiveStatusCapabilities & Partial<Pick<HarnessCapabilities, 'structured_chat'>>) | null;
 };
 
-export function signalCapabilitiesForNode(
-  node: Pick<AgentNode, 'provider' | 'launch_configuration'>,
-  providers: readonly ProviderCapabilityRow[] | undefined,
-): LiveStatusCapabilities | undefined {
-  const ids = [
+function nodeHarnessIds(node: Pick<AgentNode, 'provider' | 'launch_configuration'>): string[] {
+  return [
     node.provider,
     node.launch_configuration?.spawn_option_id,
     node.launch_configuration?.id,
     node.launch_configuration?.resolved?.harness.id,
     node.launch_configuration?.resolved?.harness.harness,
   ].filter((id): id is string => Boolean(id));
+}
+
+export function signalCapabilitiesForNode(
+  node: Pick<AgentNode, 'provider' | 'launch_configuration'>,
+  providers: readonly ProviderCapabilityRow[] | undefined,
+): LiveStatusCapabilities | undefined {
+  const ids = nodeHarnessIds(node);
   for (const id of ids) {
     const exact = providers?.find((provider) => provider.id === id);
     if (completeLiveStatusCapabilities(exact?.capabilities)) return exact.capabilities;
