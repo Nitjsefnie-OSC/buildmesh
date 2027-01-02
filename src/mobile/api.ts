@@ -18,6 +18,7 @@ const TOKEN_STORAGE_KEY = "buildmesh_token";
 // `import { Provider } from "../api"` call sites keep compiling — distinct
 // from the generated `Provider` string union scoped inside `AgentNode.ts`
 // (the provider-id enum, e.g. "anthropic"/"minimax").
+import type { HarnessCommands } from '../types/generated/HarnessCommands';
 import type { NodeUplink } from '../types/generated/NodeUplink';
 import type { UplinkDelivery } from '../types/generated/UplinkDelivery';
 import type { UplinkPrompt } from '../types/generated/UplinkPrompt';
@@ -521,6 +522,12 @@ export async function sendUplinkPrompt(nodeId: number, key: string, text: string
 
 export async function findUplinkFiles(nodeId: number, query: string): Promise<string[]> {
   return (await apiFetch(`/api/nodes/${nodeId}/uplink/files?${new URLSearchParams({ q: query })}`)).json();
+}
+
+export async function getUplinkCommands(nodeId: number): Promise<HarnessCommands> {
+  const body: unknown = await (await apiFetch(`/api/nodes/${nodeId}/uplink/commands`)).json();
+  if (body && typeof body === 'object' && 'commands' in body && Array.isArray(body.commands)) return body as HarnessCommands;
+  throw new Error('The commands could not be read.');
 }
 
 export async function listNodeReviews(nodeId: number, signal?: AbortSignal): Promise<NodeReviewOption[]> {
