@@ -1,0 +1,46 @@
+name: OSC probe of 3396
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Claude Code at its trust dialog and after it
+        shell: bash
+        run: |
+          command -v tmux || { [ "$RUNNER_OS" = macOS ] && brew install tmux || sudo apt-get install -y tmux; }
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+          cd "$RUNNER_TEMP"
+          key="probe-$(head -c 30 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"
+          export ANTHROPIC_API_KEY="$key"
+          printf '{"hasCompletedOnboarding":true,"theme":"dark","customApiKeyResponses":{"approved":["%s"],"rejected":[]}}' "${key: -20}" > ~/.claude.json
+          mkdir -p project/.claude && cd project && git init -q .
+          log="$RUNNER_TEMP/hooks.log"; : > "$log"
+          python3 - "$log" <<'PY'
+          import json, sys
+          names = ["SessionStart", "Setup", "InstructionsLoaded", "Notification", "UserPromptSubmit", "Stop", "SessionEnd"]
+          hook = lambda n: [{"hooks": [{"type": "command", "command": f"echo \"$(date +%T) {n} $(head -c 600)\" >> {sys.argv[1]}"}]}]
+          json.dump({"hooks": {n: hook(n) for n in names}}, open(".claude/settings.local.json", "w"))
+          PY
+          show() { echo "===== $1 ($(date +%T))"; tmux capture-pane -p -t "$2" | grep -v '^ *$'; echo "--- hooks"; cat "$log"; echo "--- modes"; grep -aoE $'\x1b\\[\\?[0-9;]+[hl]' "$RUNNER_TEMP/$2.raw" | tr -d '\033' | uniq -c | head -40; }
+          start() { tmux new-session -d -s "$1" -x 120 -y 45 "sleep 1; claude $2"; tmux pipe-pane -t "$1" "cat > '$RUNNER_TEMP/$1.raw'"; }
+          start first ''
+          sleep 15; show "start in a folder it does not trust" first
+          tmux send-keys -t first -l 'hello from the channel'; sleep 3; show "text typed into it" first
+          tmux send-keys -t first Enter; sleep 10; show "after Enter" first
+          tmux kill-session -t first 2>/dev/null || true; echo ==== >> "$log"
+          start second ''
+          sleep 12; show "the second start" second
+          tmux send-keys -t second Enter; sleep 8; show "after Enter" second
+          tmux kill-session -t second 2>/dev/null || true; echo ==== >> "$log"
+          start third ''
+          for i in 1 2 3 4 5 6 7 8; do sleep 1; echo "$i s: $(tail -n 1 "$log" | cut -c1-60) | $(tmux capture-pane -p -t third | grep -v '^ *$' | tail -n 3 | tr '\n' '|' | cut -c1-200)"; done
+          show "a trusted start" third
