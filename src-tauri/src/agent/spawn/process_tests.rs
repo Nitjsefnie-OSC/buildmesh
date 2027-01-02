@@ -641,8 +641,6 @@ fn a_writer_thread_that_exits_cleanly_also_zeroes_the_gauge() {
     assert_eq!(queue.snapshot(), (0, 0));
 }
 
-/// Records every `write` and signals when `flush` runs, so the test
-/// observes the production writer thread's `write_all` boundary.
 struct RecordingWriter {
     chunks: Arc<Mutex<Vec<Vec<u8>>>>,
     flushed: std::sync::mpsc::Sender<()>,
@@ -668,8 +666,6 @@ impl Drop for KillSession {
     }
 }
 
-/// Issue #1498 traced a 17,508-byte Windows paste. The body contains
-/// newlines so a line-pacing workaround fails this contract.
 fn large_bracketed_paste() -> Vec<u8> {
     const PASTE_LEN: usize = 17_508;
     let open = b"\x1b[200~";
@@ -689,13 +685,6 @@ fn large_bracketed_paste() -> Vec<u8> {
     paste
 }
 
-/// `write_to_agent` forwards the whole IPC string through
-/// `PROCESS_REGISTRY.write_bytes` before any newline handling.
-/// Calling that registry method on an agent installed by
-/// `register_agent` is the PTY half of the command: the production
-/// `pty_writer_thread` must `write_all` the paste as one buffer.
-/// A newline payload also consults the process database after the
-/// write, which is a separate attention-signal path.
 #[test]
 fn write_to_agent_delivers_a_large_paste_as_one_pty_write() {
     let session_id = -915_1498;
