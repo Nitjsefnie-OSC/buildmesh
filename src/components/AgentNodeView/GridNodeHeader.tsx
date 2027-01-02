@@ -32,6 +32,7 @@ import { StalledInputBadge } from '../shared/StalledInputBadge';
 import type { SpawnOption } from '../../lib/groups';
 import { getMeshColor } from '../../lib/meshColors';
 import type { CircuitAgentOwnership } from '../../types/generated/CircuitAgentOwnership';
+import { useAgentWindowsStore } from '../../stores/agentWindowsStore';
 import { isPageNode, useBrowserStore } from '../../stores/browserStore';
 import { BrowserIcon } from '../shared/BrowserIcon';
 import { ProviderIcon } from '../Providers/ProviderIcon';
@@ -118,7 +119,7 @@ export const HEADER_TIER_BREAKPOINTS = {
   badgeLabel: 600,
 } as const;
 
-const NEEDS_LABEL_ROOM = 100;
+const EXTRA_ROOM = 100;
 
 export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attentionOutcome, onReveal, onBuildRun, onOpenBrowser, dragHandleProps }: GridNodeHeaderProps) {
   const node = useAgentNodeStore(s => s.nodesById[nodeId]);
@@ -131,6 +132,7 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
   // Issue #1530 — stalled input is tracked per node, so this header reads only
   // its own entry and can never show (or hide) another node's stall.
   const stall = useAgentNodeStore(s => s.stalledInputs[nodeId] ?? null);
+  const hasWindows = useAgentWindowsStore(s => Boolean(s.byNode[nodeId]?.windows.length));
   const meshesById = useMeshStore(s => s.meshesById);
   const isSingleMode = useUIStore(s => s.viewMode === 'single');
   const exitSingleMode = useUIStore(s => s.exitSingleMode);
@@ -220,8 +222,11 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
   const outcomeCount = attentionOutcome?.nodeIds.length ?? 0;
   const tightHeader = width < HEADER_TIER_BREAKPOINTS.statusRow;
   const needs = Number(Boolean(attentionOutcome)) + Number(canResume);
-  const stacked = tightHeader || (needs > 0 && width < HEADER_TIER_BREAKPOINTS.attentionLabel);
-  const labelRoom = stacked ? width : width - needs * NEEDS_LABEL_ROOM;
+  const hasBadge = lostConversation || signalUnavailable || Boolean(stall);
+  const extras = needs + Number(hasWindows) + Number(hasBadge);
+  const stacked = tightHeader || (needs > 0 && width < HEADER_TIER_BREAKPOINTS.attentionLabel + (extras - 1) * EXTRA_ROOM);
+  const labelRoom = stacked ? width : width - extras * EXTRA_ROOM;
+  const compactPills = !stacked && labelRoom < HEADER_TIER_BREAKPOINTS.compact;
   const soloLabel = isSingleMode ? 'Restore grid layout' : 'Maximize agent node';
   const movedActions: MovedAction[] = [
     ...(compactHeader ? [
@@ -231,7 +236,8 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
     ] : []),
     ...(tightHeader ? [{ label: soloLabel, run: handleToggleSolo }] : []),
   ];
-  const compactBadges = labelRoom < HEADER_TIER_BREAKPOINTS.badgeLabel;
+  const badgeRoom = labelRoom + (hasBadge && !stacked ? EXTRA_ROOM : 0);
+  const compactBadges = badgeRoom < HEADER_TIER_BREAKPOINTS.badgeLabel;
   const badges = <>
     {lostConversation && <MissingSessionIdBadge compact={compactBadges} />}
     {signalUnavailable && <SignalHealthBadge compact={compactBadges} health={node.signal_health} capabilities={signalCapabilities} />}
@@ -263,7 +269,7 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
         {!tightHeader && badges}
       </div>
       <div data-testid="grid-node-header-status" onPointerDown={stopFromControl} onDoubleClick={stopFromControl} onClick={stopFromControl}
-        className={`flex min-w-0 items-center gap-1.5 empty:hidden ${stacked ? 'order-last basis-full' : ''}`}>
+        className={`flex min-w-0 items-center gap-x-1.5 empty:hidden ${stacked ? 'order-last basis-full flex-wrap gap-y-0.5' : ''}`}>
         {tightHeader && badges}
         {attentionOutcome && <button type="button" onPointerDown={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); onReveal?.(); }}
@@ -281,8 +287,8 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
         <span className="truncate">{attentionOutcome.label}</span>
         {outcomeCount > 1 && <span aria-hidden="true" className="tabular-nums">{outcomeCount}</span>}
       </button>}
-        <AgentWindowsPill nodeId={node.id} compact={compactHeader && !stacked} onRun={() => onBuildRun(node.id, 'run')} />
-        {openPr && <PrPill nodeId={node.id} meshId={node.mesh_id} gitPath={gitPath} openPr={openPr} providers={providerList} compact={compactHeader && !stacked} />}
+        <AgentWindowsPill nodeId={node.id} compact={compactPills} onRun={() => onBuildRun(node.id, 'run')} />
+        {openPr && <PrPill nodeId={node.id} meshId={node.mesh_id} gitPath={gitPath} openPr={openPr} providers={providerList} compact={compactPills} />}
         {canResume && <button type="button" onClick={handleResume} aria-label="Resume agent" title="Resume agent"
           data-testid="grid-resume-button" className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-accent-violet-strong hover:bg-accent-violet/10">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

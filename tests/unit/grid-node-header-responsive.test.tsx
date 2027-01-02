@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { useAgentWindowsStore } from '../../src/stores/agentWindowsStore';
 import { useUIStore } from '../../src/stores/uiStore';
 
 // ----- Fake ResizeObserver -------------------------------------------------
@@ -293,6 +294,7 @@ describe('GridNodeHeader actions and outcome by width', () => {
     kind: 'needs_input', phase: 'waiting', tone: 'warning', label: 'Needs input',
     detail: 'This agent is waiting for your input.', nodeId: NODE.id, nodeIds: [NODE.id],
   };
+  const WINDOWS = { node_id: NODE.id, windows: [{ id: 1, title: 'Space game' }], pages: [], instructed: true, took_focus: false, revision: 1 };
   const MOVED = ['Build', 'Run', 'Terminal', 'Browser', 'Start review or circuit'];
 
   function renderCallbacks(width: number, props: Partial<Parameters<typeof GridNodeHeader>[0]> = {}) {
@@ -307,6 +309,7 @@ describe('GridNodeHeader actions and outcome by width', () => {
   const isStacked = () => screen.getByTestId('grid-node-header-status').classList.contains('basis-full');
 
   beforeEach(setupCommonState);
+  afterEach(() => useAgentWindowsStore.setState({ byNode: {} }));
 
   it.each([162, 222, 300, 379, 380, 500, 700])('gives each action one route at %ipx', width => {
     renderCallbacks(width);
@@ -348,6 +351,30 @@ describe('GridNodeHeader actions and outcome by width', () => {
     renderCallbacks(width, { attentionOutcome: NEEDS_INPUT });
     expect(screen.getByTestId('circuit-outcome-chip').textContent).toBe('Needs input');
     expect(isStacked()).toBe(width < 500);
+  });
+
+  it.each([
+    [{ resume: true }, 600], [{ windows: true }, 600], [{ badge: true }, 600],
+    [{ resume: true, windows: true }, 700], [{ resume: true, windows: true, badge: true }, 800],
+  ])('keeps the outcome on its own line for longer beside %o', ({ resume, windows, badge }: { resume?: boolean; windows?: boolean; badge?: boolean }, single) => {
+    seedAgentNodes([{ ...NODE, status: resume ? 'suspended' : 'running', cli_session_id: 'session', signal_health: badge ? 'degraded' : 'ok' }], NODE.id);
+    if (windows) useAgentWindowsStore.setState({ byNode: { [NODE.id]: WINDOWS } });
+    const { root } = renderCallbacks(single - 1, { attentionOutcome: NEEDS_INPUT });
+    expect(isStacked()).toBe(true);
+    fireResize(root, single);
+    expect(isStacked()).toBe(false);
+  });
+
+  it('shortens the pull request and the windows to icons when a card at rest has no room for their words', () => {
+    setupWithSummaryAndPr();
+    useAgentWindowsStore.setState({ byNode: { [NODE.id]: WINDOWS } });
+    const { root } = renderCallbacks(479);
+    expect(screen.queryByText('PR #123')).toBeNull();
+    expect(screen.queryByText('1 window')).toBeNull();
+    fireResize(root, 480);
+    expect(screen.getByText('PR #123')).toBeTruthy();
+    expect(screen.getByText('1 window')).toBeTruthy();
+    expect(isStacked()).toBe(false);
   });
 
   it('adds no line for a pull request alone', () => {

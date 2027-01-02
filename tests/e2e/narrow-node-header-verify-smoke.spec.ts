@@ -36,6 +36,31 @@ async function openNodes(page: Page, theme = 'dark', width = 1440) {
   await expect(card(page, 5)).toBeVisible();
 }
 
+async function openFullCard(page: Page) {
+  const member = { ...fixtures.list_agent_nodes[0], signal_health: 'degraded' };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(buildInitScript({
+    ...fixtures,
+    list_agent_nodes: [
+      { ...member, id: 1, status: 'suspended', cli_session_id: 'session-1' },
+      { ...member, id: 2, status: 'awaiting_input', position: 1 },
+    ],
+  }));
+  await page.addInitScript(() => {
+    localStorage.setItem('buildmesh.view-mode', 'all');
+    localStorage.setItem('buildmesh.node-groups', '[[1,2]]');
+  });
+  await page.goto('/');
+  await expect(header(page, 1).getByTestId('grid-resume-button')).toBeVisible();
+}
+
+const showWindows = (page: Page, titles: string[]) => page.evaluate(names => {
+  const mock = (window as unknown as { __BUILDMESH_MOCK__: { emit: (event: string, payload: unknown) => void } }).__BUILDMESH_MOCK__;
+  mock.emit('agent-windows-updated', {
+    node_id: 1, windows: names.map((title, id) => ({ id, title })), pages: [], instructed: true, took_focus: false, revision: names.length,
+  });
+}, titles);
+
 const card = (page: Page, id: number) => page.locator(`[data-node-card-id="${id}"]`);
 const header = (page: Page, id: number) => card(page, id).getByTestId('grid-node-header');
 
@@ -78,6 +103,25 @@ for (const width of [180, 240, 380, 500]) {
       await expectReadable(page, id, outcome);
       await testInfo.attach(`${width}px-${STATES[id - 1].status}`, { body: await header(page, id).screenshot(), contentType: 'image/png' });
     }
+  });
+}
+
+for (const width of [180, 240, 380, 500, 600, 700]) {
+  test(`a ${width}px card that needs input, can resume and has a warning, a pull request and windows keeps all of them whole`, async ({ page }, testInfo) => {
+    await openFullCard(page);
+    const bar = header(page, 1);
+    const check = async (name: string) => {
+      await expectReadable(page, 1, 'Needs input');
+      await expectReadable(page, 1, 'Resume');
+      const { x, y, width: wide, height } = (await bar.boundingBox())!;
+      await expectInside(bar.getByRole('img', { name: 'Status unreliable' }), { left: x, right: x + wide, top: y, bottom: y + height });
+      await testInfo.attach(`${width}px-${name}`, { body: await bar.screenshot(), contentType: 'image/png' });
+    };
+    await resizeCard(page, 1, width);
+    await check('all-but-windows');
+    await showWindows(page, ['Space game', 'Level editor']);
+    await expect(bar.getByRole('button', { name: '2 windows open in the background. Show' })).toBeVisible();
+    await check('all');
   });
 }
 
