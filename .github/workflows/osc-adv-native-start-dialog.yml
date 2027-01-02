@@ -206,7 +206,7 @@ jobs:
         Xvfb :99 -screen 0 1400x900x24 > /dev/null 2>&1 &
         export DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1
         eval "$(dbus-launch --sh-syntax)"
-        ./scripts/run-dev.sh --detach --test-bridge --readiness-timeout-seconds 120
+        bash scripts/run-dev.sh --detach --test-bridge --readiness-timeout-seconds 120
         sleep 5
         timeout 420 node .tmp/driver.mjs
     - name: Collect the app's logs
