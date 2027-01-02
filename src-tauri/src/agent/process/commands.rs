@@ -436,30 +436,45 @@ pub(crate) fn send_prompt_to_agent(
     session_id: i64,
     input: &str,
 ) -> Result<InputOutcome, String> {
+    send_prompt_within(registry, sink, session_id, input, START_HOLD)
+}
+
+fn send_prompt_within(
+    registry: &AgentProcessRegistry,
+    sink: &dyn crate::agent::session_lifecycle::SessionLifecycleSink,
+    session_id: i64,
+    input: &str,
+    hold: std::time::Duration,
+) -> Result<InputOutcome, String> {
     let node = db::get_agent_node_by_id(session_id).map_err(|error| error.to_string())?;
     let provider = crate::agent::provider::resolve_node_provider(&node);
-    let activity = match submit_prompt(registry, provider.adapter(), session_id, input) {
-        Ok(activity) => activity,
+    let outcome = match submit_prompt(registry, provider.adapter(), session_id, input, hold) {
+        Ok(outcome) => outcome,
         Err(UnsentPrompt::Backpressured) => return Ok(InputOutcome::backpressured()),
         Err(UnsentPrompt::PermissionRequested) => {
             return Err("The agent is waiting on a permission request. Answer it in the node's terminal, then send again".into())
         }
-        Err(UnsentPrompt::InputUnavailable(reason)) => return Err(reason.into()),
+        Err(UnsentPrompt::InputUnavailable(unavailable)) => {
+            if unavailable == InputUnavailable::Starting {
+                crate::commands::attention::mark_attention_through(sink, session_id);
+            }
+            return Err(handover_refusal(unavailable).into());
+        }
         Err(UnsentPrompt::Failed(reason)) => return Err(reason),
     };
-    if activity.submitted {
+    if outcome.activity.submitted {
         crate::attention_autoclear::disarm(session_id);
         if let Some(payload) = write_to_agent_signal_blocking(session_id)? {
             publish_submitted_input(sink, payload);
         }
     }
-    Ok(InputOutcome::accepted(activity))
+    Ok(outcome)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UnsentPrompt {
     PermissionRequested,
-    InputUnavailable(&'static str),
+    InputUnavailable(InputUnavailable),
     Backpressured,
     Failed(String),
 }
@@ -469,20 +484,23 @@ pub(crate) fn submit_prompt(
     adapter: &dyn crate::agent::provider::AgentProvider,
     node_id: i64,
     text: &str,
-) -> Result<InputActivity, UnsentPrompt> {
+    hold: std::time::Duration,
+) -> Result<InputOutcome, UnsentPrompt> {
     use crate::agent::prompt_delivery::{
         self, DeliveryMode, DeliveryProgress, DeliveryRequest, ObservationRequirement,
         PreparedPrompt,
     };
     use crate::agent::session_lifecycle::LifecycleKind;
-    let input = registry
-        .claim_started_input(node_id, START_HOLD)
-        .map_err(|unavailable| match unavailable {
-            InputUnavailable::MissingProcess => {
-                UnsentPrompt::Failed(InputWriteError::Closed.to_string())
-            }
-            _ => UnsentPrompt::InputUnavailable(handover_refusal(unavailable)),
-        })?;
+    let input =
+        registry
+            .claim_started_input(node_id, hold)
+            .map_err(|unavailable| match unavailable {
+                InputUnavailable::MissingProcess => {
+                    UnsentPrompt::Failed(InputWriteError::Closed.to_string())
+                }
+                _ => UnsentPrompt::InputUnavailable(unavailable),
+            })?;
+    let unverified = !registry.has_started(node_id);
     let prompt = PreparedPrompt::for_adapter(node_id, adapter, text);
     let permission_requested = std::cell::Cell::new(false);
     let outcome = prompt_delivery::deliver(
@@ -503,9 +521,12 @@ pub(crate) fn submit_prompt(
     );
     tracing::info!(node_id, ?outcome, "Prompt delivery finished");
     if outcome.progress != DeliveryProgress::NotStaged {
-        return Ok(InputActivity {
-            user_input: true,
-            submitted: outcome.progress != DeliveryProgress::TextStaged,
+        return Ok(InputOutcome {
+            unverified,
+            ..InputOutcome::accepted(InputActivity {
+                user_input: true,
+                submitted: outcome.progress != DeliveryProgress::TextStaged,
+            })
         });
     }
     Err(unsent_prompt(outcome.stop, permission_requested.get()))
@@ -519,7 +540,7 @@ fn unsent_prompt(
     match stop {
         Some(DeliveryStop::Superseded) if permission_requested => UnsentPrompt::PermissionRequested,
         Some(DeliveryStop::Superseded) => {
-            UnsentPrompt::InputUnavailable(handover_refusal(InputUnavailable::UnknownInput))
+            UnsentPrompt::InputUnavailable(InputUnavailable::UnknownInput)
         }
         Some(DeliveryStop::TransportFailure(InputWriteError::Backpressured)) => {
             UnsentPrompt::Backpressured
@@ -618,10 +639,9 @@ pub async fn handover_to_agent(
     .await
 }
 
-const START_HOLD: std::time::Duration =
-    std::time::Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
+pub(crate) const START_HOLD: std::time::Duration = std::time::Duration::from_secs(10);
 
-fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
+pub(crate) fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
     match unavailable {
         InputUnavailable::MissingProcess => "The agent process is not running",
         InputUnavailable::Draft => {
@@ -634,7 +654,7 @@ fn handover_refusal(unavailable: InputUnavailable) -> &'static str {
             "The node's terminal is still receiving a key. Send again in a moment"
         }
         InputUnavailable::Starting => {
-            "The agent is still starting, or its terminal shows a start-up question. Check the terminal, then send again. If the agent is already at its prompt, type a message there first"
+            "The agent is still starting, or its terminal shows a start-up question. Check the terminal, then send again. If the agent is already at its prompt, type a message of four letters or more there first"
         }
     }
 }
@@ -643,6 +663,16 @@ pub(super) fn deliver_handover_prompt(
     registry: &AgentProcessRegistry,
     adapter: &dyn crate::agent::provider::AgentProvider,
     prepared: &crate::agent::prompt_delivery::PreparedPrompt,
+    mark_attention: impl FnMut(),
+) -> Result<Option<String>, String> {
+    deliver_handover_within(registry, adapter, prepared, START_HOLD, mark_attention)
+}
+
+pub(super) fn deliver_handover_within(
+    registry: &AgentProcessRegistry,
+    adapter: &dyn crate::agent::provider::AgentProvider,
+    prepared: &crate::agent::prompt_delivery::PreparedPrompt,
+    hold: std::time::Duration,
     mut mark_attention: impl FnMut(),
 ) -> Result<Option<String>, String> {
     use crate::agent::prompt_delivery::{
@@ -650,7 +680,7 @@ pub(super) fn deliver_handover_prompt(
     };
     let target_node_id = prepared.node_id();
     let input = registry
-        .claim_started_input(target_node_id, START_HOLD)
+        .claim_started_input(target_node_id, hold)
         .map_err(|unavailable| {
             if unavailable == InputUnavailable::Starting {
                 mark_attention();

@@ -613,7 +613,7 @@ pub(super) fn observe_waits_with(
                 continue;
             };
             let input_stamp = crate::agent::process::PROCESS_REGISTRY
-                .claim_handover_input(agent_id)
+                .claim_prompt_input(agent_id)
                 .ok();
             // Without a real input-ownership stamp the nudge cannot be
             // delivered safely: a terminal whose input is ambiguous (a staged

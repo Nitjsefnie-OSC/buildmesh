@@ -59,6 +59,7 @@ pub enum InputDisposition {
 pub struct InputOutcome {
     pub disposition: InputDisposition,
     pub activity: InputActivity,
+    pub unverified: bool,
 }
 
 impl InputOutcome {
@@ -66,13 +67,14 @@ impl InputOutcome {
         Self {
             disposition: InputDisposition::Accepted,
             activity,
+            unverified: false,
         }
     }
 
     pub fn backpressured() -> Self {
         Self {
             disposition: InputDisposition::Backpressured,
-            activity: InputActivity::default(),
+            ..Self::default()
         }
     }
 

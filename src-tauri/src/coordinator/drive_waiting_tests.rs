@@ -289,6 +289,7 @@ struct LiveAgent(i64);
 impl LiveAgent {
     fn start(node_id: i64) -> Self {
         crate::agent::process::testing::insert_standin(&PROCESS_REGISTRY, node_id);
+        PROCESS_REGISTRY.mark_started(node_id);
         Self(node_id)
     }
 }

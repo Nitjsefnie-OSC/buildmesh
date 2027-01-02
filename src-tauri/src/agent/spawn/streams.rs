@@ -83,9 +83,11 @@ pub(super) async fn start_streams(
         deliberate_kill,
         spawn_start: timer.start(),
         mesh_id,
-        reports_start: hooks_installed && adapter.reports_session_start(),
     };
     let generation = register_agent(spawned_session.clone(), child, writer, master, job);
+    if hooks_installed && adapter.reports_session_start() {
+        crate::agent::process::PROCESS_REGISTRY.expect_start(session_id);
+    }
     tracing::info!("start_streams: stored agent process");
 
     // Start the reader thread after register so `is_agent_already_running`

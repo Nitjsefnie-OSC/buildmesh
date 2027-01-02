@@ -611,6 +611,7 @@ pub(crate) fn capture_writes(
     let (tx, writes) = std::sync::mpsc::sync_channel(capacity);
     let agent = registry.get(&session_id).unwrap();
     *agent.writer_tx.lock().unwrap() = Some(tx);
+    registry.mark_started(session_id);
     writes
 }
 
@@ -1022,6 +1023,8 @@ fn handover_reaches_a_node_whose_terminal_only_received_keys_that_add_no_text() 
     });
 }
 
+const SHORT_HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
 fn starting_claude(
     id: i64,
 ) -> (
@@ -1029,8 +1032,7 @@ fn starting_claude(
     std::sync::mpsc::Receiver<Vec<u8>>,
 ) {
     let (registry, writes) = testing::capturing_registry(id);
-    let agent = registry.get(&id).unwrap();
-    agent.reports_start.store(true, Ordering::SeqCst);
+    registry.expect_start(id);
     (registry, writes)
 }
 
@@ -1043,7 +1045,9 @@ fn hand_over_to_claude(
     let prompt = PreparedPrompt::for_adapter(id, &ANTHROPIC, "carry on");
     let mut attention = false;
     let result =
-        commands::deliver_handover_prompt(registry, &ANTHROPIC, &prompt, || attention = true);
+        commands::deliver_handover_within(registry, &ANTHROPIC, &prompt, SHORT_HOLD, || {
+            attention = true
+        });
     (result, attention)
 }
 
@@ -1058,14 +1062,16 @@ fn nothing_is_typed_into_an_agent_that_has_not_reported_its_start() {
         &crate::agent::provider::adapters::ANTHROPIC,
         id,
         "carry on",
+        SHORT_HOLD,
     );
     let written: Vec<_> = writes.try_iter().collect();
     registry.kill_session(id);
     assert!(written.is_empty(), "{written:?}");
     assert!(handover.unwrap_err().contains("start-up question"));
     assert!(attention, "the node must show that it needs the person");
-    assert!(
-        matches!(prompt, Err(UnsentPrompt::InputUnavailable(reason)) if reason.contains("start-up question"))
+    assert_eq!(
+        prompt,
+        Err(UnsentPrompt::InputUnavailable(InputUnavailable::Starting))
     );
 }
 

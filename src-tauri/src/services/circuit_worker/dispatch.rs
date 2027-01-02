@@ -129,9 +129,7 @@ impl EffectHost for AppEffectHost<'_> {
     }
 
     fn input_stamp(&self, agent_id: i64) -> Option<String> {
-        if super::readiness::prompt_blocker(agent_id).is_some()
-            || crate::agent::process::PROCESS_REGISTRY.is_starting(agent_id)
-        {
+        if super::readiness::prompt_blocker(agent_id).is_some() {
             return None;
         }
         crate::agent::process::PROCESS_REGISTRY

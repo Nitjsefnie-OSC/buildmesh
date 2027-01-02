@@ -417,7 +417,6 @@ pub(super) fn start_reader(
         deliberate_kill,
         spawn_start,
         mesh_id,
-        reports_start: _,
     } = session;
     let process = crate::agent::process::PROCESS_REGISTRY
         .get(&session_id)

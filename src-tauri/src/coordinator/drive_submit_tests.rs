@@ -1,5 +1,6 @@
 use super::waiting_tests::ledger_statuses;
 use super::*;
+use crate::agent::process::testing::insert_standin;
 use crate::agent::process::tests::{capture_writes, node_row, wait_on};
 use crate::agent::process::{send_prompt_to_agent, PROCESS_REGISTRY};
 use crate::agent::session_lifecycle::testing::RecordingSink;
@@ -286,4 +287,37 @@ fn one_enter_submits_the_prompt_and_nothing_follows_it() {
             expect_one_enter_and_nothing_after_it(&agent);
         });
     });
+}
+
+#[test]
+fn a_prompt_to_an_agent_that_never_reported_its_start_is_unverified() {
+    let _db = db::test_support::isolated();
+    let node_id = node_row("codex", "/tmp/drive-submit", SessionStatus::Ready);
+    insert_standin(&PROCESS_REGISTRY, node_id);
+    let first = drive(node_id, "carry on");
+    PROCESS_REGISTRY.kill_session(node_id);
+    assert_eq!(first, outcome(Verdict::Unverified, false));
+    assert_eq!(
+        db::get_agent_node_by_id(node_id).unwrap().status,
+        SessionStatus::Running
+    );
+}
+
+#[test]
+fn a_start_up_question_refuses_the_prompt_and_asks_for_the_person() {
+    let _db = db::test_support::isolated();
+    let node_id = node_row("claude", "/tmp/drive-submit", SessionStatus::Running);
+    insert_standin(&PROCESS_REGISTRY, node_id);
+    PROCESS_REGISTRY.expect_start(node_id);
+    let hold = Duration::from_millis(200);
+    let refused = submit_within(&RegistryTarget, node_id, "carry on", hold);
+    PROCESS_REGISTRY.kill_session(node_id);
+    assert!(
+        matches!(refused, Err(DriveError::UnsentInput(reason)) if reason.contains("start-up question")),
+        "got: {refused:?}"
+    );
+    assert_eq!(
+        db::get_agent_node_by_id(node_id).unwrap().status,
+        SessionStatus::AwaitingInput
+    );
 }

@@ -12,7 +12,9 @@
 //! `AppSessionLifecycleSink` and adds the autoclear arm on top.
 
 use crate::agent::session_lifecycle::AppSessionLifecycleSink;
-use crate::agent::session_lifecycle::SemanticTurnPayload;
+use crate::agent::session_lifecycle::{
+    HookSignalDetail, SemanticTurnPayload, SessionLifecycleSink,
+};
 use crate::db;
 use crate::models::{AgentNode, SessionStatus};
 use tauri::{command, AppHandle};
@@ -66,10 +68,27 @@ pub fn mark_attention_with_signal(
     semantic_turn: Option<crate::agent::session_lifecycle::SemanticTurnPayload>,
     detail: &crate::agent::session_lifecycle::HookSignalDetail,
 ) -> bool {
-    let sink = AppSessionLifecycleSink { app };
+    mark_signal_through(
+        &AppSessionLifecycleSink { app },
+        node_id,
+        semantic_turn,
+        detail,
+    )
+}
+
+pub(crate) fn mark_attention_through(sink: &dyn SessionLifecycleSink, node_id: i64) {
+    mark_signal_through(sink, node_id, None, &HookSignalDetail::default());
+}
+
+fn mark_signal_through(
+    sink: &dyn SessionLifecycleSink,
+    node_id: i64,
+    semantic_turn: Option<SemanticTurnPayload>,
+    detail: &HookSignalDetail,
+) -> bool {
     let semantic_kind = semantic_turn.as_ref().map(|turn| turn.kind);
     if !crate::agent::session_lifecycle::on_attention_with_signal(
-        &sink,
+        sink,
         node_id,
         semantic_turn,
         detail,

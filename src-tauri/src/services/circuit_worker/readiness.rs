@@ -251,7 +251,7 @@ pub(super) fn prompt_blocker(agent_node_id: i64) -> Option<Blocker> {
         Err(_) => return Some(Blocker::LifecycleEvidenceUnavailable),
     }
     crate::agent::process::PROCESS_REGISTRY
-        .claim_handover_input(agent_node_id)
+        .claim_prompt_input(agent_node_id)
         .err()
         .map(input_blocker)
 }

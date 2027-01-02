@@ -69,6 +69,12 @@ impl AgentProcessRegistry {
         }
     }
 
+    pub(crate) fn expect_start(&self, session_id: i64) {
+        if let Some(agent) = self.get(&session_id) {
+            agent.reports_start.store(true, Ordering::SeqCst);
+        }
+    }
+
     pub(crate) fn mark_started(&self, session_id: i64) {
         if let Some(agent) = self.get(&session_id) {
             agent.started.store(true, Ordering::SeqCst);
@@ -86,19 +92,27 @@ impl AgentProcessRegistry {
         })
     }
 
+    pub(crate) fn claim_prompt_input(&self, session_id: i64) -> Result<String, InputUnavailable> {
+        if self.is_starting(session_id) {
+            return Err(InputUnavailable::Starting);
+        }
+        self.claim_handover_input(session_id)
+    }
+
     pub(crate) fn claim_started_input(
         &self,
         session_id: i64,
         hold: std::time::Duration,
     ) -> Result<String, InputUnavailable> {
         let deadline = std::time::Instant::now() + hold;
-        while self.is_starting(session_id) {
-            if std::time::Instant::now() >= deadline {
-                return Err(InputUnavailable::Starting);
+        loop {
+            match self.claim_prompt_input(session_id) {
+                Err(InputUnavailable::Starting) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                claim => return claim,
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        self.claim_handover_input(session_id)
     }
 
     pub fn write_bytes(&self, session_id: i64, data: &[u8]) -> Result<InputOutcome, String> {

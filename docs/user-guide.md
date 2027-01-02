@@ -1703,11 +1703,11 @@ that node's input box, so you can press Enter (or edit it) yourself rather than
 losing the handover.
 
 Claude Code can ask something when it starts, such as whether to trust the
-folder. A handover or a Mesh Channel message to a node that is still starting
-waits up to ten seconds. If the agent has not reached its prompt by then, nothing
-is typed, the message is reported as not delivered and the node shows that it
-needs you: answer the question in its terminal, then send again. An agent that
-has not reported its start gets the message with the note "Delivery is
+folder. Until it reports its start, Buildmesh holds the text it would type there.
+A handover, a Mesh Channel message, a review or a request to split the changes
+waits up to ten seconds, then fails with the reason, and the node shows that it
+needs you: answer the question in its terminal, then send again. An agent whose
+harness does not report its start gets the text with the note "Delivery is
 unverified".
 
 ## Harnesses and capabilities

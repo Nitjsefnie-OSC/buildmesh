@@ -1631,6 +1631,21 @@ fn a_prompt_is_held_while_the_agent_is_asking_a_person() {
 }
 
 #[test]
+fn a_prompt_is_held_until_the_agent_reports_its_start() {
+    use crate::agent::process::PROCESS_REGISTRY;
+    use crate::circuit::observation::CircuitObservationBlocker;
+    let scratch = Scratch::new();
+    let agent = registered_agent(&scratch, "running", -731_003);
+    PROCESS_REGISTRY.expect_start(agent);
+    let starting = super::super::readiness::prompt_blocker(agent);
+    PROCESS_REGISTRY.mark_started(agent);
+    let started = super::super::readiness::prompt_blocker(agent);
+    PROCESS_REGISTRY.kill_session(agent);
+    assert_eq!(starting, Some(CircuitObservationBlocker::InputUncertain));
+    assert_eq!(started, None);
+}
+
+#[test]
 fn a_lost_turn_end_is_recovered_over_a_draft_but_not_after_newer_input() {
     use crate::agent::process::PROCESS_REGISTRY;
     use crate::agent::session_lifecycle::{

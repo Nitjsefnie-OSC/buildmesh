@@ -1,5 +1,6 @@
 import { reviewBlocked } from '../lib/diffComments';
 import { formatError } from '../lib/errorUtils';
+import { toastSubmittedPrompt } from '../lib/promptReceipt';
 import { sendDiffReview } from '../lib/tauri/git';
 import { useAgentNodeStore } from '../stores/agentNodeStore';
 import { useDiffCommentStore } from '../stores/diffCommentStore';
@@ -16,7 +17,7 @@ export async function sendReview(nodeId: number, rootPath: string, ids: number[]
     }
     const { notes, setNote } = useDiffCommentStore.getState();
     if (notes[nodeId] === note) setNote(nodeId, null);
-    useToastStore.getState().addToast('Review', 'Sent the review to the agent.', 'success');
+    toastSubmittedPrompt('Review', 'Sent the review to the agent.', outcome);
     return null;
   } catch (e) {
     return formatError(e);

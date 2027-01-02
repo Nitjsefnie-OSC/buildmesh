@@ -121,6 +121,9 @@ trait DeliveryIo {
     fn now(&self) -> Instant;
     fn sleep(&self, duration: Duration);
     fn alive(&self) -> bool;
+    fn starting(&self) -> bool {
+        false
+    }
     fn input_is_current(&self, stamp: &str) -> bool;
     fn write(&self, bytes: &[u8], stamp: &str) -> Result<Option<String>, InputWriteError>;
     fn activity(&self) -> observation::Activity;
@@ -153,6 +156,9 @@ impl DeliveryIo for LiveDelivery<'_> {
     }
     fn alive(&self) -> bool {
         self.registry.is_alive(&self.node_id)
+    }
+    fn starting(&self) -> bool {
+        self.registry.is_starting(self.node_id)
     }
     fn input_is_current(&self, stamp: &str) -> bool {
         self.registry.input_is_current(self.node_id, stamp)
@@ -293,6 +299,12 @@ fn write_owned(
     unreachable!("the final write attempt returns its outcome")
 }
 
+fn not_ready() -> DeliveryStop {
+    DeliveryStop::Unverified(
+        "Harness startup did not become ready for the initial prompt; inspect the terminal".into(),
+    )
+}
+
 fn wait_ready(
     io: &impl DeliveryIo,
     adapter: &dyn AgentProvider,
@@ -304,7 +316,15 @@ fn wait_ready(
         DeliveryMode::VerifiedStartup | DeliveryMode::Prefilled => {
             (Duration::from_secs(300), Duration::from_millis(500))
         }
-        _ => return check_owner(io, request, stamp),
+        DeliveryMode::AutoSubmitted => return check_owner(io, request, stamp),
+        DeliveryMode::LaterTurn | DeliveryMode::LaterTurnSingleEnter => {
+            check_owner(io, request, stamp)?;
+            return if io.starting() {
+                Err(not_ready())
+            } else {
+                Ok(())
+            };
+        }
     };
     let deadline = io.now() + budget;
     let marker = marker_hint_for_prefill(request.prompt.text());
@@ -335,14 +355,13 @@ fn wait_ready(
             }),
             _ => unreachable!(),
         };
-        if ready || (io.now() >= deadline && request.mode == DeliveryMode::OrdinaryStartup) {
+        let starting = io.starting();
+        let expired = io.now() >= deadline;
+        if !starting && (ready || (expired && request.mode == DeliveryMode::OrdinaryStartup)) {
             return Ok(());
         }
-        if io.now() >= deadline {
-            return Err(DeliveryStop::Unverified(
-                "Harness startup did not become ready for the initial prompt; inspect the terminal"
-                    .into(),
-            ));
+        if expired {
+            return Err(not_ready());
         }
         io.sleep(cadence.min(deadline.saturating_duration_since(io.now())));
     }

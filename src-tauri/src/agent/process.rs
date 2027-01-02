@@ -57,7 +57,7 @@ pub struct AgentProcess {
     queue: Arc<InputQueueGauge>,
     input_version: std::sync::atomic::AtomicU64,
     last_submit_ms: std::sync::atomic::AtomicI64,
-    pub(crate) reports_start: AtomicBool,
+    reports_start: AtomicBool,
     started: AtomicBool,
     retired: AtomicBool,
     input_decoder: Mutex<TerminalInput>,

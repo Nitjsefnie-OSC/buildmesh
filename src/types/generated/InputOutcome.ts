@@ -11,4 +11,4 @@ import type { InputDisposition } from "./InputDisposition";
  * is what stops a dropped prompt from being recorded as a first user input
  * (issue #1530 verification: "telemetry remains untouched").
  */
-export type InputOutcome = { disposition: InputDisposition, activity: InputActivity, };
+export type InputOutcome = { disposition: InputDisposition, activity: InputActivity, unverified: boolean, };

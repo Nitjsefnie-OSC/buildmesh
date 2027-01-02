@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatError } from '../../lib/errorUtils';
 import { changedFileKey, FILE_CHANGE_TEXT_COLOURS, fileDiffStatusMeta, fileKindWord } from '../../lib/status';
 import type { GitStatus } from '../../lib/tauri';
+import { toastSubmittedPrompt } from '../../lib/promptReceipt';
 import { sendToAgent } from '../../lib/tauri/agent';
 import {
   groupChangedFiles,
@@ -123,7 +124,7 @@ export function AgentChangedFilesList({
       const outcome = await sendToAgent(nodeId, review.split_prompt);
       if (outcome?.disposition === 'accepted' && outcome.activity.submitted) {
         setSplitState('sent');
-        addToast('Ask agent to split', 'Sent the split request to the agent.', 'success');
+        toastSubmittedPrompt('Ask agent to split', 'Sent the split request to the agent.', outcome);
       } else if (outcome?.disposition === 'accepted') {
         setSplitState('idle');
         setSplitError("The request is in the agent's input box but was not submitted. Check the agent's terminal.");
