@@ -6,6 +6,7 @@ import { closeNode } from '../../lib/closeNode';
 import { focusNode, revealRun } from '../../lib/navigation';
 import { useMeshStore } from '../../stores/meshStore';
 import { useUIStore } from '../../stores/uiStore';
+import { buildRunActions, type BuildRunMode } from '../../lib/buildRunActions';
 import { BuildRunDropdown } from '../BuildRun/BuildRunDropdown';
 import { PrPill } from './PrPill';
 import { AgentWindowsPill } from './AgentWindowsPill';
@@ -41,7 +42,7 @@ import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog';
 import { openInFileManager } from '../../lib/tauri';
 import { formatError } from '../../lib/errorUtils';
 import { isMac } from '../../lib/platform';
-import { AgentReviewButton } from './AgentReviewButton';
+import { AgentReviewButton, type AgentReviewHandle } from './AgentReviewButton';
 import { NodeViewToggle } from './NodeViewToggle';
 import { useNodeView } from '../../hooks/useNodeView';
 import type { ActivityStatus } from '../../lib/nodeActivities';
@@ -73,7 +74,7 @@ interface GridNodeHeaderProps {
   /// Focus the next attention session; the card owns cycling through every
   /// member the chip aggregates.
   onReveal?: () => void;
-  onBuildRun: (nodeId: number, mode: 'build' | 'run' | 'terminal') => void;
+  onBuildRun: (nodeId: number, mode: BuildRunMode) => void;
   onOpenBrowser?: (nodeId: number) => void;
   /// dnd-kit drag listeners/attributes that turn the whole title bar into the
   /// reorder/swap drag handle. Undefined when dragging is disabled (e.g. the
@@ -112,8 +113,12 @@ export const HEADER_TIER_BREAKPOINTS = {
   reviewLabel: 500,
   viewLabel: 440,
   viewButton: 320,
+  statusRow: 240,
   menuWidth: 240,
+  badgeLabel: 600,
 } as const;
+
+const NEEDS_LABEL_ROOM = 100;
 
 export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attentionOutcome, onReveal, onBuildRun, onOpenBrowser, dragHandleProps }: GridNodeHeaderProps) {
   const node = useAgentNodeStore(s => s.nodesById[nodeId]);
@@ -137,6 +142,7 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
   const { pr: openPr } = useOpenPr(nodeId, gitPath);
   const museTelemetry = useMuseSessionTelemetry(nodeId, node?.provider ?? '');
   const view = useNodeView(node);
+  const reviewRef = useRef<AgentReviewHandle>(null);
   if (!node || !titleNode) return null;
 
   const titleIdentity = nodeIdentity(titleNode);
@@ -212,12 +218,34 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
     ? { label: 'Open this Circuit run in the Circuits Probe.', onActivate: () => openCircuitRun(circuitOwnership.run_id) }
     : undefined;
   const outcomeCount = attentionOutcome?.nodeIds.length ?? 0;
+  const tightHeader = width < HEADER_TIER_BREAKPOINTS.statusRow;
+  const needs = Number(Boolean(attentionOutcome)) + Number(canResume);
+  const stacked = tightHeader || (needs > 0 && width < HEADER_TIER_BREAKPOINTS.attentionLabel);
+  const labelRoom = stacked ? width : width - needs * NEEDS_LABEL_ROOM;
+  const soloLabel = isSingleMode ? 'Restore grid layout' : 'Maximize agent node';
+  const movedActions: MovedAction[] = [
+    ...(compactHeader ? [
+      ...buildRunActions(node).map(({ mode, label }) => ({ label, run: () => onBuildRun(node.id, mode) })),
+      { label: 'Browser', run: () => onOpenBrowser?.(node.id) },
+      { label: 'Start review or circuit', run: () => reviewRef.current?.open() },
+    ] : []),
+    ...(tightHeader ? [{ label: soloLabel, run: handleToggleSolo }] : []),
+  ];
+  const compactBadges = labelRoom < HEADER_TIER_BREAKPOINTS.badgeLabel;
+  const badges = <>
+    {lostConversation && <MissingSessionIdBadge compact={compactBadges} />}
+    {signalUnavailable && <SignalHealthBadge compact={compactBadges} health={node.signal_health} capabilities={signalCapabilities} />}
+    {stall && <StalledInputBadge compact={compactBadges} stall={stall} />}
+  </>;
+  const stopFromControl = (event: React.SyntheticEvent) => {
+    if (event.target !== event.currentTarget) event.stopPropagation();
+  };
 
   return (
     <div {...dragHandleProps} ref={headerRef} role="group" aria-label={titleNode.name} data-testid="grid-node-header" data-node-id={node.id}
       onDoubleClick={handleToggleSolo}
       title={`Double-click or press ${toggleShortcutHint} to ${isSingleMode ? 'restore grid' : 'maximize'}`}
-      className={`flex shrink-0 min-w-0 overflow-hidden items-center gap-1.5 border-b border-border-default px-2 py-0.5 ${dragHandleProps ? 'touch-none cursor-grab active:cursor-grabbing' : ''}`}
+      className={`flex shrink-0 min-w-0 overflow-hidden items-center gap-x-1.5 gap-y-0.5 border-b border-border-default px-2 py-0.5 ${stacked ? 'flex-wrap' : ''} ${dragHandleProps ? 'touch-none cursor-grab active:cursor-grabbing' : ''}`}
       style={{ backgroundColor: `${meshColor.hex}14` }}>
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <NodeStatusGlyph shape={statusGlyphShape} colorClass={statusGlyphColor}
@@ -232,10 +260,11 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
             className="text-label font-semibold text-text-primary" />
         </span>
         {titleNode.is_pinned && <PinnedNodeMarker />}
-        {lostConversation && <MissingSessionIdBadge compact={compactHeader} />}
-        {signalUnavailable && <SignalHealthBadge compact={compactHeader} health={node.signal_health} capabilities={signalCapabilities} />}
-        {stall && <StalledInputBadge compact={compactHeader} stall={stall} />}
+        {!tightHeader && badges}
       </div>
+      <div data-testid="grid-node-header-status" onPointerDown={stopFromControl} onDoubleClick={stopFromControl} onClick={stopFromControl}
+        className={`flex min-w-0 items-center gap-1.5 empty:hidden ${stacked ? 'order-last basis-full' : ''}`}>
+        {tightHeader && badges}
         {attentionOutcome && <button type="button" onPointerDown={event => event.stopPropagation()}
         onClick={event => { event.stopPropagation(); onReveal?.(); }}
         aria-label={`${attentionOutcome.label}${outcomeCount > 1 ? ` (${outcomeCount} sessions)` : ''}. ${attentionOutcome.detail} ${outcomeCount > 1 ? 'Show next session.' : 'Show this session.'}`}
@@ -247,27 +276,29 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
         // `--spacing-1.5` is not part of the fixed 1–6 / 8 scale. Height
         // alone therefore did not establish the 24x24 minimum target, so
         // the chip now carries an explicit minimum width too.
-        className={`flex h-6 min-w-[24px] shrink-0 items-center gap-1 rounded-full px-1.5 text-micro font-medium ring-1 ${CIRCUIT_OUTCOME_CLASSES[attentionOutcome.tone]}`}>
+        className={`flex h-6 min-w-[24px] items-center gap-1 rounded-full px-1.5 text-micro font-medium ring-1 ${CIRCUIT_OUTCOME_CLASSES[attentionOutcome.tone]}`}>
         <CircuitIndicatorGlyph phase={attentionOutcome.phase} tone={attentionOutcome.tone} className="h-3 w-3 shrink-0" />
-        {width >= HEADER_TIER_BREAKPOINTS.attentionLabel && <span className="truncate">{attentionOutcome.label}</span>}
+        <span className="truncate">{attentionOutcome.label}</span>
         {outcomeCount > 1 && <span aria-hidden="true" className="tabular-nums">{outcomeCount}</span>}
       </button>}
-      <div className="flex shrink-0 items-center gap-0.5" onPointerDown={event => event.stopPropagation()}
-        onDoubleClick={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
-        <AgentWindowsPill nodeId={node.id} compact={compactHeader} onRun={() => onBuildRun(node.id, 'run')} />
-        {openPr && <PrPill nodeId={node.id} meshId={node.mesh_id} gitPath={gitPath} openPr={openPr} providers={providerList} compact={compactHeader} />}
-        {width >= HEADER_TIER_BREAKPOINTS.viewButton && <NodeViewToggle node={node} label={width >= HEADER_TIER_BREAKPOINTS.viewLabel} />}
-        <BuildRunDropdown node={node} onBuildRun={onBuildRun} onOpenBrowser={onOpenBrowser} />
-        <AgentReviewButton node={node} providerList={providerList}
-          label={width >= HEADER_TIER_BREAKPOINTS.reviewLabel ? 'Review' : undefined} />
+        <AgentWindowsPill nodeId={node.id} compact={compactHeader && !stacked} onRun={() => onBuildRun(node.id, 'run')} />
+        {openPr && <PrPill nodeId={node.id} meshId={node.mesh_id} gitPath={gitPath} openPr={openPr} providers={providerList} compact={compactHeader && !stacked} />}
         {canResume && <button type="button" onClick={handleResume} aria-label="Resume agent" title="Resume agent"
-          data-testid="grid-resume-button" className="flex h-6 w-6 items-center justify-center rounded-md text-accent-violet-strong hover:bg-accent-violet/10">
+          data-testid="grid-resume-button" className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-accent-violet-strong hover:bg-accent-violet/10">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
             <path d="M21 3v5h-5" />
           </svg>
+          Resume
         </button>}
-        <KebabActions key={node.id} view={view} isPinned={node.is_pinned} onTogglePin={handleTogglePin}
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5" onPointerDown={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
+        {width >= HEADER_TIER_BREAKPOINTS.viewButton && <NodeViewToggle node={node} label={labelRoom >= HEADER_TIER_BREAKPOINTS.viewLabel} />}
+        {!compactHeader && <BuildRunDropdown node={node} onBuildRun={onBuildRun} onOpenBrowser={onOpenBrowser} />}
+        <AgentReviewButton ref={reviewRef} node={node} providerList={providerList} inMenu={compactHeader}
+          label={labelRoom >= HEADER_TIER_BREAKPOINTS.reviewLabel ? 'Review' : undefined} />
+        <KebabActions key={node.id} view={view} movedActions={movedActions} isPinned={node.is_pinned} onTogglePin={handleTogglePin}
           onOpenInExplorer={handleOpenInExplorer} node={node} providerList={providerList}
           isRegenerateDisabled={regen.isRegenerateDisabled} hasRegenerateTargets={regen.hasRegenerateTargets}
           onPickRegenerate={regen.pickRegenerateProvider} onDetails={showDetails} onChanges={showChanges}
@@ -305,13 +336,13 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
             {museTelemetry && <ObservedSessionTelemetry telemetry={museTelemetry} />}
             <NodeTokenUseSummary nodeId={node.id} onOpenMesh={showMeshTokenUse} />
           </>} />
-        <button type="button" onClick={handleToggleSolo} aria-label={isSingleMode ? 'Restore grid layout' : 'Maximize agent node'}
+        {!tightHeader && <button type="button" onClick={handleToggleSolo} aria-label={soloLabel}
           title={`${isSingleMode ? 'Restore grid' : 'Maximize'} (${toggleShortcutHint})`}
           className="flex h-6 w-6 items-center justify-center rounded-md text-text-muted hover:bg-bg-base hover:text-text-primary">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={isSingleMode ? 'M9 3v6H3m12 12v-6h6M9 9 3 3m12 12 6 6' : 'M15 3h6v6m0-6-7 7M9 21H3v-6m0 6 7-7'} />
           </svg>
-        </button>
+        </button>}
         <button type="button" onClick={handleClose} aria-label="Close agent node" title="Close agent node"
           className="flex h-6 w-6 items-center justify-center rounded-md text-text-muted hover:bg-status-error-bg hover:text-status-error transition-colors">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -325,6 +356,11 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
         confirmLabel="Regenerate" onConfirm={regen.confirmRegenerate} onCancel={regen.cancelRegenerate} />}
     </div>
   );
+}
+
+interface MovedAction {
+  label: string;
+  run: () => void;
 }
 
 /**
@@ -358,6 +394,7 @@ export function GridNodeHeader({ nodeId, titleNodeId = nodeId, activity, attenti
  * unit because the menu now lives at body level.
  */
 interface KebabActionsProps {
+  movedActions: MovedAction[];
   view: ReturnType<typeof useNodeView>;
   isPinned: boolean;
   onTogglePin: (e: React.MouseEvent) => void;
@@ -378,7 +415,7 @@ interface KebabActionsProps {
 
 const KEBAB_MIN_WIDTH = 160;
 
-function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerList, isRegenerateDisabled, hasRegenerateTargets, onPickRegenerate, details, onDetails, onChanges, circuitRun, onOpenCircuitRun, view }: KebabActionsProps) {
+function KebabActions({ movedActions, isPinned, onTogglePin, onOpenInExplorer, node, providerList, isRegenerateDisabled, hasRegenerateTargets, onPickRegenerate, details, onDetails, onChanges, circuitRun, onOpenCircuitRun, view }: KebabActionsProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -407,6 +444,13 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
     regenSubmenu.closeSubmenu();
     setOpen(false);
     requestAnimationFrame(() => trigger?.focus());
+  };
+
+  const handleMovedAction = (action: MovedAction) => {
+    triggerRef.current?.focus();
+    regenSubmenu.closeSubmenu();
+    setOpen(false);
+    action.run();
   };
 
   const handleToggle = (e: React.MouseEvent) => {
@@ -493,6 +537,13 @@ function KebabActions({ isPinned, onTogglePin, onOpenInExplorer, node, providerL
         >
           <div data-testid="grid-node-details" className="mb-1 border-b border-border-subtle px-3 py-2 text-meta">{details}</div>
           <div ref={menuRef} role="menu" aria-label="Agent node actions">
+          {movedActions.map((action, index) => (
+            <button key={action.label} type="button" role="menuitem" data-aria-menu-item
+              onClick={() => handleMovedAction(action)}
+              className={`w-full px-3 py-1.5 text-left text-label text-text-secondary hover:bg-bg-card-hover focus:bg-bg-selection focus:text-text-primary focus:outline-none ${index === movedActions.length - 1 ? 'border-b border-border-subtle' : ''}`}>
+              {action.label}
+            </button>
+          ))}
           <div
             role="presentation"
             className="relative"
