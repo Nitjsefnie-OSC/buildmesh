@@ -605,6 +605,22 @@ describe('a failed repository creation (issue #2794)', () => {
     expect(screen.queryByText(/failed to create mesh/i)).toBeNull();
   });
 
+  it('keeps every line of an open-folder failure in the error colour', async () => {
+    const lines = 'git worktree list failed: fatal: bad config line 3\nfatal: in file .git/config';
+    render(<MeshCreateModal onClose={() => {}} />);
+    await chooseFolder();
+    routeInvoke({
+      create_mesh: () => {
+        throw new Error(lines);
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^create mesh$/i }));
+
+    const message = await screen.findByTestId('mesh-create-failure-message');
+    expect(message.textContent).toBe(lines);
+    expect(message.children).toHaveLength(0);
+  });
+
   it('offers another folder for an access failure', async () => {
     render(<MeshCreateModal onClose={() => {}} />);
     await chooseFolder();

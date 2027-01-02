@@ -879,7 +879,8 @@ toast.
   sign-in, GitHub gives this answer for a private repository and for a name that
   does not exist, so check the `owner/repo` spelling first. A private repository
   needs credentials that already work from your shell: an SSH key, the Git
-  credential manager, or `gh auth login` followed by `gh auth setup-git` for HTTPS. Buildmesh never stores a GitHub token in the new repository, so an
+  credential manager, or `gh auth login` followed by `gh auth setup-git` for
+  HTTPS. Buildmesh never stores a GitHub token in the new repository, so an
   unauthenticated clone fails immediately instead of prompting.
 - **`A folder already exists at …` / `A file already exists at …`** — the chosen
   parent already holds an entry named after the repository. Pick a different

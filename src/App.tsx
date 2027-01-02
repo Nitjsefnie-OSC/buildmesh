@@ -569,7 +569,7 @@ function App() {
                 >
                   {toast.provider}
                 </div>
-                <div className="text-micro text-text-secondary break-words">{toast.message}</div>
+                <div className="text-micro text-text-secondary whitespace-pre-wrap break-words">{toast.message}</div>
                 </>}
               </div>
               <button

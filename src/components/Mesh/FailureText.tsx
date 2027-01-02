@@ -9,7 +9,7 @@ export function FailureText({ message }: { message: string }) {
     <>
       {cause}
       {rest.length > 0 && (
-        <span className="mt-1 block text-text-secondary">
+        <span className="mt-1 block whitespace-pre-wrap text-text-secondary">
           {before}
           {after.length > 0 && (
             <SafeLink url={GIT_PAGE} className="underline hover:text-text-primary">
