@@ -1,0 +1,116 @@
+# Counts and times the first read of the file tree on this repository with its
+# node_modules installed, once with base_ref and once with target_ref.
+name: OSC adv file tree benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Commit SHA with list_directories'
+        required: true
+        type: string
+      base_ref:
+        description: 'Commit SHA with list_directory'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      CARGO_INCREMENTAL: '0'
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      TARGET_REF: ${{ inputs.target_ref }}
+      BASE_REF: ${{ inputs.base_ref }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ inputs.target_ref }}
+        fetch-depth: 0
+    - uses: ./.github/actions/install-linux-build-deps
+      with:
+        install-timeout-minutes: 30
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '22'
+    - uses: ./.github/actions/install-frontend-deps
+    - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+      with:
+        toolchain: 1.101.0
+    - run: npm run build:mobile
+    - name: Measure both
+      shell: bash
+      run: |
+        set -euo pipefail
+        export BENCH_ROOT="$RUNNER_TEMP/tree"
+        cp -a "$GITHUB_WORKSPACE" "$BENCH_ROOT"
+        find "$BENCH_ROOT/node_modules" | wc -l | sed 's/^/RESULT paths under node_modules: /'
+        cat > "$RUNNER_TEMP/before.rs" <<'RS'
+
+        #[test]
+        fn bench_1569() {
+            fn walk(node: &FileNode, depth: usize, seen: &mut (usize, usize)) {
+                seen.0 += 1;
+                if node.is_dir && depth < 4 {
+                    seen.1 += 1;
+                }
+                for child in &node.children {
+                    walk(child, depth + 1, seen);
+                }
+            }
+            let root = std::env::var("BENCH_ROOT").unwrap();
+            let mut times = Vec::new();
+            for _ in 0..11 {
+                let start = std::time::Instant::now();
+                let tree = list_directory_blocking(root.clone(), Some(4)).unwrap();
+                times.push(start.elapsed());
+                std::hint::black_box(tree);
+            }
+            times.sort();
+            let tree = list_directory_blocking(root, Some(4)).unwrap();
+            let mut seen = (0, 0);
+            walk(&tree, 0, &mut seen);
+            println!("RESULT before: entries {} folders read {} bytes {} median {:?} min {:?} max {:?}",
+                seen.0 - 1, seen.1, serde_json::to_string(&tree).unwrap().len(), times[5], times[0], times[10]);
+        }
+        RS
+        cat > "$RUNNER_TEMP/after.rs" <<'RS'
+
+        #[test]
+        fn bench_1569() {
+            let root = std::env::var("BENCH_ROOT").unwrap();
+            for (what, paths) in [
+                ("root", vec![root.clone()]),
+                ("root and node_modules", vec![root.clone(), format!("{root}/node_modules")]),
+            ] {
+                let mut times = Vec::new();
+                for _ in 0..11 {
+                    let start = std::time::Instant::now();
+                    let listings = list_directories_blocking(paths.clone());
+                    times.push(start.elapsed());
+                    std::hint::black_box(listings);
+                }
+                times.sort();
+                let listings = list_directories_blocking(paths);
+                assert!(listings.iter().all(|listing| listing.error.is_none()));
+                println!("RESULT after, {what}: entries {} folders read {} bytes {} median {:?} min {:?} max {:?}",
+                    listings.iter().map(|listing| listing.entries.len()).sum::<usize>(), listings.len(),
+                    serde_json::to_string(&listings).unwrap().len(), times[5], times[0], times[10]);
+            }
+        }
+        RS
+        for side in before after; do
+          ref="$TARGET_REF"; [ "$side" = before ] && ref="$BASE_REF"
+          git checkout -q -f "$ref"
+          echo "RESULT $side is $(git rev-parse HEAD)"
+          cat "$RUNNER_TEMP/$side.rs" >> src-tauri/src/commands/file_tree_tests.rs
+          (cd src-tauri && cargo test --locked --release --lib bench_1569 -- --nocapture) 2>&1 | tee "$RUNNER_TEMP/$side.log"
+          grep -q "^RESULT $side" "$RUNNER_TEMP/$side.log" || grep -q "RESULT $side" "$RUNNER_TEMP/$side.log"
+        done
