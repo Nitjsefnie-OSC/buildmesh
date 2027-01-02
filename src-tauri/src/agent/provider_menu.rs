@@ -19,6 +19,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::command;
 
+const HARNESS_UNAVAILABLE: &str = "Harness is unavailable; install and enable it";
+
 /// Compose the `ProviderInfo` (Spawn Option) row for a single harness profile on the
 /// current host platform. Pure (no disk / DB / globals) so unit tests can
 /// exercise the per-profile derivation — including the `resumable` flag —
@@ -284,7 +286,11 @@ pub(super) fn compose_provider_menu(
         let Some(account) = accounts.iter().find(|a| a.id == pairing.provider_id) else {
             continue;
         };
-        if let Some(info) = provider_info_for_pairing(pairing, account, &visible_profiles, host) {
+        if let Some(mut info) = provider_info_for_pairing(pairing, account, &visible_profiles, host)
+        {
+            if !visible_profiles.iter().any(|p| p.id == pairing.harness_id) {
+                info.unavailable_reason = Some(HARNESS_UNAVAILABLE.into());
+            }
             if !rows.iter().any(|r| r.id == info.id) {
                 rows.push(info);
             }
@@ -850,8 +856,7 @@ fn configuration_menu(
         }
         if !menu.iter().any(|row| row.id == id.harness_id()) {
             let mut header = profile_row(profile);
-            header.unavailable_reason =
-                Some("Harness is unavailable; install and enable it".into());
+            header.unavailable_reason = Some(HARNESS_UNAVAILABLE.into());
             menu.push(header);
         }
         let mut row = menu
@@ -884,7 +889,7 @@ fn configuration_menu(
                     // offered and still launches.
                     "Provider Route is unavailable for this harness/runtime; check the provider account and Codex CLI".into()
                 } else {
-                    "Harness is unavailable; install and enable it".into()
+                    HARNESS_UNAVAILABLE.into()
                 },
             );
         }

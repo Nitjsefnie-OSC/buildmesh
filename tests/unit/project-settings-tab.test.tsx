@@ -223,6 +223,8 @@ function mockBackend(
         });
       case 'get_app_preferences':
         return Promise.resolve({ worktree_directory: null, ...overrides.appPreferences });
+      case 'get_app_default_provider':
+        return Promise.resolve(overrides.appPreferences?.default_provider ?? 'claude');
       case 'detect_mesh_project':
         return Promise.resolve({ preset_id: null, label: null, node_scripts: null });
       case 'get_mesh_health':
@@ -555,8 +557,28 @@ describe('ProjectSettingsTab (issue #1460)', () => {
     expect(rootRun.value).toBe('');
   });
 
+  it('reads the app-wide default again when the installed agents change', async () => {
+    const user = userEvent.setup();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    let appDefault = 'claude';
+    vi.mocked(invoke).mockImplementation((cmd, args, options) =>
+      cmd === 'get_app_default_provider' ? Promise.resolve(appDefault) : backend(cmd, args, options));
+    openProbeDestination('properties');
+    selectSettingsTab('Agents');
+    const trigger = await screen.findByLabelText('Default provider');
+    await user.click(trigger);
+    expect(await screen.findByRole('menuitem', { name: /^<Default>.*Claude/i })).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    appDefault = 'codex';
+    await act(async () => { await emit('provider-list-changed'); });
+    await user.click(trigger);
+    expect(await screen.findByRole('menuitem', { name: /^<Default>.*Codex/i })).toBeTruthy();
+  });
+
   it('preloads configured Root build/run commands', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (cmd === 'get_mesh_properties') {
         return Promise.resolve({
           ...MESH_CONFIG,
@@ -724,6 +746,7 @@ describe('ProjectSettingsTab (issue #1460)', () => {
   it('preloads the saved sandbox state into the checkbox', async () => {
     mockBackend({ sandboxDevMode: true });
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (cmd === 'sandbox_dev_mode_enabled') return Promise.resolve(true);
       if (cmd === 'get_mesh_properties') {
         return Promise.resolve({ ...MESH_CONFIG, sandbox: true });
@@ -1067,6 +1090,7 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
   function rejectNextBuildWrite(message: string) {
     let armed = true;
     vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (armed && cmd === 'update_mesh_column') {
         armed = false;
         return Promise.reject(new Error(message));
@@ -1187,6 +1211,7 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
     // before the rejection lands.
     let armed = true;
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (armed && cmd === 'update_mesh_column') {
         armed = false;
         return new Promise((_, reject) =>
@@ -1245,6 +1270,7 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
     // switch happens while it is still in flight.
     let armed = true;
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (armed && cmd === 'update_mesh_use_worktree') {
         armed = false;
         return new Promise((_, reject) =>
@@ -1293,6 +1319,7 @@ describe('ProjectSettingsTab — save feedback (issue #729)', () => {
     // on the same field). Default mock resolver returns `{}`, which the
     // IPC treats as a clean resolution.
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (cmd === 'update_mesh_column') return Promise.resolve();
       if (cmd === 'list_providers') return Promise.resolve([]);
       if (cmd === 'get_mesh_properties') return Promise.resolve(MESH_CONFIG);
@@ -1456,6 +1483,7 @@ describe('ProjectSettingsTab — section structure (issue #1460)', () => {
     const user = userEvent.setup();
     let armed = true;
     vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'get_app_default_provider') return Promise.resolve('claude');
       if (armed && cmd === 'update_mesh_column') {
         armed = false;
         return Promise.reject(new Error('boom-pinned-save'));

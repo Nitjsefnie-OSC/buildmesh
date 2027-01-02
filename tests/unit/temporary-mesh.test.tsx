@@ -82,6 +82,14 @@ describe('starting a temporary mesh', () => {
     expect(toasts()).toContain('no harness');
   });
 
+  it('creates no agent and keeps no mesh when no agent is installed', async () => {
+    responses.list_providers = () => [{ id: 'terminal', name: 'Terminal', harness_id: 'terminal' }];
+    await startTemporaryMesh();
+    expect(calls('create_agent_node')).toHaveLength(0);
+    expect(calls('delete_mesh')).toEqual([['delete_mesh', { meshId: 7 }]]);
+    expect(toasts()).toContain('No agent CLI was found');
+  });
+
   it('reports a failed creation without touching other meshes', async () => {
     responses.create_temporary_mesh = () => { throw new Error('disk full'); };
     await startTemporaryMesh();

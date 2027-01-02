@@ -79,6 +79,11 @@ instructions and sign in in the same runtime where it will run. While no agent
 CLI is found, Buildmesh looks again when its window gets the focus and when you
 press **Check again**. Restart it after installing another one.
 
+An agent is offered only when its command is found. A config folder that an
+uninstalled CLI left behind, such as `~/.claude`, does not count. While you have
+not chosen a default provider, new agents use Claude Code if it is installed, and
+otherwise another installed agent.
+
 | Credential path | Applies to | Where to configure it |
 |---|---|---|
 | Harness-owned login or API key | Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok Code, Kimi Code, MiniMax Code, DeepSeek Harness, Command Code, Freebuff, Meta Muse, Perch, Devin, and Claude Cloud (your Claude Code sign-in) | The selected CLI's own login/configuration flow |
@@ -194,7 +199,9 @@ The sidebar appears after the first Mesh; add subsequent repositories there.
 An empty repository offers **Spawn agent**. When no agent CLI is found, it lists
 Claude Code, Codex, Antigravity and OpenCode instead, each with its install
 command and sign-in step. Install one, then press **Check again** or come back to
-the window.
+the window. Until then the start button beside a Mesh and `Ctrl+T` (`Cmd+T` on
+macOS) open the Spawn Menu with this help instead of starting an agent.
+
 **Start Terminal** works without agent credentials or completed runtime checks,
 using the repository's worktree setting. Harness check failures show a retry
 action beside these controls. Detection confirms an installation; sign in using
@@ -2081,7 +2088,9 @@ Start it from any of these:
   uses the default provider chosen there, or the first installed agent that can
   take a prompt when that one cannot run it. If you hide the dialog while a clone
   runs, the agent still starts when the clone finishes, without taking you away
-  from what you are doing. The box is unavailable until an agent CLI is installed.
+  from what you are doing. When no agent CLI is installed yet, Buildmesh remembers
+  the choice: once one is found, **Set up this Mesh with an agent** is the main
+  button of the empty Mesh. It never starts on its own.
 - **Set up this Mesh with an agent** on the canvas of a Mesh that has no
   agents yet, including a Mesh you have just added. It uses the Mesh's
   default agent, or another installed agent when that one is not installed.

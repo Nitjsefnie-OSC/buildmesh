@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CanvasEmptyStateCallbacks } from './CanvasEmptyState';
+import type { CanvasEmptyStateCallbacks, EmptyAction } from './CanvasEmptyState';
 import { retryProviderList, useProviderReadiness } from '../../hooks/useProviderList';
 
 /** Setup status and the terminal fallback share the empty state's scroll owner. */
-export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, agentMissing = false, offerMeshSetup = false }: {
+export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, agentMissing = false, offerMeshSetup = false, setupFirst }: {
   repositoryReady: boolean;
   harnessReady: boolean;
   callbacks: CanvasEmptyStateCallbacks;
   agentMissing?: boolean;
   offerMeshSetup?: boolean;
+  setupFirst?: { className: string; other: EmptyAction };
 }) {
   const readiness = useProviderReadiness();
   const [starting, setStarting] = useState(false);
@@ -58,14 +59,20 @@ export function EmptyStateActions({ repositoryReady, harnessReady, callbacks, ag
   }
 
   const actionClass = 'min-h-[24px] rounded-md px-2 text-micro text-text-secondary transition-colors hover:bg-bg-card-hover hover:text-text-primary';
+  const setupButton = offerMeshSetup && callbacks.onSetUpMesh && (
+    <button type="button" data-testid="canvas-empty-mesh-setup" disabled={settingUp} onClick={() => void startMeshSetup()} className={setupFirst?.className ?? actionClass}>
+      {settingUp ? 'Starting setup agent…' : 'Set up this Mesh with an agent'}
+    </button>
+  );
   return (
     <div className="mt-3 space-y-3 text-micro text-text-secondary">
+      {setupFirst && setupButton}
       <div className="flex flex-wrap justify-center gap-2">
-        {offerMeshSetup && callbacks.onSetUpMesh && (
-          <button type="button" data-testid="canvas-empty-mesh-setup" disabled={settingUp} onClick={() => void startMeshSetup()} className={actionClass}>
-            {settingUp ? 'Starting setup agent…' : 'Set up this Mesh with an agent'}
+        {setupFirst ? (
+          <button type="button" data-testid={setupFirst.other.testId} onClick={setupFirst.other.onClick} className={actionClass}>
+            {setupFirst.other.label}
           </button>
-        )}
+        ) : setupButton}
         {repositoryReady && callbacks.onOpenTerminal && (
           <button type="button" disabled={starting} onClick={() => void startTerminal()} className={actionClass}>
             {starting ? 'Starting Terminal…' : 'Start Terminal'}

@@ -3,6 +3,7 @@ import type { ProviderInfo } from '../../src/types/generated/ProviderInfo';
 import {
   groupByHarness,
   hasSpawnableAgent,
+  needsAgentInstall,
   mapBackendProviders,
   colorClassForProvider,
   type SpawnOption,
@@ -122,16 +123,33 @@ describe('hasSpawnableAgent', () => {
     ).toBe(true);
   });
 
-  it('is true when a keyed Proxied provider is the only non-terminal option', () => {
-    // A keyed account surfaces a Proxied row under a non-terminal harness id
-    // even when the Claude binary is absent — so "provider keyed" counts as
-    // spawnable and suppresses the empty state.
+  it('is true when a ready Proxied route is the only non-terminal option', () => {
     expect(
       hasSpawnableAgent([
         row('claude:minimax', 'claude', true),
         row('terminal', 'terminal', false),
       ]),
     ).toBe(true);
+  });
+
+  it('is false while every agent route is unavailable', () => {
+    const missing = { ...row('claude:minimax', 'claude', true), unavailable_reason: 'Claude Code is not installed' };
+    expect(hasSpawnableAgent([missing, row('terminal', 'terminal', false)])).toBe(false);
+    expect(hasSpawnableAgent([missing, row('codex', 'codex', false)])).toBe(true);
+  });
+});
+
+describe('needsAgentInstall', () => {
+  const terminal = row('terminal', 'terminal', false);
+
+  it.each([
+    ['only Terminal is there', [terminal], 'claude', true],
+    ['the default is not known yet', [terminal], null, true],
+    ['Terminal is the chosen default', [terminal], 'terminal', false],
+    ['an agent is installed', [row('codex', 'codex', false), terminal], 'claude', false],
+    ['the list is not loaded', [], 'claude', false],
+  ])('%s', (_case, providers, providerId, expected) => {
+    expect(needsAgentInstall(providers, providerId)).toBe(expected);
   });
 });
 

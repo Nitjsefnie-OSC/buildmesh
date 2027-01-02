@@ -6,6 +6,7 @@ import type { SpawnOption } from '../../lib/groups';
 import { BUILT_IN_PROMPTS, MESH_SETUP_PROMPT_ID, searchPrompts } from '../../lib/promptLibrary';
 import { deleteSavedPrompt, listSavedPrompts, savePrompt } from '../../lib/tauri/preferences';
 import { armMeshSetupNode } from '../../lib/tauri/mesh';
+import { forgetMeshSetup } from '../../lib/wantedMeshSetups';
 import { getDefaultProvider } from '../../lib/tauri/provider';
 import { useProbeResource, type ProbeLoader } from '../../lib/probeResource';
 import { subscribeSavedPromptsChanges } from '../../lib/streams/savedPromptsStream';
@@ -99,6 +100,7 @@ export function PromptLibrary({ mesh: contextMesh, providers }: { mesh: Mesh | n
       }
       if (request.prompt.id === MESH_SETUP_PROMPT_ID) await armMeshSetupNode(node.id);
       await useAgentNodeStore.getState().spawnAgent(node.id, node.provider, { prefill: body });
+      if (request.prompt.id === MESH_SETUP_PROMPT_ID) forgetMeshSetup(request.mesh.path);
       if (mounted.current) { setLaunch(null); setSuccess({ node, meshName: request.mesh.name }); }
     } catch (cause) {
       if (mounted.current) setLaunch({ ...request, providerId, node, error: formatError(cause) });

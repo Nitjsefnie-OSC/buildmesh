@@ -22,6 +22,7 @@ import { SaveIndicator } from '../shared/SaveIndicator';
 import { SpawnOptionPicker, useSpawnOptionLabel } from '../Providers/SpawnOptionPicker';
 import { blocksReviewCircuit } from '../Circuits/harnessReviewEligibility';
 import {
+  getAppDefaultProvider,
   getAppPreferences,
   sandboxDevModeEnabled,
 } from '../../lib/tauri';
@@ -82,13 +83,6 @@ export function ProjectSettingsTab() {
   // than no control. Defaults to false so the toggle never flashes in.
   const [sandboxDevMode, setSandboxDevMode] = useState(false);
   const providers = useProviderList();
-  // App-wide default provider id (from preferences.json). Drives the
-  // `<Default> ({X})` label on the dropdown's first option so Adam can
-  // see at a glance whether `<Default>` would route through Claude Code
-  // or a proxied provider. Initial state mirrors the post-#538
-  // `resolve_default_provider` fallback (`"claude"`) so the first render
-  // doesn't flash a stale `"anthropic"` label before the async fetch
-  // resolves.
   const [appWideDefault, setAppWideDefault] = useState<string>('claude');
   const [appWideReviewer, setAppWideReviewer] = useState<string | null>(null);
   const resource = useProbeResource(PROBE_TAB_DEFINITIONS.properties.load, {
@@ -99,28 +93,23 @@ export function ProjectSettingsTab() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Fetch the app-wide default provider id once. The label is purely
-  // informational (it tells Adam what `<Default>` would route to), so
-  // a single fetch on mount is enough — `setAppDefaultProvider` is a
-  // rare action that lives in Settings, and the user re-opens the
-  // tab to see its effect.
   useEffect(() => {
     getAppPreferences()
       .then((prefs) => {
-        // Empty string is "no override" per the backend's
-        // `preferences::default_provider` filter — fall through to the
-        // post-#538 `claude` fallback so the label matches what
-        // `+`-click would actually spawn.
-        const value = prefs.default_provider?.trim();
-        setAppWideDefault(value && value.length > 0 ? value : 'claude');
         const reviewer = prefs.reviewer_provider?.trim();
         setAppWideReviewer(reviewer && reviewer.length > 0 ? reviewer : null);
       })
       .catch(() => {
-        // Swallow — the initial 'claude' default is a sensible fallback;
-        // the spawn path resolves it the same way.
       });
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAppDefaultProvider()
+      .then((provider) => { if (!cancelled && provider) setAppWideDefault(provider); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [providers]);
 
   // Sandbox availability is a property of the running process, not of the
   // selected Mesh, so it is read once on mount rather than inside the

@@ -80,7 +80,7 @@ for (const theme of ['dark', 'light']) {
       return bridge.__TAURI_INTERNALS__.invoke('test_prompt_launches');
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ meshId: 2, provider: 'anthropic' });
+    expect(calls[0]).toMatchObject({ meshId: 2, provider: 'claude' });
     await expect(page.getByRole('button', { name: /Pinned.*all meshes/ })).toBeVisible();
   });
 

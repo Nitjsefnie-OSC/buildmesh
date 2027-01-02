@@ -35,7 +35,7 @@ describe('tauri-mock harness', () => {
   it('ships boot fixtures so the shell renders populated', () => {
     expect(defaultFixtures.list_meshes).toHaveLength(2);
     expect(defaultFixtures.list_agent_nodes.length).toBeGreaterThan(0);
-    expect(defaultFixtures.list_providers[0].id).toBe('anthropic');
+    expect(defaultFixtures.list_providers[0].id).toBe('claude');
   });
 
   it('installs a single-window/webview metadata surface', () => {

@@ -112,7 +112,7 @@ export default async function ({ page, mock }) {
   await expect(hideToggle()).toHaveAttribute('aria-expanded', 'true');
   await mock.emit('agent-lifecycle', {
     session_id: 2,
-    provider: 'anthropic',
+    provider: 'claude',
     kind: 'permission_requested',
     status: 'awaiting_input',
     message: REPLACEMENT_DESCRIPTION,

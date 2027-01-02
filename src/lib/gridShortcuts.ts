@@ -1,5 +1,6 @@
 import { useAgentNodeStore } from '../stores/agentNodeStore';
 import { addToast } from '../stores/toastStore';
+import { isAgentInstallNeeded } from './agentInstall';
 import { formatError } from './errorUtils';
 import { focusNode } from './navigation';
 import { useMeshStore } from '../stores/meshStore';
@@ -118,6 +119,10 @@ export async function triggerNewAgentShortcut(): Promise<void> {
   let provider: string;
   try {
     provider = activeNode?.provider ?? (await meshStore.getDefaultProvider(mesh.id));
+    if (!activeNode && await isAgentInstallNeeded(provider)) {
+      useUIStore.getState().openCanvasSpawnMenu(mesh.id);
+      return;
+    }
   } catch (e) {
     console.error('Failed to resolve the Mesh default agent:', e);
     addToast('Spawn', formatError(e), 'error');

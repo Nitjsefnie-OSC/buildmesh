@@ -42,6 +42,7 @@ beforeEach(() => {
     if (cmd === 'list_providers') return [];
     if (cmd === 'get_mesh_pool_count') return 0;
     if (cmd === 'get_mesh_setup_review') return null;
+    if (cmd === 'get_app_default_provider') return 'claude';
     return {};
   });
 });

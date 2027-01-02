@@ -64,13 +64,13 @@ export function MeshCreateSettings({
           ? 'Each agent gets its own checkout of this repository. In the project folder, Buildmesh adds .claude/settings.local.json and, by default, a .worktrees folder for the checkouts.'
           : 'Agents work directly in the project folder. Buildmesh also adds .claude/settings.local.json to it.';
 
-  const setupAvailable = setupAgent.kind === 'available';
+  const setupAvailable = setupAgent.kind !== 'checking';
   const setupNote =
     setupAgent.kind === 'available'
       ? `Starts ${setupAgent.agentLabel} as this mesh\u2019s first agent, using your normal usage. It reads the project, proposes build, run and worktree settings for you to review, and offers a pull request if other agents cannot read its CLAUDE.md or skills.`
       : setupAgent.kind === 'checking'
         ? 'Checking which agents are installed\u2026'
-        : 'No agent CLI was found. Install and sign in to one, then run the setup agent from the empty mesh or Project Settings.';
+        : 'No agent CLI was found. Install and sign in to one, and the new mesh offers to start the setup agent.';
 
   return (
     <div className="mb-4 space-y-3" data-testid="mesh-create-settings">

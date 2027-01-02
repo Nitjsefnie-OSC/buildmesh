@@ -19,6 +19,7 @@ export interface MeshCreateSettings {
   baseRef: MeshCreateBaseRef;
   defaultProvider: string;
   setupProvider: string | null;
+  setupWanted: boolean;
 }
 
 export function setupAgentOption<T extends Pick<ProviderInfo, 'id' | 'harness_id'> & Partial<Pick<ProviderInfo, 'capabilities' | 'unavailable_reason'>>>(
@@ -40,6 +41,7 @@ export const DEFAULT_MESH_CREATE_SETTINGS: MeshCreateSettings = {
   baseRef: 'fresh',
   defaultProvider: '',
   setupProvider: null,
+  setupWanted: false,
 };
 
 export async function applyMeshCreateSettings(

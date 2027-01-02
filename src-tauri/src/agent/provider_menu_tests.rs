@@ -1525,6 +1525,29 @@ fn compose_menu_adds_enabled_keyed_claude_compatible_accounts() {
 }
 
 #[test]
+fn a_route_whose_harness_is_not_installed_cannot_be_launched() {
+    let route = |profiles| {
+        compose_provider_menu(
+            profiles,
+            vec![acct("minimax", true, Some("sk-mm"))],
+            vec![claude_pairing("minimax")],
+            Platform::Windows,
+            None,
+            &[],
+            &[],
+        )
+        .into_iter()
+        .find(|row| row.id == "claude:minimax")
+        .unwrap()
+    };
+    let terminal = || profile("terminal", "terminal");
+    assert!(route(vec![terminal()]).unavailable_reason.is_some());
+    assert!(route(vec![terminal(), profile("claude", "anthropic")])
+        .unavailable_reason
+        .is_none());
+}
+
+#[test]
 fn compose_menu_excludes_unconfigured_or_disabled_accounts() {
     let menu = compose_provider_menu(
         vec![profile("terminal", "terminal")],

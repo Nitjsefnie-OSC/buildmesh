@@ -15,7 +15,7 @@ describe('default mock Settings contracts', () => {
     eval(buildInitScript());
     const providers = await window.__TAURI_INTERNALS__.invoke('list_providers');
     expect(providers[0]).toMatchObject({
-      label: 'Claude', harness_id: 'anthropic',
+      label: 'Claude', harness_id: 'claude',
       capabilities: { supports_model_override: true, supports_model_effort_discovery: false, effort_control: { kind: 'closed' } },
     });
   });

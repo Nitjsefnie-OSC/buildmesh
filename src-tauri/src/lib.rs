@@ -350,6 +350,7 @@ pub fn run() {
             commands::preferences::restore_preferences_backup,
             commands::preferences::reset_app_preferences,
             commands::preferences::open_preferences_location,
+            commands::preferences::get_app_default_provider,
             commands::preferences::set_app_default_provider,
             commands::preferences::set_app_reviewer_provider,
             commands::preferences::set_app_naming_provider,

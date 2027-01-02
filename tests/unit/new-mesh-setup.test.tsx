@@ -6,6 +6,7 @@ import { __resetSharedProviderListForTests } from '../../src/hooks/useProviderLi
 import { DEFAULT_MESH_CREATE_SETTINGS } from '../../src/lib/meshCreateSettings';
 import { startNewMeshSetup } from '../../src/lib/newMeshSetup';
 import { startMeshSetup } from '../../src/lib/startMeshSetup';
+import { isMeshSetupWanted, rememberMeshSetup } from '../../src/lib/wantedMeshSetups';
 import { __resetProviderCachesForTests } from '../../src/lib/tauri';
 import { deriveScope } from '../../src/lib/viewModes';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
@@ -84,8 +85,38 @@ describe('starting the setup agent in a new Mesh', () => {
     expect(createAgentNode).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a wanted setup until its agent has started', async () => {
+    const { finish } = pendingNode();
+    localStorage.clear();
+    await startNewMeshSetup(MESH, { ...DEFAULT_MESH_CREATE_SETTINGS, setupWanted: true });
+    expect(isMeshSetupWanted(MESH.path)).toBe(true);
+    expect(isMeshSetupWanted('/repos/other')).toBe(false);
+
+    useAgentNodeStore.setState({ spawnAgent: vi.fn(async () => { throw new Error('codex exited'); }) } as never);
+    const failed = startMeshSetup(MESH, { providerId: 'codex' });
+    finish();
+    await expect(failed).rejects.toThrow('codex exited');
+    expect(isMeshSetupWanted(MESH.path)).toBe(true);
+
+    useAgentNodeStore.setState({ spawnAgent: vi.fn(async () => undefined) } as never);
+    const started = startMeshSetup(MESH, { providerId: 'codex' });
+    finish();
+    await started;
+    expect(isMeshSetupWanted(MESH.path)).toBe(false);
+  });
+
+  it('remembers nothing when the stored list is damaged', () => {
+    localStorage.setItem('buildmesh.wanted-mesh-setups', '{"broken');
+    expect(isMeshSetupWanted(MESH.path)).toBe(false);
+    rememberMeshSetup(MESH.path);
+    expect(isMeshSetupWanted(MESH.path)).toBe(true);
+    localStorage.clear();
+  });
+
   it('starts an installed agent from the empty canvas when the default is not installed', async () => {
     const { createAgentNode, finish } = pendingNode();
+    localStorage.clear();
+    rememberMeshSetup(MESH.path);
     vi.mocked(invoke).mockImplementation(async command => {
       if (command === 'list_providers') {
         return [{ id: 'codex', name: 'Codex', harness_id: 'codex', capabilities: { accepts_initial_prompt: true } }];
@@ -96,10 +127,13 @@ describe('starting the setup agent in a new Mesh', () => {
     render(<CanvasEmptyStateContainer selectedMeshId={7} agentNodes={[]}
       scope={deriveScope({ viewMode: 'mesh', lastNonSingleMode: 'mesh', selectedMeshId: 7, agentNodes: [], activeNodeId: null })} />);
 
-    fireEvent.click(await screen.findByTestId('canvas-empty-mesh-setup'));
+    const setup = await screen.findByTestId('canvas-empty-mesh-setup');
+    expect(screen.getAllByRole('button')[0]).toBe(setup);
+    fireEvent.click(setup);
 
     await waitFor(() => expect(createAgentNode).toHaveBeenCalledTimes(1));
     expect(createAgentNode.mock.calls[0]).toContain('codex');
     await act(async () => finish());
+    expect(isMeshSetupWanted(MESH.path)).toBe(false);
   });
 });

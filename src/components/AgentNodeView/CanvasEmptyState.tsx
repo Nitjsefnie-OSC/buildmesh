@@ -10,6 +10,7 @@ export interface CanvasEmptyStateInput {
   scope: DerivedScope;
   harnessReady: boolean;
   agentMissing: boolean;
+  setupWanted?: boolean;
 }
 
 export type CanvasEmptyDecision =
@@ -50,7 +51,7 @@ export function classifyCanvasEmpty(input: CanvasEmptyStateInput): CanvasEmptyDe
   return { branch: 'filters-exclude-all' };
 }
 
-interface EmptyAction {
+export interface EmptyAction {
   heading: string;
   label: string;
   testId: string;
@@ -106,12 +107,14 @@ export function CanvasEmptyState({ input, callbacks }: {
   const canStart = decision.branch === 'selected-empty' || decision.branch === 'all-empty';
   const showInstallHelp = canStart && input.agentMissing;
   const showReadiness = canStart || decision.branch === 'no-meshes';
+  const offerMeshSetup = decision.branch === 'selected-empty' && input.harnessReady;
+  const setupFirst = offerMeshSetup && input.setupWanted === true && Boolean(callbacks.onSetUpMesh);
 
   return (
     <div className="flex-1 flex min-h-0 overflow-y-auto p-4">
       <div className="m-auto w-full max-w-sm text-center" data-testid="canvas-empty-state">
         <h2 className="mb-5 text-xl font-semibold text-text-primary">{action.heading}</h2>
-        {showInstallHelp ? <AgentInstallHelp checkClassName={PRIMARY_ACTION} /> : (
+        {showInstallHelp ? <AgentInstallHelp checkClassName={PRIMARY_ACTION} /> : !setupFirst && (
           <button type="button" data-testid={action.testId} onClick={action.onClick} className={PRIMARY_ACTION}>
             {action.label}
           </button>
@@ -119,7 +122,8 @@ export function CanvasEmptyState({ input, callbacks }: {
         {showReadiness && (
           <EmptyStateActions repositoryReady={canStart} harnessReady={input.harnessReady} callbacks={callbacks}
             agentMissing={input.agentMissing}
-            offerMeshSetup={decision.branch === 'selected-empty' && input.harnessReady} />
+            offerMeshSetup={offerMeshSetup}
+            setupFirst={setupFirst ? { className: PRIMARY_ACTION, other: action } : undefined} />
         )}
       </div>
     </div>

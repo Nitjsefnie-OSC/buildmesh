@@ -341,8 +341,7 @@ export function CanvasSpawnMenu({ meshId }: CanvasSpawnMenuProps) {
           >
             <p className="text-label font-medium text-text-primary">No agent CLIs found</p>
             <p className="mt-1 text-meta text-text-secondary">
-              Install Claude Code, Codex, Antigravity, or OpenCode, or add a
-              provider key in Settings under Providers.
+              Install Claude Code, Codex, Antigravity, or OpenCode.
             </p>
             <SafeLink
               url={PREREQUISITES_URL}

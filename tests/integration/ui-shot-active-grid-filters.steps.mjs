@@ -53,7 +53,7 @@ export default async function ({ page }) {
   await expect(bar).toHaveCount(0);
   expect(await focusedLabel()).toBe('grid-filter-trigger');
 
-  await persistAndReload({ searchQuery: 'fix', provider: 'anthropic', status: 'running', sortBy: 'name', sortDirection: 'desc' });
+  await persistAndReload({ searchQuery: 'fix', provider: 'claude', status: 'running', sortBy: 'name', sortDirection: 'desc' });
   await expect(bar).toBeVisible();
   await expect(bar).toContainText('1 of 3 nodes');
   await expect(page.getByRole('button', { name: 'Remove search filter: fix' })).toBeVisible();

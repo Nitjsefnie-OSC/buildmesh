@@ -67,7 +67,7 @@ export function buildDefaultFixtures() {
   };
 
   const nodeDefaults = {
-    env: 'windows' as const, provider: 'anthropic', cli_session_id: null,
+    env: 'windows' as const, provider: 'claude', cli_session_id: null,
     worktree_name: null, use_worktree: true, source_issue: null,
     source_pr: null, head_repo_owner: null, head_repo_clone_url: null,
     source_pr_pinned_sha: null, is_pinned: false, signal_health: null, worktree_path: null, created_at: '1970-01-01T00:00:00Z',
@@ -171,11 +171,11 @@ export function buildDefaultFixtures() {
   const branchStatus = { name: 'main', ahead: 0, behind: 0, short_sha: '1234567' } satisfies GitBranchStatus;
 
   const providers = [{
-    id: 'anthropic', label: 'Claude', color: '#d97757', icon: 'C',
-    resumable: true, harness_id: 'anthropic', provider_id: null,
-    is_proxied: false, group_key: 'anthropic',
+    id: 'claude', label: 'Claude', color: '#d97757', icon: 'C',
+    resumable: true, harness_id: 'claude', provider_id: null,
+    is_proxied: false, group_key: 'claude',
     capabilities: {
-      harness_id: 'anthropic', background_inference: null,
+      harness_id: 'claude', background_inference: null,
       supports_resume: true, auto_resume_on_startup: true,
       requires_attention_hook: true,
       attention_capability: { kind: 'hook', events: ['turn_completed'], launch_mode: 'skip_permissions', trust: null, min_version: null },
@@ -212,7 +212,7 @@ export function buildDefaultFixtures() {
       idle: meshes.map(mesh => ({ meshId: mesh.id, name: mesh.name, nodes: [], unread: 0 })),
       relayUnread: 0,
     } satisfies FleetRollup,
-    get_default_provider: 'anthropic',
+    get_default_provider: 'claude',
     get_mesh_worktree_environment: {
       setup_command: 'npm ci',
       variables: [{ name: 'PORT', value: '{port}' }],
@@ -369,9 +369,10 @@ export function buildDefaultFixtures() {
     close_browser: null,
     open_browser_externally: null,
     resolve_browser_url: 'https://example.com/',
+    get_app_default_provider: 'claude',
     get_app_preferences: {
       companion: { launch_configuration: null, spawn_limit: 1 },
-      default_provider: 'anthropic', reviewer_provider: null,
+      default_provider: 'claude', reviewer_provider: null,
       minimax_api_key: null, google_cloud_project: null,
       harness_profiles: [], provider_accounts: [], provider_account_order: [], harness_order: [],
       provider_pairings: [], pairing_verifications: [], proxied_provider_order: [],

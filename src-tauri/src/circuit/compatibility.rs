@@ -109,7 +109,6 @@ pub struct ResolvedCircuitSpawnOption {
 ///    when present and non-empty after trim.
 /// 2. The Mesh default Spawn Option (`meshes.default_provider`).
 /// 3. The App-wide default Spawn Option (`preferences::default_provider`).
-/// 4. Hardcoded `"claude"` fallback (matches `resolve_default_provider`).
 ///
 /// Whitespace-only values at every layer collapse to absent so a stray
 /// blank `Circuit agent step provider` cell doesn't block the next layer
@@ -131,7 +130,7 @@ pub fn resolve_circuit_spawn_option(
         .clone()
         .or_else(|| non_empty(mesh_default_provider).map(str::to_string))
         .or_else(|| non_empty(app_default_provider).map(str::to_string))
-        .unwrap_or_else(|| "claude".to_string());
+        .unwrap_or_else(crate::agent::detection::default_harness);
     let selected = crate::preferences::launch_configurations::selection_option(&spawn_option)
         .unwrap_or_else(|_| spawn_option.clone());
     let id = SpawnOptionId::from(selected.as_str());

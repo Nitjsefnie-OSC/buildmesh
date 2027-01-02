@@ -492,10 +492,82 @@ struct Scan {
     executables: Vec<String>,
 }
 
+impl Scan {
+    fn add_saved_commands(&mut self, saved: &[HarnessProfile]) {
+        for profile in self.profiles.iter().filter(|p| p.runtime.is_none()) {
+            let kept = saved.iter().any(|p| {
+                p.id == profile.id
+                    && p.runtime.is_none()
+                    && p.executable.as_deref().is_some_and(Path::is_file)
+            });
+            if kept && !self.executables.contains(&profile.id) {
+                self.executables.push(profile.id.clone());
+            }
+        }
+    }
+
+    fn ready_ids(&self) -> HashSet<String> {
+        use crate::models::EnvType;
+        self.profiles
+            .iter()
+            .filter(|p| {
+                let native_id = match p.runtime {
+                    None => p.id.as_str(),
+                    Some(EnvType::Windows) => p.id.strip_suffix("-windows").unwrap_or(&p.id),
+                    Some(EnvType::Wsl | EnvType::WindowsInterop) => return true,
+                };
+                self.executables.iter().any(|id| id == native_id)
+            })
+            .map(|p| p.id.clone())
+            .collect()
+    }
+}
+
 pub fn detect_installed_profiles() -> Vec<HarnessProfile> {
-    let scan = scan_installations();
-    observe_scan(profile_ids(&scan.profiles), scan.executables);
+    let mut scan = scan_installations();
+    match crate::preferences::load() {
+        Ok(prefs) => scan.add_saved_commands(&prefs.harness_profiles),
+        Err(error) => tracing::warn!("Harness detection could not read saved commands: {error}"),
+    }
+    observe_scan(scan.ready_ids(), scan.executables);
     scan.profiles
+}
+
+pub(crate) fn default_harness() -> String {
+    use crate::agent::provider::Platform;
+    const CLAUDE: &str = "claude";
+    let installed = detection_snapshot().installed;
+    let host = Platform::current();
+    let ready: Vec<(&str, String, bool)> = DETECTABLE
+        .iter()
+        .filter_map(|tool| {
+            let descriptor = crate::models::Provider::from_db_str(tool.harness)
+                .adapter()
+                .descriptor();
+            let native = descriptor.available_on.contains(&host) && installed.contains(tool.id);
+            let found = if native {
+                Some(tool.id.to_string())
+            } else {
+                installed
+                    .iter()
+                    .filter(|id| {
+                        id.strip_prefix(tool.id).is_some_and(|runtime| {
+                            runtime.starts_with("-wsl-")
+                                || (runtime == "-windows" && host == Platform::Linux)
+                        })
+                    })
+                    .min()
+                    .cloned()
+            };
+            found.map(|id| (tool.id, id, descriptor.accepts_initial_prompt()))
+        })
+        .collect();
+    ready
+        .iter()
+        .find(|(tool, _, _)| *tool == CLAUDE)
+        .or_else(|| ready.iter().find(|(_, _, takes_prompt)| *takes_prompt))
+        .or_else(|| ready.first())
+        .map_or_else(|| CLAUDE.to_string(), |(_, id, _)| id.clone())
 }
 
 pub(crate) fn rescan_installations() -> Result<bool, String> {
@@ -512,12 +584,13 @@ pub(crate) fn rescan_installations() -> Result<bool, String> {
 
 fn rescan_in(
     store: &crate::preferences::PreferencesStore,
-    scan: Scan,
+    mut scan: Scan,
     admit_versioned: impl FnOnce() -> Vec<HarnessProfile>,
 ) -> Result<bool, String> {
     let before = detection_snapshot().epoch;
+    scan.add_saved_commands(&store.load()?.harness_profiles);
     crate::preferences::resolver::merge_detected_profiles_in(store, scan.profiles.clone())?;
-    let mut installed = profile_ids(&scan.profiles);
+    let mut installed = scan.ready_ids();
     installed.extend(profile_ids(&admit_versioned()));
     Ok(observe_scan(installed, scan.executables).epoch != before)
 }

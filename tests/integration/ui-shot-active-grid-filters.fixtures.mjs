@@ -2,7 +2,7 @@ const LONG_CONFIG_ID = 'launch/careful-reviewer-for-the-long-running-payment-mig
 const LONG_CONFIG_LABEL = 'Careful reviewer for the long-running payment migration';
 
 const capabilities = {
-  harness_id: 'anthropic', background_inference: null,
+  harness_id: 'claude', background_inference: null,
   supports_resume: true, auto_resume_on_startup: true,
   requires_attention_hook: true,
   attention_capability: { kind: 'hook', events: ['turn_completed'], launch_mode: 'skip_permissions', trust: null, min_version: null },
@@ -18,9 +18,9 @@ const capabilities = {
 
 const providers = [
   {
-    id: 'anthropic', label: 'Claude', color: '#d97757', icon: 'C',
-    resumable: true, harness_id: 'anthropic', provider_id: null,
-    is_proxied: false, group_key: 'anthropic', capabilities,
+    id: 'claude', label: 'Claude', color: '#d97757', icon: 'C',
+    resumable: true, harness_id: 'claude', provider_id: null,
+    is_proxied: false, group_key: 'claude', capabilities,
   },
   {
     id: LONG_CONFIG_ID, label: LONG_CONFIG_LABEL, color: '#d97757', icon: 'C',

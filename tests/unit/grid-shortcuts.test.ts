@@ -4,6 +4,7 @@ import { toggleGridMaximize, cycleGridMode, buildFocusGridSearchBinding, trigger
 import { useUIStore } from '../../src/stores/uiStore';
 import { useAgentNodeStore } from '../../src/stores/agentNodeStore';
 import { useMeshStore } from '../../src/stores/meshStore';
+import { __resetProviderCachesForTests } from '../../src/lib/tauri';
 import type { AgentNode } from '../../src/types/generated/AgentNode';
 import type { Mesh } from '../../src/types/generated/Mesh';
 import { seedAgentNodes } from './helpers/seedAgentNodes';
@@ -280,6 +281,8 @@ describe('triggerNewAgentShortcut (#1253 Ctrl+T / ⌘+T new-agent)', () => {
     // Reset both stores to a known baseline. `meshesById` carries MESH so
     // the resolution chain has a real row to look up; `selectedMeshId` is
     // MESH.id so the "no active node" arm still has a mesh to land on.
+    __resetProviderCachesForTests();
+    vi.mocked(invoke).mockResolvedValue(undefined);
     useUIStore.setState({ viewMode: 'mesh', lastNonSingleMode: 'mesh' });
     seedAgentNodes([]);
     useMeshStore.setState({
@@ -318,6 +321,20 @@ describe('triggerNewAgentShortcut (#1253 Ctrl+T / ⌘+T new-agent)', () => {
     );
     const [passedProvider] = selectSpy.mock.calls[0].slice(3, 4);
     expect(passedProvider).not.toBe('anthropic');
+  });
+
+  it('opens the spawn menu with the install help when no agent is installed', async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+      cmd === 'list_providers' ? [{ id: 'terminal', name: 'Terminal', harness_id: 'terminal' }] : undefined);
+    vi.spyOn(useMeshStore.getState(), 'getDefaultProvider').mockResolvedValue('claude');
+    const selectSpy = vi.spyOn(useAgentNodeStore.getState(), 'selectProviderForMesh').mockResolvedValue({} as AgentNode);
+    selectSpy.mockClear();
+    const menuSpy = vi.spyOn(useUIStore.getState(), 'openCanvasSpawnMenu');
+
+    await triggerNewAgentShortcut();
+
+    expect(menuSpy).toHaveBeenCalledWith(MESH.id);
+    expect(selectSpy).not.toHaveBeenCalled();
   });
 
   it.each([
