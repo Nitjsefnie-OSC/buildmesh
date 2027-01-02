@@ -377,6 +377,15 @@ describe('CanvasEmptyState (issue #1536)', () => {
     await waitFor(() => expect(cbs.onSetUpMesh).toHaveBeenCalledTimes(1));
   });
 
+  it('keeps Spawn agent as the main action when the caller cannot start the setup', () => {
+    const empty = input({ meshCount: 2, viewMode: 'mesh', selectedMeshId: 42, agentNodes: nodesInMesh(7, 3) });
+    const { rerender } = render(<CanvasEmptyState input={empty} callbacks={noopCallbacks} />);
+    const mainClass = screen.getByTestId('canvas-empty-spawn-agent').className;
+
+    rerender(<CanvasEmptyState input={{ ...empty, setupWanted: true }} callbacks={noopCallbacks} />);
+    expect(screen.getByTestId('canvas-empty-spawn-agent').className).toBe(mainClass);
+  });
+
   it('an empty Mesh without a harness does not offer the setup agent', () => {
     render(
       <CanvasEmptyState

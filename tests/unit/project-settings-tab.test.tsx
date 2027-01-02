@@ -557,6 +557,25 @@ describe('ProjectSettingsTab (issue #1460)', () => {
     expect(rootRun.value).toBe('');
   });
 
+  it('reads the app-wide default again when the installed agents change', async () => {
+    const user = userEvent.setup();
+    const backend = vi.mocked(invoke).getMockImplementation()!;
+    let appDefault = 'claude';
+    vi.mocked(invoke).mockImplementation((cmd, args, options) =>
+      cmd === 'get_app_default_provider' ? Promise.resolve(appDefault) : backend(cmd, args, options));
+    openProbeDestination('properties');
+    selectSettingsTab('Agents');
+    const trigger = await screen.findByLabelText('Default provider');
+    await user.click(trigger);
+    expect(await screen.findByRole('menuitem', { name: /^<Default>.*Claude/i })).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    appDefault = 'codex';
+    await act(async () => { await emit('provider-list-changed'); });
+    await user.click(trigger);
+    expect(await screen.findByRole('menuitem', { name: /^<Default>.*Codex/i })).toBeTruthy();
+  });
+
   it('preloads configured Root build/run commands', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'get_app_default_provider') return Promise.resolve('claude');

@@ -108,7 +108,7 @@ export function CanvasEmptyState({ input, callbacks }: {
   const showInstallHelp = canStart && input.agentMissing;
   const showReadiness = canStart || decision.branch === 'no-meshes';
   const offerMeshSetup = decision.branch === 'selected-empty' && input.harnessReady;
-  const setupFirst = offerMeshSetup && input.setupWanted === true;
+  const setupFirst = offerMeshSetup && input.setupWanted === true && Boolean(callbacks.onSetUpMesh);
 
   return (
     <div className="flex-1 flex min-h-0 overflow-y-auto p-4">

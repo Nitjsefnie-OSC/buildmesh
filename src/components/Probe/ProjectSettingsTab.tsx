@@ -93,11 +93,6 @@ export function ProjectSettingsTab() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Fetch the app-wide default provider id once. The label is purely
-  // informational (it tells Adam what `<Default>` would route to), so
-  // a single fetch on mount is enough — `setAppDefaultProvider` is a
-  // rare action that lives in Settings, and the user re-opens the
-  // tab to see its effect.
   useEffect(() => {
     getAppPreferences()
       .then((prefs) => {
@@ -106,10 +101,15 @@ export function ProjectSettingsTab() {
       })
       .catch(() => {
       });
-    getAppDefaultProvider()
-      .then((provider) => { if (provider) setAppWideDefault(provider); })
-      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAppDefaultProvider()
+      .then((provider) => { if (!cancelled && provider) setAppWideDefault(provider); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [providers]);
 
   // Sandbox availability is a property of the running process, not of the
   // selected Mesh, so it is read once on mount rather than inside the
