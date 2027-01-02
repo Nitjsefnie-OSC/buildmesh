@@ -4,7 +4,8 @@ Status: current
 
 Use the Circuit button beside Build/Run in an Agent Node's title bar. It reads
 **Review** beside the icon when the title bar is at least 500px wide
-(`HEADER_TIER_BREAKPOINTS.reviewLabel`) and is icon-only below that. Choose
+(`HEADER_TIER_BREAKPOINTS.reviewLabel`) and is icon-only below that. In a title
+bar narrower than 380px it is **Start review or circuit** in the `⋮` menu. Choose
 **Automated review loop** or a saved Circuit with a manual trigger on the same
 Mesh. Saved Circuits keep their configured timing and actions; the review
 preset waits for the source task to finish.
