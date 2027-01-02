@@ -648,7 +648,7 @@ export function MeshCreateModal({ onClose, defaultColor, temporaryClone = false 
       {/* The clone flow already reports the backend's own message inline; it
           keeps its place above the action buttons. */}
       {source === 'clone' && failure && (
-        <MeshCreateFailurePanel panelRef={failureRef} message={failure.message} />
+        <MeshCreateFailurePanel panelRef={failureRef} message={failure.message} hasNextStep />
       )}
 
       {/* Issue #2795 — the clone has already started and this dialog cannot

@@ -72,6 +72,7 @@ fn a_cli_that_never_started_is_a_refusal_and_a_timeout_is_unknown() {
     assert!(matches!(read_output(ID, run), Delivery::Refused(_)));
     let timed_out = CommandFailure {
         started: true,
+        program_missing: false,
         message: "failed to spawn is only text here".into(),
     };
     assert!(matches!(

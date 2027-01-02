@@ -215,6 +215,21 @@ describe('clone activity entry and progress surface', () => {
     expect(screen.getByRole('button', { name: /retry/i })).toBeTruthy();
   });
 
+  it('links the Git download page in the details of a clone that found no Git', async () => {
+    const { rejectClone } = pendingClone();
+    useCloneActivityStore.getState().startClone(TARGET);
+
+    render(<ActivityHarness />);
+    rejectClone(new Error('Git was not found on this computer.\nInstall it from https://git-scm.com/downloads, then clone again.'));
+    await waitFor(() =>
+      expect(useCloneActivityStore.getState().operations[0].status).toBe('failed')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /open clone details/i }));
+
+    const link = await screen.findByRole('link');
+    expect(link.getAttribute('href')).toBe('https://git-scm.com/downloads');
+  });
+
   it('retries the submitted target after a failure', async () => {
     const { rejectClone } = pendingClone();
     const operation = useCloneActivityStore.getState().startClone(TARGET).operation;

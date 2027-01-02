@@ -281,20 +281,68 @@ pub async fn get_temporary_clone_close_safety(
     .await
 }
 
+const GIT_MISSING: &str = "Git was not found on this computer.\nInstall it from https://git-scm.com/downloads, then clone again.";
+
+pub(crate) fn run_clone(cmd: std::process::Command) -> Result<(), String> {
+    let output = crate::process_util::run_command_reporting_start(cmd, "git clone", CLONE_TIMEOUT)
+        .map_err(|failure| {
+            if failure.program_missing {
+                GIT_MISSING.to_string()
+            } else {
+                failure.message
+            }
+        })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(clone_failure(&String::from_utf8_lossy(&output.stderr)))
+}
+
+pub(crate) fn clone_failure(stderr: &str) -> String {
+    let lines: Vec<String> = stderr
+        .lines()
+        .map(|line| line.trim().to_lowercase())
+        .collect();
+    let starts = |prefixes: &[&str]| {
+        lines
+            .iter()
+            .any(|line| prefixes.iter().any(|prefix| line.starts_with(prefix)))
+    };
+    if starts(&[
+        "xcode-select: note: no developer tools",
+        "xcode-select: error: no developer tools",
+        "xcrun: error: invalid active developer path",
+    ]) {
+        return GIT_MISSING.to_string();
+    }
+    let cause = match first_error_line(stderr) {
+        Some(line) => format!("git clone failed: {line}"),
+        None => return "git clone failed (git produced no diagnostic output)".to_string(),
+    };
+    if lines
+        .iter()
+        .any(|line| line.contains("permission denied (publickey"))
+    {
+        format!("{cause}\nGitHub did not accept an SSH key from this computer. Add your key to your GitHub account, or enter the repository as owner/repo, then clone again.")
+    } else if starts(&[
+        "fatal: could not read username",
+        "fatal: could not read password",
+        "fatal: authentication failed",
+        "fatal: cannot prompt because user interactivity has been disabled",
+    ]) {
+        format!("{cause}\nGitHub asked for a sign-in. Check the repository name. If the repository is private, run \"gh auth login\" and \"gh auth setup-git\" in a terminal, then clone again.")
+    } else {
+        cause
+    }
+}
+
 pub(crate) fn clone_repository(
     target: &services::github::CloneTarget,
     dest: &std::path::Path,
 ) -> Result<String, String> {
     let mut cmd = crate::process_util::git_command();
     cmd.arg("clone").arg(&target.url).arg(dest);
-    let output = crate::process_util::run_command_with_timeout(cmd, "git clone", CLONE_TIMEOUT)?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(match first_error_line(&stderr) {
-            Some(line) => format!("git clone failed: {line}"),
-            None => "git clone failed (git produced no diagnostic output)".to_string(),
-        });
-    }
+    run_clone(cmd)?;
     Ok(format!(
         "origin/{}",
         crate::git::primitives::default_branch_at(&dest.to_string_lossy())

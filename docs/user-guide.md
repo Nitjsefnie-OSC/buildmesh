@@ -223,7 +223,8 @@ keep working normally in other applications.
 3. Create or open a Mesh for the repository you want to work on. **Open folder**
    points at a repository already on disk; **Clone from GitHub** takes an
    `owner/repo` or github.com URL, clones it into a new subfolder under a parent
-   folder you pick, and creates the Mesh from the clone in one step. Confirm that
+   folder you pick, and creates the Mesh from the clone in one step. Cloning uses
+   the [Git](https://git-scm.com/downloads) installed on your computer. Confirm that
    Git can read the repository and that the base ref is the one you expect.
 
    The dialog explains what a Mesh is and where agents write before it asks for

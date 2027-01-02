@@ -877,9 +877,13 @@ toast.
 
 - **`fatal: repository … not found`** — check the `owner/repo` spelling and that
   the repository exists and you can reach it from this machine.
-- **`fatal: could not read Username` / `Authentication failed`** — a private
-  repository needs credentials that already work from your shell: an SSH key, the
-  Git credential manager, or `gh auth login` followed by `gh auth setup-git` for
+- **`Git was not found on this computer`** — Buildmesh clones with your own Git.
+  Install it from [git-scm.com](https://git-scm.com/downloads), then clone again.
+- **`fatal: could not read Username` / `Authentication failed`** — without a
+  sign-in, GitHub gives this answer for a private repository and for a name that
+  does not exist, so check the `owner/repo` spelling first. A private repository
+  needs credentials that already work from your shell: an SSH key, the Git
+  credential manager, or `gh auth login` followed by `gh auth setup-git` for
   HTTPS. Buildmesh never stores a GitHub token in the new repository, so an
   unauthenticated clone fails immediately instead of prompting.
 - **`A folder already exists at …` / `A file already exists at …`** — the chosen

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { addToast } from '../../stores/toastStore';
 import { formatError } from '../../lib/errorUtils';
+import { FailureText } from './FailureText';
 
 interface MeshCreateFailurePanelProps {
   /**
@@ -11,6 +12,7 @@ interface MeshCreateFailurePanelProps {
    * to replace this cause with generic copy (issue #2794).
    */
   message: string;
+  hasNextStep?: boolean;
   /** One short sentence naming the cause and the next step. */
   hint?: string;
   /**
@@ -50,6 +52,7 @@ interface MeshCreateFailurePanelProps {
  */
 export function MeshCreateFailurePanel({
   message,
+  hasNextStep,
   hint,
   detail,
   onRetry,
@@ -102,7 +105,7 @@ export function MeshCreateFailurePanel({
         className="text-micro text-status-error break-words"
         data-testid="mesh-create-failure-message"
       >
-        {shownMessage}
+        {hasNextStep ? <FailureText message={shownMessage} /> : shownMessage}
       </p>
       {hint && (
         <p className="mt-1 text-micro text-text-secondary break-words" data-testid="mesh-create-failure-hint">

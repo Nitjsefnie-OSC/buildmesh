@@ -110,8 +110,9 @@ To check the download, get the matching `SHA256SUMS-macos-aarch64.txt` or `SHA25
 
 ### First-run prerequisites
 
-Buildmesh itself has no host dependencies — it bundles WebView2 on Win 11 and ships the React UI as a Tauri webview. The **agents** you spawn are a separate question:
+Buildmesh bundles WebView2 on Win 11 and ships the React UI as a Tauri webview. It needs one program of your own, and the **agents** you spawn are a separate question:
 
+- **[Git](https://git-scm.com/downloads)** — clones repositories and creates the worktrees that keep agents apart. Cloning a private repository also needs a GitHub sign-in that Git can use, such as `gh auth login` followed by `gh auth setup-git`.
 - **`Terminal` harness** — works out of the box (PowerShell on Windows; routed through `wsl.exe` on WSL meshes).
 - **Every other harness** — install the agent CLI on the host (or inside WSL for a WSL mesh), then sign in or add an API key from **App Settings → Providers**. Buildmesh detects the CLI binary on `PATH` and surfaces enabled harnesses in the Spawn Menu. [Custom Responses and Anthropic APIs](docs/user-guide.md#add-a-custom-api-provider) can be added with a URL, model and key in one form.
 
