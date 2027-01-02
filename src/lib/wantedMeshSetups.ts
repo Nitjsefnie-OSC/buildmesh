@@ -16,9 +16,11 @@ export function isMeshSetupWanted(path: string): boolean {
 }
 
 export function rememberMeshSetup(path: string): void {
-  if (!isMeshSetupWanted(path)) save([...wantedPaths(), path]);
+  const paths = wantedPaths();
+  if (!paths.includes(path)) save([...paths, path]);
 }
 
 export function forgetMeshSetup(path: string): void {
-  if (isMeshSetupWanted(path)) save(wantedPaths().filter(wanted => wanted !== path));
+  const paths = wantedPaths();
+  if (paths.includes(path)) save(paths.filter(wanted => wanted !== path));
 }

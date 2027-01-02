@@ -927,14 +927,27 @@ the `PATH` in the registry, since the process keeps the one it started with.
 A native harness is published as installed only when its command was found, or
 when the command saved in its profile still exists (`Scan::ready_ids`). A config
 folder alone still yields a profile, which stays out of the menu. A WSL profile
-always comes from a command found in the distribution. A Provider Route whose
+comes from a command found in the distribution, so it needs no second check. A Provider Route whose
 harness is not installed carries an `unavailable_reason`.
 
-`default_harness` ends the default-provider chain: Claude Code when it is
+`resolve_default_provider` takes the first of these that is not blank: the
+provider the caller names, the Mesh's default, the app-wide default, and
+`default_harness`. `resolve_circuit_spawn_option` has the same order, with the
+Circuit step's own provider first. `set_app_default_provider` with no provider
+clears the app-wide default, so `default_harness` decides again.
+
+`default_harness` ends that chain: Claude Code when it is
 installed, then an installed harness that takes an initial prompt, then any
 installed one, and `claude` when there is none. The frontend reads the app-wide
-result with `get_app_default_provider`. `needsAgentInstall` in
-`src/lib/groups.ts` decides whether a start button opens the install help, and
+result with `get_app_default_provider`, again after each
+`provider-list-changed`.
+
+`hasSpawnableAgent` in `src/lib/groups.ts` is true when the list has a row that
+is not the plain Terminal and carries no `unavailable_reason`.
+`needsAgentInstall` decides whether a start button opens the install help. An
+empty list means that it is still loading, since a loaded one has at least the
+Terminal row, so it does not ask for an install then.
+
 `src/lib/wantedMeshSetups.ts` keeps the folders of Meshes whose setup agent was
 wanted while no agent was installed.
 

@@ -84,7 +84,8 @@ export function needsAgentInstall(
   providers: Pick<SpawnOption, 'harness_id' | 'unavailable_reason'>[],
   providerId: string | null,
 ): boolean {
-  return providerId !== 'terminal' && providers.length > 0 && !hasSpawnableAgent(providers);
+  const listLoaded = providers.length > 0;
+  return providerId !== 'terminal' && listLoaded && !hasSpawnableAgent(providers);
 }
 
 /**
