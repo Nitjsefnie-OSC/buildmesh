@@ -7,6 +7,8 @@ pub(crate) struct InputStamp {
     pub(super) version: u64,
 }
 
+pub(super) const SHORTEST_TYPED_PROMPT: usize = 4;
+
 #[derive(Clone, Copy)]
 pub(super) enum InputFraming {
     ByteStream,
@@ -19,6 +21,7 @@ pub(crate) enum InputUnavailable {
     Draft,
     UnknownInput,
     Paste,
+    Starting,
 }
 
 impl InputStamp {

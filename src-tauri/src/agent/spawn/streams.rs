@@ -38,6 +38,7 @@ pub(super) async fn start_streams(
         writer,
         job,
         launch_prompt,
+        hooks_installed,
     } = launched;
     let adapter = provider.adapter();
     let reader_alive = Arc::new(AtomicBool::new(true));
@@ -84,6 +85,9 @@ pub(super) async fn start_streams(
         mesh_id,
     };
     let generation = register_agent(spawned_session.clone(), child, writer, master, job);
+    if hooks_installed && adapter.reports_session_start() {
+        crate::agent::process::PROCESS_REGISTRY.expect_start(session_id);
+    }
     tracing::info!("start_streams: stored agent process");
 
     // Start the reader thread after register so `is_agent_already_running`

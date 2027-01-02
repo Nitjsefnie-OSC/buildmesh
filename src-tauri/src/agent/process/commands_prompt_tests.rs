@@ -161,7 +161,6 @@ fn a_refused_prompt_names_its_reason_and_writes_nothing() {
 #[test]
 fn every_reason_for_typing_nothing_keeps_its_own_refusal() {
     let failed = |reason: &str| UnsentPrompt::Failed(reason.to_string());
-    let still_typing = "The node's terminal is still receiving a key. Send again in a moment";
     for (stop, permission_requested, expected) in [
         (
             Some(DeliveryStop::Superseded),
@@ -171,7 +170,7 @@ fn every_reason_for_typing_nothing_keeps_its_own_refusal() {
         (
             Some(DeliveryStop::Superseded),
             false,
-            UnsentPrompt::InputUnavailable(still_typing),
+            UnsentPrompt::InputUnavailable(InputUnavailable::UnknownInput),
         ),
         (
             Some(DeliveryStop::TransportFailure(
@@ -204,4 +203,35 @@ fn every_reason_for_typing_nothing_keeps_its_own_refusal() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn a_prompt_to_an_agent_that_never_reported_its_start_is_sent_as_unverified() {
+    let _db = db::test_support::isolated();
+    let node_id = node_row("codex", "/tmp/send-to-agent", SessionStatus::Ready);
+    let (registry, writes) = testing::capturing_registry(node_id);
+    let sink = RecordingSink::new();
+    let outcome = send_prompt_to_agent(&registry, &sink, node_id, "split this").unwrap();
+    registry.kill_session(node_id);
+
+    assert_eq!(written(&writes), ["split this", "\r"]);
+    assert!(outcome.activity.submitted);
+    assert!(outcome.unverified);
+}
+
+#[test]
+fn a_prompt_to_an_agent_at_a_start_up_question_is_refused_and_asks_for_the_person() {
+    let _db = db::test_support::isolated();
+    let node_id = node_row("claude", "/tmp/send-to-agent", SessionStatus::Running);
+    let (registry, writes) = testing::capturing_registry(node_id);
+    registry.expect_start(node_id);
+    let sink = RecordingSink::new();
+    let hold = std::time::Duration::from_millis(200);
+    let refused = send_prompt_within(&registry, &sink, node_id, "split this", hold);
+    registry.kill_session(node_id);
+
+    let reason = refused.unwrap_err();
+    assert!(reason.contains("start-up question"), "got: {reason}");
+    assert!(written(&writes).is_empty());
+    assert_eq!(sink.attention_needed(), [node_id]);
 }

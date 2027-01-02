@@ -10,6 +10,7 @@ enum Event {
     Exit,
     Receipt,
     Cancel,
+    Started,
 }
 
 struct ScriptedIo {
@@ -24,6 +25,7 @@ struct ScriptedIo {
     receipt: Cell<Option<bool>>,
     acknowledge: Cell<bool>,
     current: Cell<bool>,
+    starting: Cell<bool>,
 }
 
 impl ScriptedIo {
@@ -45,6 +47,7 @@ impl ScriptedIo {
             receipt: Cell::new(None),
             acknowledge: Cell::new(false),
             current: Cell::new(true),
+            starting: Cell::new(false),
         }
     }
 
@@ -88,11 +91,15 @@ impl DeliveryIo for ScriptedIo {
                 Event::Exit => self.alive.set(false),
                 Event::Receipt => self.receipt.set(Some(true)),
                 Event::Cancel => self.current.set(false),
+                Event::Started => self.starting.set(false),
             }
         }
     }
     fn alive(&self) -> bool {
         self.alive.get()
+    }
+    fn starting(&self) -> bool {
+        self.starting.get()
     }
     fn input_is_current(&self, stamp: &str) -> bool {
         stamp == self.stamp.get().to_string()
@@ -1446,4 +1453,53 @@ fn a_busy_terminal_or_native_receipt_gets_no_defensive_enter() {
         *io.writes.borrow(),
         vec![b"review".to_vec(), b"\r".to_vec()]
     );
+}
+
+fn deliver_while_starting(
+    mode: DeliveryMode,
+    events: Vec<(u64, Event)>,
+) -> (DeliveryOutcome, Vec<Vec<u8>>, Duration) {
+    let prompt = PreparedPrompt::for_adapter(1, &ANTHROPIC, "Please review this complete task");
+    let io = ScriptedIo::new(events);
+    io.starting.set(true);
+    io.acknowledge.set(true);
+    let outcome = io.run(&ANTHROPIC, &prompt, mode, ObservationRequirement::Required);
+    (outcome, io.writes.take(), io.elapsed.get())
+}
+
+#[test]
+fn no_mode_types_into_an_agent_that_has_not_reported_its_start() {
+    for mode in [
+        DeliveryMode::LaterTurn,
+        DeliveryMode::LaterTurnSingleEnter,
+        DeliveryMode::OrdinaryStartup,
+        DeliveryMode::VerifiedStartup,
+        DeliveryMode::Prefilled,
+    ] {
+        let question = "Please review this complete task. Do you trust this folder?";
+        let (outcome, writes, _) =
+            deliver_while_starting(mode, vec![(250, Event::Output(question.into()))]);
+        assert!(writes.is_empty(), "{mode:?}: {writes:?}");
+        assert_eq!(outcome.progress, DeliveryProgress::NotStaged, "{mode:?}");
+        assert!(
+            matches!(outcome.stop, Some(DeliveryStop::Unverified(_))),
+            "{mode:?}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn a_first_prompt_is_typed_once_the_agent_reports_its_start() {
+    for mode in [DeliveryMode::OrdinaryStartup, DeliveryMode::VerifiedStartup] {
+        let (outcome, writes, elapsed) = deliver_while_starting(
+            mode,
+            vec![
+                (250, Event::Output("Do you trust this folder?".into())),
+                (30_000, Event::Started),
+            ],
+        );
+        assert_eq!(outcome.stop, None, "{mode:?}: {outcome:?}");
+        assert_eq!(writes[0], b"Please review this complete task");
+        assert!(elapsed >= Duration::from_secs(30), "{mode:?}: {elapsed:?}");
+    }
 }

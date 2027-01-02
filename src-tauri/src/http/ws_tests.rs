@@ -1187,6 +1187,7 @@ impl ProcessRegistryApi for MockRegistry {
         Ok(crate::agent::process::InputOutcome {
             disposition: self.disposition,
             activity: self.activity,
+            unverified: false,
         })
     }
     fn write_bytes(
@@ -1202,6 +1203,7 @@ impl ProcessRegistryApi for MockRegistry {
         Ok(crate::agent::process::InputOutcome {
             disposition: self.disposition,
             activity: self.activity,
+            unverified: false,
         })
     }
     fn input_queue(&self, _session_id: i64) -> (usize, u64) {

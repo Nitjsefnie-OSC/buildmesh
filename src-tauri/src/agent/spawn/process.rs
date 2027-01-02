@@ -174,6 +174,13 @@ const CLAUDE_HOOKS: HookProvisioningSpec<'static> = HookProvisioningSpec {
         ownership: CLAUDE_OWNERSHIP,
         events: &[
             EventRule {
+                name: "SessionStart",
+                optional: false,
+                merge: EventMerge::MatcherGroup {
+                    matcher: Some("startup|resume"),
+                },
+            },
+            EventRule {
                 name: "Notification",
                 optional: false,
                 merge: EventMerge::MatcherGroup { matcher: Some("") },

@@ -6,7 +6,7 @@
 //! scheduler will reuse the same trait rather than grow a parallel write path
 //! (the single-execution-path rule, ADR-0008 §1).
 
-use crate::agent::process::UnsentPrompt;
+use crate::agent::process::{handover_refusal, InputUnavailable, UnsentPrompt};
 use crate::agent::session_lifecycle::LifecycleKind;
 use crate::models::SessionStatus;
 use std::time::{Duration, Instant};
@@ -302,40 +302,60 @@ impl DriveTarget for RegistryTarget {
         // SessionLifecycle (issue #132); the mobile broadcast is a separate
         // channel kept here.
         crate::attention_autoclear::disarm(node_id);
-        if let Some(app) = crate::http::app_handle() {
-            let sink = crate::agent::session_lifecycle::AppSessionLifecycleSink { app };
-            let _ = crate::agent::session_lifecycle::on_attention_cleared(&sink, node_id);
-        } else {
-            let _ = crate::agent::session_lifecycle::on_attention_cleared(
-                &crate::agent::session_lifecycle::DbOnlySink,
-                node_id,
-            );
-        }
+        with_lifecycle_sink(|sink| {
+            let _ = crate::agent::session_lifecycle::on_attention_cleared(sink, node_id);
+        });
         crate::http::events::emit(crate::http::events::EventMsg::AttentionCleared {
             session_id: node_id,
         });
     }
 
     fn submit_prompt(&self, node_id: i64, prompt: &str) -> Result<bool, DriveError> {
-        let node = crate::db::get_agent_node_by_id(node_id).map_err(|_| DriveError::NotLive)?;
-        let provider = crate::agent::provider::resolve_node_provider(&node);
-        let activity = crate::agent::process::submit_prompt(
-            &crate::agent::process::PROCESS_REGISTRY,
-            provider.adapter(),
-            node_id,
-            prompt,
-        )
-        .map_err(|unsent| match unsent {
-            UnsentPrompt::PermissionRequested => DriveError::BlockedOnPermission,
-            UnsentPrompt::InputUnavailable(reason) => DriveError::UnsentInput(reason),
-            UnsentPrompt::Backpressured => DriveError::Backpressured,
-            UnsentPrompt::Failed(reason) => DriveError::WriteFailed(reason),
-        })?;
-        if activity.submitted {
-            self.clear_attention(node_id);
-        }
-        Ok(activity.submitted)
+        submit_within(self, node_id, prompt, crate::agent::process::START_HOLD)
     }
+}
+
+fn with_lifecycle_sink(
+    act: impl FnOnce(&dyn crate::agent::session_lifecycle::SessionLifecycleSink),
+) {
+    match crate::http::app_handle() {
+        Some(app) => act(&crate::agent::session_lifecycle::AppSessionLifecycleSink { app }),
+        None => act(&crate::agent::session_lifecycle::DbOnlySink),
+    }
+}
+
+fn submit_within(
+    target: &RegistryTarget,
+    node_id: i64,
+    prompt: &str,
+    hold: std::time::Duration,
+) -> Result<bool, DriveError> {
+    let node = crate::db::get_agent_node_by_id(node_id).map_err(|_| DriveError::NotLive)?;
+    let provider = crate::agent::provider::resolve_node_provider(&node);
+    let outcome = crate::agent::process::submit_prompt(
+        &crate::agent::process::PROCESS_REGISTRY,
+        provider.adapter(),
+        node_id,
+        prompt,
+        hold,
+    )
+    .map_err(|unsent| match unsent {
+        UnsentPrompt::PermissionRequested => DriveError::BlockedOnPermission,
+        UnsentPrompt::InputUnavailable(unavailable) => {
+            if unavailable == InputUnavailable::Starting {
+                with_lifecycle_sink(|sink| {
+                    crate::commands::attention::mark_attention_through(sink, node_id);
+                });
+            }
+            DriveError::UnsentInput(handover_refusal(unavailable))
+        }
+        UnsentPrompt::Backpressured => DriveError::Backpressured,
+        UnsentPrompt::Failed(reason) => DriveError::WriteFailed(reason),
+    })?;
+    if outcome.activity.submitted {
+        target.clear_attention(node_id);
+    }
+    Ok(outcome.activity.submitted && !outcome.unverified)
 }
 
 /// The idempotency ledger seam (issues #320 + #750). Remembers the verdict a

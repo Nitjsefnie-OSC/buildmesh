@@ -6,6 +6,7 @@ fn attention_hook_covers_question_lifecycle_and_bounds_delivery_time() {
     inject_attention_hook(temp.path()).unwrap();
     let settings = read_injected_settings(temp.path());
     for event in [
+        "SessionStart",
         "Elicitation",
         "ElicitationResult",
         "StopFailure",
@@ -22,6 +23,9 @@ fn attention_hook_covers_question_lifecycle_and_bounds_delivery_time() {
         assert!(command.contains("--data-binary @-"), "{event}");
         if matches!(event, "PreToolUse" | "PostToolUse" | "PostToolUseFailure") {
             assert_eq!(group["matcher"], "^(AskUserQuestion|ExitPlanMode)$");
+        }
+        if event == "SessionStart" {
+            assert_eq!(group["matcher"], "startup|resume");
         }
     }
     assert!(

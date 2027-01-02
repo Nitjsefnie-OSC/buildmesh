@@ -57,6 +57,8 @@ pub struct AgentProcess {
     queue: Arc<InputQueueGauge>,
     input_version: std::sync::atomic::AtomicU64,
     last_submit_ms: std::sync::atomic::AtomicI64,
+    reports_start: AtomicBool,
+    started: AtomicBool,
     retired: AtomicBool,
     input_decoder: Mutex<TerminalInput>,
     /// The draft behind the most recent submit, retained so a prompt the
@@ -190,6 +192,8 @@ impl AgentProcess {
             queue,
             input_version: std::sync::atomic::AtomicU64::new(InputStamp::INITIAL_VERSION),
             last_submit_ms: std::sync::atomic::AtomicI64::new(0),
+            reports_start: AtomicBool::new(false),
+            started: AtomicBool::new(false),
             retired: AtomicBool::new(false),
             input_decoder: Mutex::new(TerminalInput::default()),
             submit_replay: Mutex::new(SubmitReplay::default()),
@@ -350,6 +354,12 @@ impl AgentProcess {
                 .store(chrono::Utc::now().timestamp_millis(), Ordering::Relaxed);
         }
         let prompt_len = next.len;
+        if activity.submitted
+            && matches!(framing, InputFraming::TerminalEvent)
+            && (SHORTEST_TYPED_PROMPT..UNKNOWN_INPUT_BUFFER_LEN).contains(&input.len)
+        {
+            self.started.store(true, Ordering::SeqCst);
+        }
         *input = next;
         // Released before the replay lock: nothing here nests the two in the
         // opposite order to `replay_unconfirmed_submit`.

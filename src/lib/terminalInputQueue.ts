@@ -119,7 +119,7 @@ const DEFAULT_MAX_ATTEMPTS = 40;
 const DEFAULT_BASE_DELAY_MS = 50;
 const DEFAULT_MAX_DELAY_MS = 1_000;
 
-const CLOSED: InputOutcome = { disposition: 'closed', activity: { user_input: false, submitted: false } };
+const CLOSED: InputOutcome = { disposition: 'closed', activity: { user_input: false, submitted: false }, unverified: false };
 
 /** Bytes the lane is still holding. Shared by the report and the probe. */
 function pendingBytes(lane: Lane): number {

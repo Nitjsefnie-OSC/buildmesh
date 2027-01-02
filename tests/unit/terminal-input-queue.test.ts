@@ -2,9 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { TerminalInputQueue, type InputStall } from '../../src/lib/terminalInputQueue';
 import type { InputOutcome } from '../../src/types/generated/InputOutcome';
 
-const accepted: InputOutcome = { disposition: 'accepted', activity: { user_input: false, submitted: false } };
-const backpressured: InputOutcome = { disposition: 'backpressured', activity: { user_input: false, submitted: false } };
-const closed: InputOutcome = { disposition: 'closed', activity: { user_input: false, submitted: false } };
+const accepted: InputOutcome = { disposition: 'accepted', activity: { user_input: false, submitted: false }, unverified: false };
+const backpressured: InputOutcome = { disposition: 'backpressured', activity: { user_input: false, submitted: false }, unverified: false };
+const closed: InputOutcome = { disposition: 'closed', activity: { user_input: false, submitted: false }, unverified: false };
 
 /** A controllable clock, so retry tests never race the real timer. */
 function harness(options: {

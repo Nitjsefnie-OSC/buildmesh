@@ -635,6 +635,10 @@ pub trait AgentProvider: Send + Sync {
         false
     }
 
+    fn reports_session_start(&self) -> bool {
+        false
+    }
+
     /// Whether a submit the harness never confirmed should be written to the
     /// PTY again, exactly once (issue #2344).
     ///

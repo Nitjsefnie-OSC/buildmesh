@@ -611,6 +611,7 @@ pub(crate) fn capture_writes(
     let (tx, writes) = std::sync::mpsc::sync_channel(capacity);
     let agent = registry.get(&session_id).unwrap();
     *agent.writer_tx.lock().unwrap() = Some(tx);
+    registry.mark_started(session_id);
     writes
 }
 
@@ -1005,6 +1006,7 @@ fn handover_reaches_a_node_whose_terminal_only_received_keys_that_add_no_text() 
                     registry.write_input(id, key).unwrap();
                     writes.recv().unwrap();
                 }
+                registry.mark_started(id);
                 let result = send_handover(&registry, id, "carry on");
                 let sent: Vec<_> = writes.try_iter().collect();
                 let usable = registry.input_stamp_result(id);
@@ -1019,6 +1021,119 @@ fn handover_reaches_a_node_whose_terminal_only_received_keys_that_add_no_text() 
             });
         }
     });
+}
+
+const SHORT_HOLD: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn starting_claude(
+    id: i64,
+) -> (
+    Arc<AgentProcessRegistry>,
+    std::sync::mpsc::Receiver<Vec<u8>>,
+) {
+    let (registry, writes) = testing::capturing_registry(id);
+    registry.expect_start(id);
+    (registry, writes)
+}
+
+fn hand_over_to_claude(
+    registry: &AgentProcessRegistry,
+    id: i64,
+) -> (Result<Option<String>, String>, bool) {
+    use crate::agent::prompt_delivery::PreparedPrompt;
+    use crate::agent::provider::adapters::ANTHROPIC;
+    let prompt = PreparedPrompt::for_adapter(id, &ANTHROPIC, "carry on");
+    let mut attention = false;
+    let result =
+        commands::deliver_handover_within(registry, &ANTHROPIC, &prompt, SHORT_HOLD, || {
+            attention = true
+        });
+    (result, attention)
+}
+
+#[test]
+fn nothing_is_typed_into_an_agent_that_has_not_reported_its_start() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let (registry, writes) = starting_claude(id);
+    let (handover, attention) = hand_over_to_claude(&registry, id);
+    let prompt = commands::submit_prompt(
+        &registry,
+        &crate::agent::provider::adapters::ANTHROPIC,
+        id,
+        "carry on",
+        SHORT_HOLD,
+    );
+    let written: Vec<_> = writes.try_iter().collect();
+    registry.kill_session(id);
+    assert!(written.is_empty(), "{written:?}");
+    assert!(handover.unwrap_err().contains("start-up question"));
+    assert!(attention, "the node must show that it needs the person");
+    assert_eq!(
+        prompt,
+        Err(UnsentPrompt::InputUnavailable(InputUnavailable::Starting))
+    );
+}
+
+#[test]
+fn a_message_waits_for_the_reported_start_and_is_then_sent() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let (registry, writes) = starting_claude(id);
+    let target = Arc::clone(&registry);
+    let worker = std::thread::spawn(move || hand_over_to_claude(&target, id));
+    assert!(writes
+        .recv_timeout(std::time::Duration::from_millis(150))
+        .is_err());
+    registry.mark_started(id);
+    let result = worker.join().unwrap();
+    let written: Vec<_> = writes.try_iter().collect();
+    registry.kill_session(id);
+    assert_eq!(result, (Ok(None), false));
+    assert_eq!(written[..2], [b"carry on".to_vec(), b"\r".to_vec()]);
+}
+
+#[test]
+fn answering_a_dialog_does_not_let_a_message_through_but_a_typed_prompt_does() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let (registry, writes) = starting_claude(id);
+    let type_keys = |keys: &[&[u8]]| {
+        for key in keys {
+            registry.write_input(id, key).unwrap();
+            writes.recv().unwrap();
+        }
+    };
+    type_keys(&[
+        b"\r", b"2", b"\r", b"\x1b[B", b"\x1b[B", b"\x1b[B", b"\x1b[B", b"\r",
+    ]);
+    let (answered, _) = hand_over_to_claude(&registry, id);
+    let after_the_answers: Vec<_> = writes.try_iter().collect();
+    type_keys(&[b"h", b"e", b"l", b"l", b"o", b"\r"]);
+    let (prompted, _) = hand_over_to_claude(&registry, id);
+    registry.kill_session(id);
+    assert!(answered.unwrap_err().contains("start-up question"));
+    assert!(after_the_answers.is_empty(), "{after_the_answers:?}");
+    assert_eq!(prompted, Ok(None));
+}
+
+#[test]
+fn a_delivery_to_an_agent_that_cannot_report_its_start_is_unverified() {
+    let _db = crate::db::test_support::isolated();
+    let (id, _) = crate::db::test_support::installed_node_id_range().unwrap();
+    let (registry, writes) = testing::capturing_registry(id);
+    let first = send_handover(&registry, id, "carry on");
+    assert!(writes.try_iter().count() > 0);
+    let second = send_handover(&registry, id, "carry on");
+    assert!(writes.try_iter().count() > 0);
+    registry.mark_started(id);
+    let third = send_handover(&registry, id, "carry on");
+    registry.kill_session(id);
+    for receipt in [first, second] {
+        let receipt = receipt.unwrap().expect("a receipt");
+        assert!(receipt.contains("unverified"), "{receipt}");
+    }
+    assert_eq!(third, Ok(None));
 }
 
 #[test]

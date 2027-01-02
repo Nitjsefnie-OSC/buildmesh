@@ -23,7 +23,7 @@ const PATH = 'src/a.ts';
 const ROOT = '/repo/wt/fix';
 const BASE: DiffContext = { view: 'file', filePath: PATH, rootPath: ROOT, nodeId: 7, meshId: 1, source: 'base' };
 const MESH = { id: 1, name: 'demo', path: '/repo', layout: 'grid', position: 0, created_at: '', scratchpad: '', sandbox: false } as Mesh;
-const SENT: InputOutcome = { disposition: 'accepted', activity: { user_input: true, submitted: true } };
+const SENT: InputOutcome = { disposition: 'accepted', activity: { user_input: true, submitted: true }, unverified: false };
 
 const node = (over: Partial<AgentNode> = {}): AgentNode => ({
   id: 7, mesh_id: 1, name: 'fix', path: '/repo', branch: 'main', env: 'windows', provider: 'anthropic', status: 'ready',
@@ -405,6 +405,15 @@ describe('Comments on diff lines (issue #3371)', () => {
     act(() => seedAgentNodes([node()], 7));
     await waitFor(() => expect(useDiffCommentStore.getState().waiting).toEqual({}));
     expect(calls('send_diff_review')).toEqual(sent.map((commentIds) => ({ nodeId: 7, note: '', commentIds })));
+  });
+
+  it('warns when the review went to an agent that had not reported its start', async () => {
+    stored = [comment()];
+    answer = () => Promise.resolve({ ...SENT, unverified: true });
+    await open();
+    fireEvent.click(within(await openReview()).getByRole('button', { name: 'Send review' }));
+    await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/^Delivery is unverified/)]));
+    expect(useToastStore.getState().toasts[0].severity).toBe('warning');
   });
 
   it('keeps a note that was written while the review went out', async () => {

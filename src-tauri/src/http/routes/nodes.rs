@@ -767,7 +767,7 @@ mod tests {
     ) -> crate::agent::process::InputOutcome {
         crate::agent::process::InputOutcome {
             disposition,
-            activity: Default::default(),
+            ..Default::default()
         }
     }
 

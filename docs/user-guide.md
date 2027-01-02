@@ -1743,6 +1743,14 @@ dispatching. If the harness does not take the submit, the text is left staged in
 that node's input box, so you can press Enter (or edit it) yourself rather than
 losing the handover.
 
+Claude Code can ask something when it starts, such as whether to trust the
+folder. Until it reports its start, Buildmesh holds the text it would type there.
+A handover, a Mesh Channel message, a review or a request to split the changes
+waits up to ten seconds, then fails with the reason, and the node shows that it
+needs you: answer the question in its terminal, then send again. An agent whose
+harness does not report its start gets the text with the note "Delivery is
+unverified".
+
 ## Harnesses and capabilities
 
 The Spawn Menu lists detected harnesses. Each harness's configurations submenu
